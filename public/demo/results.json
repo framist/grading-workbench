@@ -1,0 +1,178 @@
+[
+  {
+    "reference": "LAB 26 / 01",
+    "time": "14:25",
+    "score": 19,
+    "scoreSpot": {
+      "x": 0.821,
+      "y": 0.088
+    },
+    "marks": [
+      {
+        "id": "demo-01-0",
+        "kind": "underline",
+        "x": 0.439324,
+        "y": 0.385975,
+        "x2": 0.530281,
+        "y2": 0.385975,
+        "label": "",
+        "note": "主语为过去发生的经历，改为 taught。",
+        "excerpt": "teach"
+      },
+      {
+        "id": "demo-01-1",
+        "kind": "circle",
+        "x": 0.769666,
+        "y": 0.445838,
+        "x2": 0.908501,
+        "y2": 0.476625,
+        "label": "",
+        "note": "it → them，指代前面的 plants。",
+        "excerpt": "it every"
+      },
+      {
+        "id": "demo-01-2",
+        "kind": "note",
+        "x": 0.122581,
+        "y": 0.822121,
+        "x2": 0.858871,
+        "y2": 0.847206,
+        "label": "Good ending!",
+        "note": "结尾扣回主题，表达自然。",
+        "excerpt": "useful question"
+      }
+    ]
+  },
+  {
+    "reference": "LAB 26 / 02",
+    "time": "14:28",
+    "score": 17,
+    "scoreSpot": {
+      "x": 0.821,
+      "y": 0.088
+    },
+    "marks": [
+      {
+        "id": "demo-02-0",
+        "kind": "strike",
+        "x": 0.60282,
+        "y": 0.330103,
+        "x2": 0.731157,
+        "y2": 0.326682,
+        "label": "",
+        "note": "decided to grow，不用 growing。",
+        "excerpt": "growing"
+      },
+      {
+        "id": "demo-02-1",
+        "kind": "underline",
+        "x": 0.355362,
+        "y": 0.385975,
+        "x2": 0.438429,
+        "y2": 0.385975,
+        "label": "",
+        "note": "叙述用过去时，将 bring 改成 brought。",
+        "excerpt": "bring"
+      }
+    ]
+  },
+  {
+    "reference": "LAB 26 / 03",
+    "time": "14:31",
+    "score": 22,
+    "scoreSpot": {
+      "x": 0.821,
+      "y": 0.088
+    },
+    "marks": [
+      {
+        "id": "demo-03-0",
+        "kind": "underline",
+        "x": 0.164899,
+        "y": 0.693273,
+        "x2": 0.401369,
+        "y2": 0.693273,
+        "label": "",
+        "note": "从具体经历引出观点，衔接自然。",
+        "excerpt": "changing a plan"
+      },
+      {
+        "id": "demo-03-1",
+        "kind": "note",
+        "x": 0.122581,
+        "y": 0.822121,
+        "x2": 0.858871,
+        "y2": 0.847206,
+        "label": "Nice detail here.",
+        "note": "可以再补一个具体感官细节。",
+        "excerpt": "final result"
+      }
+    ]
+  },
+  {
+    "reference": "LAB 26 / 04",
+    "time": "14:33",
+    "score": 18,
+    "scoreSpot": {
+      "x": 0.821,
+      "y": 0.088
+    },
+    "marks": [
+      {
+        "id": "demo-04-0",
+        "kind": "circle",
+        "x": 0.683381,
+        "y": 0.358039,
+        "x2": 0.757306,
+        "y2": 0.388826,
+        "label": "",
+        "note": "时间状语 On the first day，改为 felt。",
+        "excerpt": "feel"
+      },
+      {
+        "id": "demo-04-1",
+        "kind": "underline",
+        "x": 0.308383,
+        "y": 0.781072,
+        "x2": 0.488106,
+        "y2": 0.781072,
+        "label": "",
+        "note": "结尾回应独自加入社团的开头。",
+        "excerpt": "somewhere"
+      }
+    ]
+  },
+  {
+    "reference": "LAB 26 / 05",
+    "time": "14:35",
+    "score": 20,
+    "scoreSpot": {
+      "x": 0.821,
+      "y": 0.088
+    },
+    "marks": [
+      {
+        "id": "demo-05-0",
+        "kind": "strike",
+        "x": 0.210792,
+        "y": 0.374002,
+        "x2": 0.291016,
+        "y2": 0.370582,
+        "label": "",
+        "note": "was to make，注意不定式。",
+        "excerpt": "made"
+      },
+      {
+        "id": "demo-05-1",
+        "kind": "underline",
+        "x": 0.1,
+        "y": 0.649373,
+        "x2": 0.244781,
+        "y2": 0.649373,
+        "label": "",
+        "note": "先后对照具体，好读。",
+        "excerpt": "This time"
+      }
+    ]
+  }
+]

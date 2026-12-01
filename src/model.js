@@ -1,0 +1,120 @@
+export const STORE_VERSION = 1;
+export const MIN_PAGES = 1;
+export const MAX_PAGES = 120;
+export const MAX_MB = 140;
+export const MARK_KINDS = { underline:'下划线', circle:'圈画', strike:'划除', note:'文字' };
+export const BASE_TOOLS = { select:'选择', ...MARK_KINDS, score:'落分' };
+
+function need(condition, message) { if (!condition) throw new Error(message); }
+export function pointOk(n) { return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1; }
+export function scoreOk(s, max) { return typeof s === 'number' && Number.isFinite(s) && s >= 0 && s <= max && Number.isInteger(s*2); }
+export function markOk(m) {
+  return m && Object.hasOwn(MARK_KINDS,m.kind) && typeof m.id==='string' && !!m.id &&
+    [m.x,m.y,m.x2,m.y2].every(pointOk) && ['label','note','excerpt'].every(k=>typeof m[k]==='string' && m[k].length<=300) &&
+    (m.kind!=='note' || (m.x2>m.x && m.y2>m.y));
+}
+export function pageId(batchId, index) { return `${batchId}:${index+1}`; }
+export function ready(p, max) { return p.checked && scoreOk(p.score,max); }
+export function approved(p, max) { return ready(p,max) && p.approvedRevision===p.revision; }
+
+export function newBatch(id,fileName,kind,pageInfos,maxScore=25) {
+  need(pageInfos.length >= MIN_PAGES && pageInfos.length <= MAX_PAGES, `PDF 须有 1–${MAX_PAGES} 页。`);
+  return {v:STORE_VERSION,id,fileName,kind,maxScore,revision:0,
+    pages:pageInfos.map((meta,i)=>({id:pageId(id,i),sourceIndex:i,reference:'',time:'',meta,
+      angle:0,checked:false,revision:0,approvedRevision:null,score:null,scoreSpot:null,marks:[],comment:''}))};
+}
+
+export function changePage(batch, index, patch) {
+  const p = batch.pages[index]; need(p && index===p.sourceIndex,'找不到对应原页。');
+  const pages = batch.pages.slice();
+  pages[index] = {...p,...patch,revision:p.revision+1,approvedRevision:null};
+  return {...batch,pages,revision:batch.revision+1};
+}
+export function pageApproval(batch,index) {
+  const p=batch.pages[index];
+  need(p && ready(p,batch.maxScore),'请先核对原页和方向，填入 0 到满分之间的分数（以 0.5 分为步长）。');
+  const pages=batch.pages.slice();
+  pages[index]={...p,approvedRevision:p.revision};
+  return {...batch,pages,revision:batch.revision+1};
+}
+export function setMaxScore(batch, value) {
+  need(Number.isInteger(value)&&value>=1&&value<=150,'满分须为 1–150 的整数。');
+  if(value===batch.maxScore)return batch;
+  return {...batch,maxScore:value,revision:batch.revision+1,pages:batch.pages.map(p=>({
+    ...p,score:p.score!==null&&p.score>value?null:p.score,revision:p.revision+1,approvedRevision:null
+  }))};
+}
+export function rotatePage(batch,index) {
+  const p=batch.pages[index];
+  // An existing paper mark is not silently remapped to a different orientation.
+  need(p.marks.length===0 && p.scoreSpot===null,'请先移除本页纸面批注和落分位置，再调整方向。');
+  return changePage(batch,index,{angle:(p.angle+90)%360,checked:false});
+}
+
+export function correctionBounds(kind,start,end) {
+  if(kind==='score') return {x:Math.min(start.x,.87),y:Math.min(start.y,.94)};
+  if(kind==='note') {
+    const x=Math.min(start.x,.75), y=Math.min(start.y,.94);
+    return {x,y,x2:Math.max(x+.23,end.x),y2:Math.max(y+.04,end.y)};
+  }
+  if(Math.hypot(end.x-start.x,end.y-start.y)<.012) return null;
+  return {x:start.x,y:start.y,x2:end.x,y2:end.y};
+}
+
+/**
+ * A proposal adapter is intentionally offline here. A later adapter must bind its
+ * proposal to exact page bytes/index/geometry and the initiating teacher revision.
+ * This pure gate never approves, edits a reviewed revision, or writes to storage.
+ */
+export function applyProposal(batch, idx, proposal) {
+  const p=batch.pages[idx];
+  need(p && proposal && proposal.pageId===p.id && proposal.baseRevision===p.revision &&
+    JSON.stringify(proposal.geometry)===JSON.stringify(p.meta) && proposal.angle===p.angle,'建议对应其他页或已过时。');
+  need(!p.checked && p.approvedRevision===null && !p.marks.length && p.score===null && !p.scoreSpot && !p.comment,'已有教师进度，未覆盖。');
+  need(scoreOk(proposal.score,batch.maxScore)&&Array.isArray(proposal.marks)&&proposal.marks.length<=40&&proposal.marks.every(markOk),'建议的分数或批注位置无效。');
+  need(new Set(proposal.marks.map(m=>m.id)).size===proposal.marks.length,'建议批注重复。');
+  const spot=proposal.scoreSpot ?? null;
+  need(!spot||(pointOk(spot.x)&&pointOk(spot.y)&&spot.x<=.88&&spot.y<=.95),'建议落分位置无效。');
+  const proposed=changePage(batch,idx,{score:proposal.score, scoreSpot:spot, marks:structuredClone(proposal.marks)});
+  const upd=proposed.pages[idx];
+  upd.reference=String(proposal.reference??'').slice(0,60);
+  upd.time=String(proposal.time??'').slice(0,10);
+  return proposed;
+}
+
+export function validateBinding(batch, sourceId, pageInfos) {
+  need(batch?.v===STORE_VERSION && batch.id===sourceId && Number.isInteger(batch.revision) && batch.revision>=0 && Array.isArray(batch.pages) &&
+    batch.pages.length===pageInfos.length && Number.isInteger(batch.maxScore) && batch.maxScore>=1 && batch.maxScore<=150,'此批次与当前 PDF 不匹配，无法处理。');
+  batch.pages.forEach((p,i)=>{
+    need(p.id===pageId(sourceId,i) && p.sourceIndex===i && JSON.stringify(p.meta)===JSON.stringify(pageInfos[i]),`第 ${i+1} 页的身份、顺序或纸面尺寸不匹配。`);
+    need([0,90,180,270].includes(p.angle)&&typeof p.checked==='boolean'&&Number.isInteger(p.revision)&&p.revision>=0&&
+      (p.approvedRevision===null||p.approvedRevision===p.revision)&&
+      (p.score===null||scoreOk(p.score,batch.maxScore))&&
+      typeof p.comment==='string'&&p.comment.length<=300&&Array.isArray(p.marks)&&p.marks.length<=100&&
+      p.marks.every(markOk)&&new Set(p.marks.map(m=>m.id)).size===p.marks.length&&
+      (p.scoreSpot===null||(pointOk(p.scoreSpot?.x)&&pointOk(p.scoreSpot?.y)&&p.scoreSpot.x<=.88&&p.scoreSpot.y<=.95)),`第 ${i+1} 页的复核数据无效。`);
+  });
+}
+
+export function exportManifest(batch, sourceId, infos, mode) {
+  need(['annotated','red'].includes(mode),'不支持的导出格式。');
+  validateBinding(batch,sourceId,infos);
+  const remaining=batch.pages.filter(p=>!approved(p,batch.maxScore));
+  need(!remaining.length,`还有 ${remaining.length} 页未确认，不能导出批次。`);
+  if(mode==='red') {
+    const unsafe=batch.pages.find(p=>!p.meta.printSafe);
+    need(!unsafe,`第 ${(unsafe?.sourceIndex??0)+1} 页不是完整标准纸面（存在裁剪、非零原点或特殊尺寸单位），已阻止红色套印。`);
+    const missing=batch.pages.find(p=>!p.scoreSpot);
+    need(!missing,`第 ${(missing?.sourceIndex??0)+1} 页未在纸面落分，已阻止红色套印。可用「落分」指定位置。`);
+  }
+  return structuredClone({id:batch.id,revision:batch.revision,maxScore:batch.maxScore,mode,pages:batch.pages});
+}
+
+export function sourceTitle(fileName) {
+  return fileName.replace(/\.pdf$/iu,'').replace(/[/\\:*?"<>|\u0000-\u001f]/gu,'-').slice(0,90) || '批阅批次';
+}
+export function displayAngle(p) {return (p.meta.rotate+p.angle)%360;}
+export function displaySize(p) {
+  const {width,height}=p.meta;
+  return p.angle%180===0 ? {width,height} : {width:height,height:width};
+}

@@ -1,0 +1,27 @@
+{
+  "name": "essay-grader",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/stage-pdfjs.mjs && vite --host 127.0.0.1",
+    "build": "node scripts/stage-pdfjs.mjs && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test",
+    "test:browser": "node scripts/browser-check.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "lucide-react": "0.577.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "5.4.624",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "vite": "7.3.8",
+    "playwright": "1.62.1"
+  }
+}

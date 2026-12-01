@@ -1,0 +1,84 @@
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  newBatch, changePage, pageApproval, approved, applyProposal, setMaxScore, rotatePage,
+  correctionBounds, exportManifest, validateBinding, displaySize, displayAngle
+} from '../src/model.js';
+
+const a4={width:595.2756,height:841.8898,rotate:0,printSafe:true};
+const preRotated={width:720,height:520,rotate:90,printSafe:true};
+const cropped={width:92,height:140,rotate:0,printSafe:false};
+const pdfId='first-content-hash';
+const line={id:'a',kind:'underline',x:.32,y:.37,x2:.45,y2:.37,label:'',note:'check',excerpt:'word'};
+const batch=(meta=[a4,preRotated])=>newBatch(pdfId,'review.pdf','upload',meta);
+const verified=(b,i,score=20,extra={})=>pageApproval(changePage(b,i,{checked:true,score,...extra}),i);
+const spot={x:.8,y:.1};
+
+test('checks that the document bytes, index and visible page geometry match each bound record',()=>{
+  const b=batch();
+  assert.doesNotThrow(()=>validateBinding(b,pdfId,[a4,preRotated]));
+  assert.throws(()=>validateBinding(b,'same name but different PDF',[a4,preRotated]),/不匹配/);
+  assert.throws(()=>validateBinding({...b,pages:[...b.pages].reverse()},pdfId,[a4,preRotated]),/身份、顺序/);
+  assert.throws(()=>validateBinding(b,pdfId,[a4,a4]),/纸面尺寸/);
+});
+test('requires every current teacher revision, and edits revoke the confirmation',()=>{
+  let b=batch();
+  assert.throws(()=>pageApproval(b,0),/核对/);
+  b=verified(b,0,0,{scoreSpot:spot});
+  assert.equal(approved(b.pages[0],25),true);
+  assert.throws(()=>exportManifest(b,pdfId,[a4,preRotated],'annotated'),/1 页/);
+  b=verified(b,1,21.5,{scoreSpot:spot});
+  const captured=exportManifest(b,pdfId,[a4,preRotated],'red');
+  assert.deepEqual(captured.pages.map(p=>p.sourceIndex),[0,1]);
+  b=changePage(b,0,{score:19});
+  assert.equal(captured.pages[0].score,0);
+  assert.equal(approved(b.pages[0],25),false);
+  assert.throws(()=>exportManifest(b,pdfId,[a4,preRotated],'red'),/1 页/);
+  b=setMaxScore(b,17);
+  assert.equal(b.pages[0].score,null);
+  assert.equal(approved(b.pages[1],b.maxScore),false);
+});
+test('requires explicit paper score positions and full paper geometry for red-only export',()=>{
+  let b=batch([a4,cropped]);
+  b=verified(b,0,16);
+  b=verified(b,1,21,{scoreSpot:spot});
+  assert.equal(exportManifest(b,pdfId,[a4,cropped],'annotated').pages.length,2);
+  assert.throws(()=>exportManifest(b,pdfId,[a4,cropped],'red'),/第 2 页.*完整标准纸面/);
+  b=verified(batch([a4]),0,18);
+  assert.throws(()=>exportManifest(b,pdfId,[a4],'red'),/第 1 页.*未在纸面落分/);
+});
+test('manual rotation clears previous orientation confirmation and never silently moves ink',()=>{
+  let b=verified(batch(),1);
+  assert.equal(displayAngle(b.pages[1]),90);
+  b=rotatePage(b,1);
+  assert.equal(displayAngle(b.pages[1]),180);
+  assert.deepEqual(displaySize(b.pages[1]),{width:520,height:720});
+  assert.equal(b.pages[1].checked,false);
+  assert.equal(approved(b.pages[1],25),false);
+  b=changePage(b,1,{marks:[line]});
+  assert.throws(()=>rotatePage(b,1),/先移除/);
+  b=changePage(b,0,{scoreSpot:spot});
+  assert.throws(()=>rotatePage(b,0),/先移除/);
+});
+test('the proposal seam rejects wrong pages, stale revision, teacher work, and untrusted geometry',()=>{
+  const b=batch(),p=b.pages[0];
+  const proposal={pageId:p.id,baseRevision:p.revision,geometry:p.meta,angle:0,score:19,scoreSpot:spot,marks:[line]};
+  const applied=applyProposal(b,0,proposal);
+  assert.equal(applied.pages[0].marks.length,1);
+  assert.equal(applied.pages[0].checked,false);
+  assert.equal(applied.pages[0].approvedRevision,null);
+  assert.throws(()=>applyProposal(b,1,proposal),/其他页/);
+  assert.throws(()=>applyProposal(b,0,{...proposal,geometry:preRotated}),/其他页/);
+  assert.throws(()=>applyProposal(b,0,{...proposal,marks:[{...line,x:-1}]}),/无效/);
+  assert.throws(()=>applyProposal(b,0,{...proposal,marks:[line,line]}),/重复/);
+  assert.throws(()=>applyProposal(applied,0,proposal),/过时/);
+  assert.throws(()=>applyProposal(applied,0,{...proposal,baseRevision:applied.pages[0].revision}),/教师进度/);
+});
+test('point marks fit within the allowed region at paper edges',()=>{
+  assert.equal(correctionBounds('underline',{x:.5,y:.5},{x:.503,y:.501}),null);
+  assert.deepEqual(correctionBounds('score',{x:.99,y:1},{x:.99,y:1}),{x:.87,y:.94});
+  const n=correctionBounds('note',{x:.99,y:1},{x:.99,y:1});
+  assert.ok(Object.values(n).every(x=>x>=0&&x<=1));
+  assert.ok(n.x2>n.x&&n.y2>n.y);
+});
