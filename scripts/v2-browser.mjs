@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {activeBatch as selected} from './desk-layout.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -8,8 +9,6 @@ import { newBatch } from '../src/model.ts';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const close = (page) => button(page, '关闭').click();
-const selected = (page, name) =>
-  page.locator('.batch-heading h2').getByText(name, { exact: true }).waitFor();
 const slot = (page, title) => page.locator('.catalog-open').filter({ hasText: title });
 const token = 'browser-mock-only';
 function checkDirectory(page) {

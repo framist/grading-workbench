@@ -1,3 +1,4 @@
+import {activeBatch,switchScreen} from './desk-layout.mjs';
 import {verifyAssistant,verifyMigration} from './v2-browser.mjs';
 import {verifyTemplateFlow} from './template-browser.mjs';
 
@@ -47,7 +48,7 @@ async function verifyDesk(browser, root) {
   const select=async(n)=>{await page.getByRole('button',{name:new RegExp('^第 '+n+' 页，')}).click();await waitPaper();};
   const text=async(locator,includes)=>assert.ok((await locator.textContent()).includes(includes));
   await page.goto(root);
-  await page.locator('.batch-heading h2').getByText('合成演示批次',{exact:true}).waitFor();
+  await activeBatch(page,'合成演示批次');
   await page.locator('.paper canvas').first().waitFor();
   await waitPaper();
   const square = async(target,selector)=>{
@@ -66,7 +67,7 @@ async function verifyDesk(browser, root) {
   await page.getByRole('button',{name:'关闭',exact:true}).click();
   const archive=await browser.newPage();
   await listen(archive);await archive.goto(root+'demo/early-cases.html');
-  await archive.locator('.batch-heading h2').getByText('早期实卷案例').waitFor();
+  await activeBatch(archive,'早期实卷案例');
   await archive.getByRole('button',{name:'历史红批对照'}).click();
   assert.equal(await archive.locator('.photo-pair img').count(),2);
   await archive.close();
@@ -166,7 +167,7 @@ async function verifyDesk(browser, root) {
   const second=doc.addPage([420,620]);second.setCropBox(10,20,400,600);second.drawRectangle({x:230,y:450,width:75,height:115,color:rgb(.2,.4,.3)});
   const synthetic=new Uint8Array(await doc.save());
   await page.locator('input[type=file]').setInputFiles({name:'check-order.pdf',mimeType:'application/pdf',buffer:Buffer.from(synthetic)});
-  await page.locator('.batch-heading h2').getByText('check-order',{exact:true}).waitFor();
+  await activeBatch(page,'check-order');
   await waitPaper();
   assert.equal(await score.inputValue(),'');
   await text(page.locator('.stage-foot'),'246.9 × 176.4 mm · 90°');
@@ -200,21 +201,21 @@ async function verifyDesk(browser, root) {
   // Reimporting identical bytes under another filename preserves the same reviews.
   await exporter.waitFor();
   await page.locator('input[type=file]').setInputFiles({name:'duplicate-different-name.pdf',mimeType:'application/pdf',buffer:Buffer.from(synthetic)});
-  await page.locator('.batch-heading h2').getByText('Test',{exact:true}).waitFor();
+  await activeBatch(page,'Test');
   await page.getByText('已打开上传批次，保留原 PDF 页序。',{exact:true}).waitFor();
   assert.equal(await score.inputValue(),'17');
 
   const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
   await listen(mobile);
-  await mobile.goto(root);await mobile.locator('.batch-heading h2').getByText('合成演示批次',{exact:true}).waitFor();
+  await mobile.goto(root);await activeBatch(mobile,'合成演示批次');
   await mobile.locator('.paper-loading').waitFor({state:'detached'});
   for (const width of [320,390]) {
     await mobile.setViewportSize({width,height:844});
     assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
   }
-  await square(mobile,'.mobile-tabs button,.panel,.flow-chip');
+  await square(mobile,'nav[aria-label="工作区视图"] button,.panel,.paper');
   await mobile.screenshot({path:resolve(output,'mobile.png'),fullPage:true});
-  await mobile.getByRole('button',{name:'复核表单',exact:true}).click();
+  await switchScreen(mobile, '复核表单');
   assert.equal(await mobile.getByLabel('本页得分').inputValue(),'');
   await mobile.screenshot({path:resolve(output,'mobile-review.png'),fullPage:true});
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);assert.deepEqual(outgoing,[]);
@@ -237,7 +238,8 @@ try {
     await cases[name]();
   }
   if (!names.length) {
-    const files=['home-desktop.png','home-320.png','assistant-390.png','approved-crop-390.png',
+    const files=['home-desktop.png','home-320.png','home-390.png','batch-directory-390.png','assistant-390.png',
+      'approved-crop-390.png','teacher-review-390.png','layout-geometry.json',
       'annotated.pdf','red.pdf','mixed.pdf','mock-audit.json','template-mock-audit.json'];
     const artifacts=Object.fromEntries(await Promise.all(files.map(async name => [
       name, createHash('sha256').update(await readFile(resolve(output,name))).digest('hex'),
