@@ -39,6 +39,16 @@ test('requires every current teacher revision, and edits revoke the confirmation
   assert.equal(b.pages[0].score,null);
   assert.equal(approved(b.pages[1],b.maxScore),false);
 });
+test('an inconsistent stored confirmation needs a fresh teacher decision before export', () => {
+  const b = verified(batch([a4]), 0, 10, {scoreSpot:spot});
+  const inconsistent = {...b, pages:[{...b.pages[0], checked:false}]};
+  assert.equal(approved(inconsistent.pages[0], inconsistent), false);
+  for (const mode of ['annotated', 'red'])
+    assert.throws(() => exportManifest(inconsistent, pdfId, [a4], mode), /确认/);
+  const confirmed = pageApproval(inconsistent, 0);
+  assert.equal(approved(confirmed.pages[0], confirmed), true);
+  assert.equal(exportManifest(confirmed, pdfId, [a4], 'red').pages.length, 1);
+});
 test('requires explicit paper score positions and full paper geometry for red-only export',()=>{
   let b=batch([a4,cropped]);
   b=verified(b,0,16);

@@ -1,7 +1,10 @@
-import { BookOpen, Check, FileImage, FileStack, FolderOpen, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { useState } from 'react';
+import { BookOpen, Check, ChevronRight, FileImage, FileStack, FolderOpen, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { builtins, EARLY } from './catalog';
 import { sourceTitle } from './model.ts';
 import type { BatchSummary } from './store';
+
+const collapsedPreference = 'grading-workbench.directory.builtins-collapsed';
 
 interface Props {
   current: string | null;
@@ -13,6 +16,22 @@ interface Props {
 }
 
 export function Directory({ current, batches, busy, onOpen, onImport, onManage }: Props) {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(collapsedPreference) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  function toggleBuiltins() {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(collapsedPreference, String(next));
+    } catch {
+      // Keep the disclosure usable when the browser blocks persistent storage.
+    }
+  }
   const uploads = batches.map((batch) => ({
     key: batch.id,
     title: batch.title ?? sourceTitle(batch.fileName),
@@ -33,9 +52,26 @@ export function Directory({ current, batches, busy, onOpen, onImport, onManage }
       <div className="catalog-groups">
         {groups.map(({ label, items, fixed }) => (
           <section key={label} aria-label={label} className={items.length ? undefined : 'empty-group'}>
-            <h2>{label}</h2>
+            <h2>
+              {fixed ? (
+                <button
+                  type="button"
+                  className="catalog-disclosure"
+                  aria-label={collapsed ? '展开内置批次' : '收起内置批次'}
+                  aria-expanded={!collapsed}
+                  aria-controls="builtin-batch-list"
+                  onClick={toggleBuiltins}
+                >
+                  {label}<ChevronRight size={14} aria-hidden="true" />
+                </button>
+              ) : label}
+            </h2>
             {items.length === 0 ? <p className="catalog-empty">暂无上传</p> : (
-              <div className={'catalog-list' + (fixed ? ' fixed-catalog' : '')}>
+              <div
+                className={'catalog-list' + (fixed ? ' fixed-catalog' : '')}
+                id={fixed ? 'builtin-batch-list' : undefined}
+                hidden={fixed && collapsed}
+              >
                 {items.map((item) => {
                   const Icon = item.key === EARLY ? FileImage : fixed ? BookOpen : FileStack;
                   const active = current === item.key;

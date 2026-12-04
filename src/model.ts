@@ -51,7 +51,7 @@ export function ready(p: SourcePage, settings: ReviewSettings | number) {
   return settings.setup?.scoringEnabled === false || scoreOk(p.score, settings.maxScore);
 }
 export function approved(p: SourcePage, settings: ReviewSettings | number) {
-  return ready(p, settings) && p.approvedRevision === p.revision;
+  return p.checked && ready(p, settings) && p.approvedRevision === p.revision;
 }
 
 export function newBatch(

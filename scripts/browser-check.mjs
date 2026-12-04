@@ -1,4 +1,4 @@
-import {activeBatch,switchScreen} from './desk-layout.mjs';
+import {activateByKeyboard,activeBatch,switchScreen} from './desk-layout.mjs';
 import {verifyAssistant,verifyMigration} from './v2-browser.mjs';
 import {verifyTemplateFlow,verifyFeedbackFlow} from './template-browser.mjs';
 
@@ -220,12 +220,76 @@ async function verifyDesk(browser, root) {
   await mobile.screenshot({path:resolve(output,'mobile-review.png'),fullPage:true});
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);assert.deepEqual(outgoing,[]);
 }
+async function verifyDirectoryDisclosure(browser, root) {
+  for (const mobile of [false, true]) {
+    const page = await browser.newPage({
+      viewport: mobile ? {width:320,height:760} : {width:1440,height:960},
+      isMobile:mobile, hasTouch:mobile, reducedMotion:'reduce',
+    });
+    const directory = page.getByRole('navigation', {name:'批次目录',exact:true});
+    const group = directory.getByRole('region', {name:'内置批次'});
+    const toggle = group.locator('h2 button');
+    const list = group.locator('.fixed-catalog');
+    async function assertDisclosure(expanded) {
+      assert.equal(await toggle.getAttribute('aria-expanded'), String(expanded));
+      assert.equal(await toggle.getAttribute('aria-label'), expanded ? '收起内置批次' : '展开内置批次');
+      assert.equal(await toggle.getAttribute('aria-controls'), await list.getAttribute('id'));
+      assert.equal(await list.isVisible(), expanded);
+      assert.equal(await group.getByRole('button', {name:/合成演示批次|早期实卷案例/}).count() > 0, expanded);
+      assert.equal(await directory.getByRole('region', {name:'我的批次'}).isVisible(), true);
+      assert.equal(await directory.getByRole('button', {name:'上传新批次'}).isEnabled(), true);
+    }
+    await page.goto(root);
+    await activeBatch(page, '合成演示批次');
+    if (mobile) await switchScreen(page, '批次目录');
+    await assertDisclosure(true);
+    if (mobile) {
+      const bounds = await toggle.boundingBox();
+      assert.ok(bounds.height >= 44 && bounds.width >= 44);
+      assert.equal(await toggle.locator('svg').evaluate(svg => getComputedStyle(svg).transitionDuration), '0s');
+      await toggle.tap();
+    } else {
+      await page.getByRole('button', {name:/^第 2 页，/}).click();
+      await page.getByText('本机工作台', {exact:true}).waitFor();
+      await activateByKeyboard(page, toggle);
+      assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
+      assert.match(await page.locator('.sheet-index').textContent(), /02/);
+      assert.equal(await page.locator('.page-list button[aria-current="page"]').getAttribute('aria-label'), '第 2 页，待复核');
+    }
+    await assertDisclosure(false);
+    await page.reload();
+    await activeBatch(page, '合成演示批次');
+    if (mobile) await switchScreen(page, '批次目录');
+    await assertDisclosure(false);
+    await toggle.press('Space');
+    await assertDisclosure(true);
+    await list.getByRole('button', {name:/早期实卷案例/}).click();
+    await activeBatch(page, '早期实卷案例');
+    if (mobile) await switchScreen(page, '批次目录');
+    await toggle.click();
+    await assertDisclosure(false);
+    assert.equal(await page.locator('.sheet-index').textContent(), '01 / 01');
+    const pdf = await PDFDocument.create();
+    pdf.addPage([300,400]);
+    await page.locator('input[type=file]').setInputFiles({
+      name:'示例上传.pdf', mimeType:'application/pdf', buffer:Buffer.from(await pdf.save()),
+    });
+    await activeBatch(page, '示例上传');
+    if (mobile) await switchScreen(page, '批次目录');
+    await assertDisclosure(false);
+    assert.equal(await directory.getByRole('button', {name:/示例上传.*本机 PDF/}).isVisible(), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.screenshot({path:resolve(output, mobile ? 'folded-builtins-320.png' : 'folded-builtins-desktop.png')});
+    await page.close();
+  }
+}
 let browser;
 try {
   browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
   const root=origin+prefix;
   const cases = {
     desk: () => verifyDesk(browser,root),
+    directory: () => verifyDirectoryDisclosure(browser,root),
     grading: () => verifyAssistant({browser,origin,root,output}),
     migration: async () => {
       for(const activeDemo of [false,true]) await verifyMigration({browser,root,activeDemo});

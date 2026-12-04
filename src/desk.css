@@ -10,6 +10,19 @@
 .catalog-groups { display: grid; grid-template-columns: minmax(375px, 1.25fr) minmax(190px, 1fr); gap: 22px; margin-top: 9px; }
 .catalog-groups section { min-width: 0; }
 .catalog-groups h2, .batch-heading p { margin-bottom: 4px; color: var(--muted); font-size: 12px; line-height: 1.4; font-weight: 650; }
+.catalog-disclosure {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 2px 0 0;
+  border: 0; background: transparent; font: inherit; color: inherit;
+}
+.catalog-disclosure:hover { color: var(--accent); }
+.catalog-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+.directory .fixed-catalog[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .catalog-disclosure svg { transition: transform 120ms ease-out; }
+}
+@media (max-width: 780px), (pointer: coarse) {
+  .catalog-disclosure { min-height: 44px; }
+}
 .catalog-list { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
 .fixed-catalog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .catalog-item { min-width: 0; border: 1px solid var(--line); background: #f9fbfc; }
