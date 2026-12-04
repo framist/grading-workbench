@@ -2,7 +2,8 @@
 
 @media (max-width: 780px) {
   main[data-screen] {
-    --desk-fiber: url('./desk-fiber.png');
+    --grid-step: 26px;
+    --grid-rule: #e4ebf1;
     --mobile-dock-space: calc(70px + env(safe-area-inset-bottom, 0px));
     width: 100%;
     max-width: none;
@@ -17,8 +18,7 @@
     overflow: hidden;
     border: 0;
     color: var(--desk-ink, #203b4a);
-    background-color: #e8ece6;
-    background-image: var(--desk-fiber, none);
+    background: var(--notebook-grid) var(--desk-board);
   }
   main[data-screen] > :is(.desk-library, .desk-paper, .desk-review) {
     display: none;
@@ -39,6 +39,7 @@
     overscroll-behavior-y: contain;
     scrollbar-width: thin;
     scroll-padding-block: 10px;
+    background: var(--desk-board);
   }
   main[data-screen="queue"] > .desk-library > :not(.rail),
   main[data-screen="library"] > .desk-library > .rail {
@@ -62,9 +63,9 @@
     padding: 2px;
     display: grid;
     grid-template-columns: repeat(4, minmax(0,1fr));
-    border: 1px solid #9faea4;
-    background: #f8f9f3;
-    color: #445951;
+    border: 1px solid #acbfcc;
+    background: var(--desk-board);
+    color: var(--desk-ink);
     box-shadow: 0 2px 7px #203c2c1c, 0 1px 0 #ffffff inset;
   }
   .mobile-desk-nav button {
@@ -87,7 +88,7 @@
     -webkit-tap-highlight-color: transparent;
   }
   .mobile-desk-nav button[aria-pressed="true"] {
-    background: #e0e9e2;
+    background: var(--desk-selected);
     color: #254c43;
     box-shadow: inset 0 2px #3d6659;
   }
@@ -107,8 +108,8 @@
   .desk-paper .stage-head, .desk-paper .toolbar, .desk-paper .stage-foot {
     min-width: 0;
     width: 100%;
-    background: #f6f7f0;
-    border-color: #bdc9be;
+    background: var(--desk-board);
+    border-color: var(--desk-liner);
   }
   .desk-paper .stage-head {
     display: flex; align-items: center; justify-content: space-between;
@@ -127,7 +128,7 @@
     font-size: 13px; font-weight: 650;
   }
   .desk-paper .paper-tool-toggle[aria-expanded="true"] {
-    border-color: #b3c5bb; background: #e0e9e2;
+    border-color: var(--desk-liner); background: var(--desk-selected);
   }
   .desk-paper .paper-tool-toggle:focus-visible {
     outline: 2px solid var(--focus); outline-offset: -2px;
@@ -154,15 +155,14 @@
     max-height: none;
     overflow: auto;
     overscroll-behavior: contain;
-    background-color: #dfe5de;
-    background-image: var(--desk-fiber, none);
+    background: var(--notebook-grid) var(--desk-board);
   }
   .desk-paper .paper-inner { padding: 10px 9px 16px; }
   .desk-paper .stage-foot {
     min-height: 32px;
     padding: 2px 8px;
     gap: 4px;
-    color: #53655c;
+    color: var(--desk-faded);
     align-items: center;
     flex-wrap: wrap;
   }
@@ -178,9 +178,9 @@
     min-height: 41px;
     margin: 6px 0 0;
     padding: 7px 14px;
-    border: 1px solid #a2b4a6;
+    border: 1px solid #adc1cc;
     border-radius: 0;
-    background: #f3f6ed;
+    background: var(--desk-board);
     color: #2c5246;
     font-weight: 650;
     font-size: 13px;
@@ -200,7 +200,7 @@
   main[data-screen="queue"] > .desk-library > .rail, main[data-screen="review"] > .desk-review > .review {
     display: flex;
     flex-direction: column;
-    background: #fbfcf7;
+    background: var(--desk-board);
   }
   .desk-library .page-list { flex: 1 0 auto; overflow: visible; max-height: none; }
   .desk-library .page-card { min-height: 68px; }
@@ -212,8 +212,8 @@
   .desk-review .workflow-next {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px;
     align-items: center; padding: 10px 12px; margin: 0;
-    border: 0; border-bottom: 1px solid #b7c5b9;
-    background: #e0ebdc var(--desk-fiber);
+    border: 0; border-bottom: 1px solid var(--desk-liner);
+    background: var(--desk-wash);
   }
   .desk-review .assistant-heading { display: flex; gap: 6px; align-items: center; }
   .desk-review .assistant-heading h2 { font: 700 17px/1.3 var(--serif); }
@@ -225,7 +225,7 @@
 
   .desk-library .desk-identity {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    min-height: 47px; padding: 7px 12px; border-bottom: 1px solid #bac7bd;
+    min-height: 47px; padding: 7px 12px; border-bottom: 1px solid var(--desk-liner);
   }
   .desk-library .desk-brand { display: flex; align-items: center; gap: 6px; font-weight: 700; }
   .desk-library > .local-indicator {

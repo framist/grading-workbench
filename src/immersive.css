@@ -4,19 +4,27 @@
 .immersive-desk ~ .modal {
   --desk-ink: #203b4a;
   --desk-teal: #285a50;
-  --desk-faded: #50635d;
-  --desk-liner: #bccac0;
-  --desk-fiber: url('./desk-fiber.png');
-  --desk-board: #d7e0d9;
+  --desk-faded: #50616e;
+  --desk-liner: #c5d1da;
+  --desk-board: #fff;
+  --desk-wash: #eff4f8;
+  --desk-selected: #e3edf3;
+  --grid-step: 20px;
+  --grid-rule: #dce6ed;
+  --notebook-grid:
+    repeating-linear-gradient(to right, var(--grid-rule) 0 1px, transparent 1px var(--grid-step)),
+    repeating-linear-gradient(to bottom, var(--grid-rule) 0 1px, transparent 1px var(--grid-step));
+  --paper: #fff;
+  --panel: #f7f9fb;
   --deep: var(--desk-ink);
   --muted: var(--desk-faded);
   --accent: #2c596b;
   --accent-hover: #1e4657;
-  --accent-soft: #e1eae6;
+  --accent-soft: #e5eef4;
   --green: var(--desk-teal);
-  --green-soft: #e0ece4;
+  --green-soft: #e5efec;
   --line: var(--desk-liner);
-  --quiet-rule: #d3dbd1;
+  --quiet-rule: #dce4ea;
   --focus: #1d6678;
   color: var(--desk-ink);
 }
@@ -34,12 +42,10 @@
 
 @media (min-width: 781px) {
   .immersive-desk ~ .modal {
-    --panel: #f1f4ec;
-    --paper: #fffef8;
     border-color: #9cafa2;
     border-top-color: var(--desk-teal);
     color: var(--desk-ink);
-    background: #fcfcf5;
+    background: var(--desk-board);
     box-shadow: 0 18px 54px #223f3438;
   }
   .immersive-desk ~ .modal::backdrop { background: #243a3380; }
@@ -70,8 +76,8 @@
     overflow-x: hidden;
     scrollbar-width: thin;
     scrollbar-color: #a5b7aa transparent;
-    background: var(--desk-fiber), linear-gradient(105deg, #f7f7ed, #e9eee5);
-    border-right: 1px solid #a3b4a8;
+    background: var(--desk-board);
+    border-right: 1px solid var(--desk-liner);
   }
   .immersive-desk .desk-library :where(.desk-identity, .directory, .desk-library-tools) { flex-shrink: 0; }
 
@@ -82,7 +88,7 @@
     justify-content: space-between;
     gap: 5px 8px;
     padding-block: 17px 13px;
-    border-bottom: 3px double #a4b4aa;
+    border-bottom: 3px double #b8c7d3;
   }
   .immersive-desk .desk-brand {
     display: inline-flex;
@@ -96,7 +102,7 @@
     width: 32px;
     height: 35px;
     padding: 6px 5px;
-    color: #fffcf0;
+    color: #fff;
     background: var(--desk-teal);
     clip-path: polygon(0 0, 100% 0, 100% 100%, 52% 89%, 0 100%);
   }
@@ -143,9 +149,9 @@
     min-height: 29px;
     padding: 4px 6px;
     gap: 3px;
-    background: #f8fbf3;
+    background: var(--desk-board);
     color: var(--desk-teal);
-    border-color: #a2b4a6;
+    border-color: #b6c5cf;
     font-size: 12px;
     line-height: 1.4;
   }
@@ -178,7 +184,7 @@
   }
   .immersive-desk .catalog-item.chosen {
     box-shadow: none;
-    background: #dce7da;
+    background: var(--desk-selected);
   }
   .immersive-desk .catalog-item.chosen::before {
     content: '';
@@ -227,7 +233,7 @@
     text-align: left;
   }
   .immersive-desk .desk-library-tools button:hover:not(:disabled) {
-    background: #e0e9dc;
+    background: var(--desk-wash);
     color: var(--desk-teal);
   }
   .immersive-desk .desk-library-tools button svg { width: 15px; color: var(--desk-teal); }
@@ -254,13 +260,13 @@
     gap: 8px;
     padding: 5px 5px;
     border: 0;
-    border-bottom: 1px solid #ced8cb;
+    border-bottom: 1px solid #dce4eb;
   }
   .immersive-desk .page-card.current {
-    background: #dce6da;
+    background: var(--desk-selected);
     box-shadow: inset 3px 0 var(--desk-teal);
   }
-  .immersive-desk .page-card:not(.current):hover { background: #e7ede4; }
+  .immersive-desk .page-card:not(.current):hover { background: var(--desk-wash); }
   .immersive-desk .thumb {
     width: 28px;
     height: 38px;
@@ -295,9 +301,8 @@
     min-height: 0;
     overflow: hidden;
     isolation: isolate;
-    background:
-      var(--desk-fiber),
-      linear-gradient(112deg, #f6f2e6 0%, #e9ece3 41%, #d2dfdc 100%);
+    /* The grid belongs to the desk; the sheet and both canvas layers sit above it. */
+    background: var(--notebook-grid) var(--desk-board);
   }
   .immersive-desk .desk-review { grid-area: review; }
   .immersive-desk .stage-head {
@@ -306,7 +311,7 @@
     padding: 10px clamp(12px, 2.3vw, 40px) 7px;
     min-height: 46px;
     border: none;
-    background: transparent;
+    background: var(--desk-board);
   }
   .immersive-desk .stage-head.batch-heading { min-width: 0; margin: 0; }
   .immersive-desk .stage-title > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
@@ -339,7 +344,7 @@
   }
   .immersive-desk .paper {
     background: var(--paper);
-    box-shadow: 0 0 0 1px #52675435, 1px 2px 0 #f0eee1, 2px 3px 0 #8e9e8d, 2px 6px 15px #314c4027;
+    box-shadow: 0 0 0 1px #536c7e3d, 1px 2px 0 #fff, 2px 3px 0 #a4b4c0, 2px 6px 15px #334e6526;
   }
 
   .immersive-desk .toolbar {
@@ -352,15 +357,15 @@
     margin-block: 6px 1px;
     padding: 2px 4px;
     gap: 7px;
-    border: 1px solid #aab9ac;
-    background: #f8f9f0;
+    border: 1px solid #b8c7d2;
+    background: var(--desk-board);
     box-shadow: 0 2px 4px #36483815;
     scrollbar-width: thin;
     scrollbar-color: #acbaad transparent;
   }
   .immersive-desk .toolbar .tool { height: 31px; padding-inline: 6px; font-size: 12px; color: var(--desk-faded); }
   .immersive-desk .toolbar .tool.active {
-    background: #dce9df;
+    background: var(--desk-selected);
     color: #174e47;
     border-color: transparent;
     box-shadow: inset 0 -2px var(--desk-teal);
@@ -376,7 +381,7 @@
     gap: 3px 9px;
     border: 0;
     color: var(--desk-faded);
-    background: transparent;
+    background: var(--desk-board);
     font-size: 12px;
   }
   .immersive-desk .stage-foot .template-toggle { color: var(--desk-teal); }
