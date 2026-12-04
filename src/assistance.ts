@@ -4,6 +4,7 @@ import type {
   Basis,
   Criterion,
   PageGeometry,
+  PendingInkSuggestion,
   Region,
 } from './provider-contract';
 import type {
@@ -21,7 +22,8 @@ import type {
 } from './types';
 import type { SourceBatch } from './model.ts';
 type ValidationRequest = Pick<AssistanceRequest, 'basis' | 'kind' | 'setup' | 'maxScore'>;
-import { approved, changePage, displayAngle, displaySize, markOk, scoreOk } from './model.ts';
+import { approved, changePage, displayAngle, displaySize, markOk, proofEdits, scoreOk, targetOk } from './model.ts';
+import { placeCorrection } from './proofEdits.ts';
 
 export const DEMO_TASK = {
   title: 'A Place to Learn',
@@ -74,6 +76,17 @@ export const round = (n: number) => Math.round(n * 10000) / 10000;
 export const regionOk = (r: Region | null | undefined): r is Region =>
   !!r && [r.x, r.y, r.x2, r.y2].every(inside) && r.x2 - r.x >= 0.2 && r.y2 - r.y >= 0.2;
 const spotOk = (s: Point) => s && inside(s.x) && inside(s.y) && s.x <= 0.88 && s.y <= 0.95;
+export function wordTargetOk(r: Region, crop: Region) {
+  return targetOk(r) && r.x >= crop.x && r.y >= crop.y && r.x2 <= crop.x2 && r.y2 <= crop.y2 &&
+    r.x2 - r.x >= .001 && r.y2 - r.y >= .001 &&
+    r.x2 - r.x <= (crop.x2 - crop.x) * .7 && r.y2 - r.y <= (crop.y2 - crop.y) * .14;
+}
+function feedbackOk(n: PendingInkSuggestion) {
+  return n && proofEdits.includes(n.edit) && Number.isInteger(n.line) && n.line >= 1 && n.line <= 8000 &&
+    validText(n.id, 160) && !!n.id && validText(n.quote, 140) && !!n.quote.trim() &&
+    validText(n.substitution, 120) && validText(n.reason, 300) && !!n.reason.trim() &&
+    validText(n.locationReason, 350);
+}
 const geometryOk = (g: PageGeometry) =>
   g &&
   finite(g.width) &&
@@ -429,6 +442,15 @@ function applyDecision(
   }
   const s: Partial<Selections> = selections ?? {};
   const selectedInk = Array.isArray(s.ink) ? s.ink : [];
+  const placements = s.placements ?? [];
+  const sidebar = s.feedbackIds ?? [];
+  const pending = new Map(result.pendingInk?.map((item) => [item.id, item]));
+  const used = new Set([...p.marks.map((m) => m.id), ...(p.aid.feedback ?? []).map((n) => n.id)]);
+  need(Array.isArray(placements) && Array.isArray(sidebar), '旁批选择格式无效。');
+  for (const id of [...placements.map((v) => v?.id), ...sidebar]) {
+    need(pending.has(id) && !used.has(id), '旁批不存在、已采用或重复选择。');
+    used.add(id);
+  }
   const fields = [];
   const patch: Partial<Page> & Pick<Page, 'aid'> = { aid: { ...p.aid, decision: null } };
   if (s.transcript) {
@@ -459,21 +481,31 @@ function applyDecision(
     if (result.scoreSpot && !p.scoreSpot && s.scoreSpot) patch.scoreSpot = snap(result.scoreSpot);
     fields.push('分数');
   }
-  if (selectedInk.length) {
+  if (selectedInk.length || placements.length) {
     need(
       new Set(selectedInk).size === selectedInk.length &&
         selectedInk.every((id) => typeof id === 'string' && result.ink.some((e) => e.mark.id === id)),
       '选择了无效批注。',
     );
     // Appended suggestions cannot replace or stack on the same existing ink id.
-    const ids = new Set(p.marks.map((m) => m.id));
-    const taken = result.ink.filter((e) => selectedInk.includes(e.mark.id) && !ids.has(e.mark.id));
+    const taken = result.ink.filter((e) => selectedInk.includes(e.mark.id) && !used.has(e.mark.id));
+    for (const { id, target } of placements) {
+      const item = pending.get(id)!;
+      need(item.edit !== 'note' && wordTargetOk(target, b.setup.region), '请在答题裁片内框选原词。');
+      taken.push(placeCorrection(item, target));
+    }
     need(
-      taken.length === selectedInk.length && p.marks.length + taken.length <= 100,
+      taken.length === selectedInk.length + placements.length && p.marks.length + taken.length <= 100,
       '纸面已有对应批注，或超过 100 条。',
     );
     patch.marks = [...p.marks, ...taken.map((e) => snap(e.mark))];
     fields.push(`${taken.length} 条批注`);
+  }
+  if (sidebar.length) {
+    const saved = p.aid.feedback ?? [];
+    need(saved.length + sidebar.length <= 100, '本页旁批已达上限。');
+    patch.aid.feedback = [...saved, ...sidebar.map((id) => snap(pending.get(id)!))];
+    fields.push(`${sidebar.length} 条旁批`);
   }
   const intakeOnly = s.intake === true;
   if (intakeOnly) fields.push('验页提醒');
@@ -484,6 +516,9 @@ function applyDecision(
     `${fields.join('、')}${trimmed(reason) ? '：' + trimmed(reason) : ''}`,
     b.setup,
   );
+  if (selectedInk.length || placements.length || sidebar.length) {
+    patch.aid.decision.proofReview = snap({ paper: selectedInk, placements, sidebar });
+  }
   // Never set page identity/orientation confirmation, rotate, or approve while adopting.
   return changePage(b, index, patch);
 }
@@ -547,6 +582,14 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
     '批注格式无效。',
   );
   need(
+    result.pendingInk === undefined || (Array.isArray(result.pendingInk) &&
+      result.pendingInk.length <= 40 && (remote || !result.pendingInk.length) &&
+      result.pendingInk.every(feedbackOk) &&
+      new Set([...result.pendingInk.map((v) => v.id), ...result.ink.map((v) => v.mark.id)]).size ===
+        result.ink.length + result.pendingInk.length),
+    '待核对旁批格式无效。',
+  );
+  need(
     result.scoreSpot === null || (request.kind === 'demo' && spotOk(result.scoreSpot)),
     '建议落分位置无效。',
   );
@@ -585,6 +628,9 @@ export function checkStoredAssist(b: Batch) {
   for (const p of b.pages) {
     const aid = p.aid;
     need(aid && validText(aid.transcript, 8000), '教师转写记录格式无效。');
+    need(aid.feedback === undefined || (Array.isArray(aid.feedback) && aid.feedback.length <= 100 &&
+      aid.feedback.every(feedbackOk) && new Set(aid.feedback.map((item) => item.id)).size === aid.feedback.length),
+      '教师旁批记录格式无效。');
     if (aid.decision)
       need(
         DISPOSITIONS.includes(aid.decision.status) &&

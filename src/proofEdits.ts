@@ -7,8 +7,8 @@ export function paperLabel(edit: ProofEdit, value: string): string {
   return !/[\r\n]/.test(label) && [...label].length <= 18 && label.split(/\s+/).length <= 3 ? label : '';
 }
 
-function description(p: PendingInkSuggestion) {
-  const action = p.edit === 'delete' ? '删除' :
+export function describeCorrection(p: PendingInkSuggestion) {
+  const action = p.edit === 'note' ? '旁批 ' + p.substitution : p.edit === 'delete' ? '删除' :
     p.edit === 'insert-before' ? '前补 ' + p.substitution :
     p.edit === 'insert-after' ? '后补 ' + p.substitution :
     p.substitution;
@@ -21,7 +21,8 @@ export function placeCorrection(suggestion: PendingInkSuggestion, target: Region
     throw new Error('请选择原词所在的字框。');
   const { edit, id, quote, substitution } = suggestion;
   const baseline = edit === 'delete' ? (y + y2) / 2 : y2;
-  const reason = description(suggestion);
+  if (edit === 'note') throw new Error('旁批建议不生成纸面笔迹。');
+  const reason = describeCorrection(suggestion);
   return {
     mark: {
       id, edit, kind: edit === 'delete' ? 'strike' : 'underline',

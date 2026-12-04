@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {checkReviewPayload, checkRecordedGeometry} from './review-payload.mjs';
 import {activeBatch as selected} from './desk-layout.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -121,7 +122,8 @@ export async function verifyAssistant({ browser, origin, root, output }) {
       true,
       'request pixels must equal the crop the teacher previewed',
     );
-    assert.deepEqual(Object.keys(JSON.parse(teacher.text)).sort(), ['maximum', 'rubric', 'task']);
+    const context = JSON.parse(teacher.text);
+    const geometry = checkReviewPayload(body, context, true);
     assert.ok(
       !teacher.text.includes('private-upload') &&
         !teacher.text.includes('case-a') &&
@@ -130,27 +132,25 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     const cropDigest = createHash('sha256')
       .update(Buffer.from(img.image_url.split(',')[1], 'base64'))
       .digest('hex');
-    requests.push({ model: body.model, cropDigest, method: req.method() });
+    requests.push({ model: body.model, cropDigest, method: req.method(), geometry });
     const result = {
       legible: true,
       transcript: 'Everyone bring a book.',
       summary: 'Mock review',
-      breakdown: JSON.parse(teacher.text).rubric.map((c) => ({
+      breakdown: context.rubric.map((c) => ({
         id: c.id,
         points: c.weight,
         reason: 'Mock evidence.',
       })),
       corrections: [
         {
+          edit: 'replace', writing: 'active', issueId: 'agreement', anchorId: null,
           line: 1,
           quote: 'bring',
           substitution: 'brings',
           reason: 'Agreement.',
           certain: true,
-          left: 0.2,
-          top: 0.15,
-          right: 0.29,
-          bottom: 0.18,
+          left: 0, top: 0, right: 0, bottom: 0,
         },
       ],
       uncertainties: [],
@@ -183,6 +183,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     const preview = page.getByAltText('将发送的答题框裁片');
     await preview.waitFor();
     expectedImage = await preview.getAttribute('src');
+    await page.getByText(/发送题干.*行词框坐标/).waitFor();
     const sendButton = button(page, '发送 1 页并生成建议');
     assert.equal(await sendButton.isEnabled(), false);
     await page.getByRole('checkbox', { name: /授权.*OpenAI|授权发送给 OpenAI/ }).check();
@@ -297,6 +298,10 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     synthetic.runs.map((r) => r.cropHash),
     requests.map((r) => r.cropDigest),
   );
+  synthetic.runs.forEach((run, index) => {
+    checkRecordedGeometry(run, requests[index].geometry);
+    assert.equal(run.result.ink.length, 0, 'An unlocated quote must not become paper ink');
+  });
   assert.equal(synthetic.runs[0].decision.status, 'adopted');
   assert.equal(synthetic.runs[1].decision, undefined);
   assert.equal(synthetic.runs[1].result.model, 'mock-vision-b-snapshot');

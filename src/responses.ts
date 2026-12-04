@@ -1,4 +1,5 @@
 import type { Usage } from './types';
+import type { LineAnchors } from './lineAnchors';
 import { interpretReview } from './interpret.ts';
 import { checkSetup, regionOk } from './assistance.ts';
 import {
@@ -16,7 +17,8 @@ import {
 import { parseTemplateDraft, validateTemplateSource, type TemplateSource } from './templateDraft.ts';
 import type { AssistanceRequest, Task, Region, Criterion } from './provider-contract';
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
-export const PROMPT_VERSION = 'essay-review/v2';
+export const PROMPT_VERSION = 'essay-review/v3';
+export const DEFAULT_EFFORT = 'medium';
 export const ENDPOINT = 'https://api.openai.com/v1/responses';
 export const SOURCE = 'openai-responses-v2';
 export interface Options {
@@ -129,7 +131,7 @@ async function request(
     model,
     store: false,
     service_tier: 'default',
-    ...(model === DEFAULT_MODEL ? { reasoning: { effort: 'medium' } } : {}),
+    ...(model === DEFAULT_MODEL ? { reasoning: { effort: DEFAULT_EFFORT } } : {}),
     max_output_tokens: 6500,
     instructions,
     input: [{ role: 'user', content }],
@@ -170,6 +172,14 @@ async function request(
         : model,
   };
 }
+/** This whitelist is the complete geometry visible to the provider, in crop coordinates. */
+export function wireAnchors(anchors: LineAnchors) {
+  const edges = (r: Region) => [r.x, r.y, r.x2, r.y2];
+  return anchors.lines.map(line => ({
+    id: line.id, box: edges(line.box), words: line.words.map(edges),
+  }));
+}
+
 export async function gradeCrop(
   key: string,
   req: AssistanceRequest,
@@ -188,9 +198,11 @@ export async function gradeCrop(
       {
         type: 'input_text',
         text: JSON.stringify(
-          scoring
-            ? { task: req.setup.task, rubric: req.setup.rubric, maximum: req.maxScore }
-            : { task: req.setup.task },
+          {
+            task: req.setup.task,
+            ...(scoring ? { rubric: req.setup.rubric, maximum: req.maxScore } : {}),
+            ...(req.lineAnchors ? { lineAnchors: wireAnchors(req.lineAnchors) } : {}),
+          },
         ),
       },
       { type: 'input_image', image_url: image, detail: 'high' },

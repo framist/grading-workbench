@@ -18,6 +18,8 @@ export const MIN_PAGES = 1;
 export const MAX_PAGES = 120;
 export const MAX_MB = 140;
 export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '划除', note: '文字' };
+const proofNames = { replace: '替换', 'insert-before': '词前补写', 'insert-after': '词后补写', delete: '删除', note: '旁批' };
+export const markName = (mark: Mark) => mark.edit ? proofNames[mark.edit] : MARK_KINDS[mark.kind];
 export const BASE_TOOLS = { select: '选择', ...MARK_KINDS, score: '落分' };
 
 function need(condition: unknown, message: string): asserts condition {

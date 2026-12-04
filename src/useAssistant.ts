@@ -8,6 +8,8 @@ import { offlineProvider, runQueue } from './provider.ts';
 import {
   gradeCrop,
   DEFAULT_MODEL,
+  DEFAULT_EFFORT,
+  wireAnchors,
   PROMPT_VERSION,
   ReviewResponseError,
   validModel,
@@ -126,10 +128,16 @@ export function useAssistant(desk: Desk) {
           if (crop.pageRevision !== basis.pageRevision || crop.setupRevision !== basis.contextRevision)
             throw new Error('纸面或题干已变更，请重新预览。');
           const bytes = Uint8Array.from(atob(crop.image.split(',')[1]), (c) => c.charCodeAt(0));
+          const coordinates = JSON.stringify(wireAnchors(crop.anchors));
           runs.push({
             basis,
             model: credentials.model,
             promptVersion: PROMPT_VERSION,
+            reasoningEffort: credentials.model === DEFAULT_MODEL ? DEFAULT_EFFORT : null,
+            grounding: {
+              version: crop.anchors.version, lineCount: crop.anchors.lines.length, coordinates,
+              hash: await digest(new TextEncoder().encode(coordinates).buffer),
+            },
             instructions: batch.setup.scoringEnabled === false ? feedbackInstructions : gradeInstructions,
             questionType: '英语作文',
             setup: structuredClone(batch.setup),
@@ -164,18 +172,20 @@ export function useAssistant(desk: Desk) {
               throw new Error('本页或配置已更新。');
           };
           ensureCurrent();
+          const crop = byIndex.get(basis.sourceIndex);
           const req = {
             version: 1 as const,
             kind: batch.kind,
             basis,
             setup: batch.setup,
             maxScore: batch.maxScore,
+            lineAnchors: crop?.anchors,
             scan: await scanPage(initial, basis.sourceIndex, signal),
           };
           ensureCurrent();
           if (!crops) return offline.run(req, { signal });
           try {
-            return await gradeCrop(credentials.key, req, byIndex.get(basis.sourceIndex)!.image, {
+            return await gradeCrop(credentials.key, req, crop!.image, {
               signal,
               model: credentials.model,
             });

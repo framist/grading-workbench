@@ -6,6 +6,8 @@ import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { displayAngle, displaySize, MAX_MB, MAX_PAGES } from './model.ts';
 import { drawInk } from './ink.ts';
+import { needsInkLayout } from './inkLayout.ts';
+import { getInkSurface } from './inkSurface.ts';
 
 GlobalWorkerOptions.workerSrc = worker;
 const absolute = (p: string) => new URL(import.meta.env.BASE_URL + p, window.location.href).href;
@@ -142,7 +144,8 @@ export async function buildPDF(
     const layer = document.createElement('canvas');
     layer.width = pixelsWidth;
     layer.height = pixelsHeight;
-    drawInk(layer.getContext('2d')!, pixelsWidth, pixelsHeight, p, manifest.maxScore);
+    const surface = p.marks.some(needsInkLayout) ? await getInkSurface(pdf, p) : null;
+    drawInk(layer.getContext('2d')!, pixelsWidth, pixelsHeight, p, manifest.maxScore, { surface });
     const overlay = await dst.embedPng(await canvasBytes(layer, 'image/png'));
     dstPage.drawImage(overlay, stretch);
     layer.width = 0;

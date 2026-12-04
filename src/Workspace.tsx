@@ -26,10 +26,13 @@ import {
   Underline,
   X,
 } from 'lucide-react';
-import { approved, correctionBounds, displaySize, MARK_KINDS, scoreOk } from './model.ts';
+import { approved, correctionBounds, displaySize, markName, scoreOk } from './model.ts';
 import { jobDisplay, gateMessage } from './assistance.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
+import { describeCorrection } from './proofEdits';
+import { needsInkLayout } from './inkLayout.ts';
+import { getInkSurface, type InkSurface } from './inkSurface.ts';
 import { ACTION_LABEL, JOB_LABEL, PRIORITY_LABEL, RegionOutline } from './Assistant';
 import type { Mark, Region } from './provider-contract';
 import {
@@ -246,6 +249,8 @@ export function Paper({
     [hover, setHover] = useState<Point | null>(null),
     [ready, setReady] = useState(false);
   const { width, height } = displaySize(p);
+  const [surface, setSurface] = useState<InkSurface | null>(null);
+  const needsSurface = p.marks.some(needsInkLayout);
   useEffect(() => {
     let active = true,
       task: RenderTask | undefined;
@@ -258,7 +263,10 @@ export function Paper({
         const scale = Math.min(2.25, 1550 / width) * Math.max(1, Math.min(1.25, zoom));
         task = makeRender(page, original.current, p, scale);
         await task.promise;
+        if (!active) return;
+        const next = needsSurface ? await getInkSurface(doc.pdf, p) : null;
         if (active) {
+          setSurface(next);
           setReady(true);
           onReady(true);
         }
@@ -273,7 +281,7 @@ export function Paper({
       active = false;
       task?.cancel();
     };
-  }, [doc, p.sourceIndex, p.angle, zoom, width]);
+  }, [doc, p.sourceIndex, p.angle, zoom, width, needsSurface]);
   useEffect(() => {
     pointer.current = null;
     setPreview(null);
@@ -287,8 +295,8 @@ export function Paper({
     c.width = w;
     c.height = h;
     const paperInk = batch.setup.scoringEnabled === false ? { ...p, score: null, scoreSpot: null } : p;
-    drawInk(c.getContext('2d')!, w, h, paperInk, batch.maxScore, { preview, selected, hover });
-  }, [p, batch.maxScore, batch.setup.scoringEnabled, width, height, preview, selected, hover]);
+    drawInk(c.getContext('2d')!, w, h, paperInk, batch.maxScore, { preview, selected, hover, surface });
+  }, [p, batch.maxScore, batch.setup.scoringEnabled, width, height, preview, selected, hover, surface]);
 
   function at(e: PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -409,6 +417,7 @@ function MarkCard({
   disabled: boolean;
 }) {
   const Icon = ICONS[m.kind];
+  const label = markName(m);
   return (
     <div className={'mark-card' + (selected ? ' mark-active' : '')}>
       <button
@@ -416,23 +425,26 @@ function MarkCard({
         onClick={onSelect}
         aria-expanded={selected}
         type="button"
-        aria-label={`编辑${MARK_KINDS[m.kind]}批注`}
+        aria-label={`编辑${label}批注`}
       >
         <span className="mark-icon">
           <Icon size={15} />
         </span>
         <span>
-          <strong>{m.excerpt || MARK_KINDS[m.kind]}</strong>
-          {m.excerpt && <small>{MARK_KINDS[m.kind]}</small>}
+          <strong>{m.excerpt || label}</strong>
+          {m.excerpt && <small>{label}</small>}
         </span>
         <ChevronDown aria-hidden="true" size={15} />
       </button>
+      {!selected && m.kind === 'underline' && m.label && !m.note.includes(m.label) && (
+        <p>{m.edit?.startsWith('insert-') ? '补写' : '改为'} {m.label}</p>
+      )}
       {!selected && m.note && <p>{m.note}</p>}
       {selected && (
         <div className="mark-edit">
           {(m.kind === 'note' || m.kind === 'underline') && (
             <label>
-              落在纸上的文字
+              {m.kind === 'underline' ? '改写文字（附近有空白时落纸）' : '落在纸上的文字'}
               <textarea
                 maxLength={120}
                 rows={2}
@@ -616,6 +628,23 @@ export function Review({
             />
           ))}
         </div>
+        {!!p.aid.feedback?.length && (
+          <section className="aside-topic" aria-label="已采用旁批">
+            <h3>已采用旁批</h3>
+            <ul className="evidence-list">
+              {p.aid.feedback.map((item) => (
+                <li key={item.id}>
+                  <span>{describeCorrection(item)}</span>
+                  <button type="button" className="del-button" disabled={!interact}
+                    aria-label={`移除旁批 ${item.quote}`}
+                    onClick={() => change({ aid: { ...p.aid, feedback: p.aid.feedback?.filter((n) => n.id !== item.id) } })}>
+                    移除旁批
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <details className="teacher-transcript">
           <summary>
             教师转写{p.aid.transcript && <small> · 已录入</small>}

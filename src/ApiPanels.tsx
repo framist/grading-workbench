@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, KeyRound, ScanLine } from 'lucide-react';
 import { approved } from './model.ts';
+import { anchorsFromCrop, type LineAnchors } from './lineAnchors.ts';
 import { renderCrop } from './pdf.ts';
 import { DEFAULT_MODEL, isCrop, testConnection, validModel } from './responses.ts';
 import { messageOf, type Batch, type DocumentView } from './types';
@@ -141,6 +142,7 @@ export function ConnectionPanel({
 export interface AuthorizedCrop {
   index: number;
   image: string;
+  anchors: LineAnchors;
   pageRevision: number;
   setupRevision: number;
 }
@@ -258,9 +260,10 @@ function CropReview({
     setCrop(cached ?? null);
     if (!cached) {
       renderCrop(doc.pdf, page, region, ctl.signal)
-        .then((image) => {
+        .then(async (image) => {
+          const anchors = await anchorsFromCrop(image, ctl.signal);
           if (ctl.signal.aborted) return;
-          const next = { index, image, pageRevision: page.revision, setupRevision };
+          const next = { index, image, anchors, pageRevision: page.revision, setupRevision };
           cache.current.set(index, next);
           setCrop(next);
         })
@@ -362,7 +365,7 @@ function CropReview({
           。取消会停止后续页，已发出的请求仍可能计费。逐轮生成的建议可能不同。
         </p>
       </details>
-      <p>向 OpenAI 发送题干{batch.setup.scoringEnabled !== false && '、评分细则'}和所选作答裁片，每页一次，按用量计费。</p>
+      <p>向 OpenAI 发送题干{batch.setup.scoringEnabled !== false && '、评分细则'}、所选作答裁片及从中提取的行词框坐标，每页一次，按用量计费。</p>
       <label className="assist-check">
         <input
           type="checkbox"

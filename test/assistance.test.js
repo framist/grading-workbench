@@ -144,3 +144,41 @@ test('scoring changes revoke approval and old runs while preserving teacher ink,
   assert.deepEqual(on.pages[0].aid.criterionScores, saved.pages[0].aid.criterionScores);
   assert.equal(checkStoredAssist(on), on);
 });
+
+test('a teacher may retain a sidebar suggestion or ground a pending correction only on a selected word', async () => {
+  const scored = setupBatch();
+  const b = reviseSetup(scored, { ...scored.setup, scoringEnabled: false });
+  const { request, next, result } = await reply(b, 0);
+  const item = {
+    id: 'proof-walk', edit: 'insert-after', line: 2, quote: 'walk',
+    substitution: 'to', reason: '核对介词。', locationReason: '原词位置待核对。',
+  };
+  const note = { ...item, edit: 'note', id: 'proof-note', quote: 'tomorrow', reason: '核对叙事顺序。' };
+  const review = { ...result, provider: 'openai-responses-v2', transcript: null, pendingInk: [item, note], ink: [] };
+  const data = setJob(next, 0, request.basis, 'ready', { result: review });
+  const crop = b.setup.region;
+  const target = { x: crop.x + .1, x2: crop.x + .15, y: crop.y + .1, y2: crop.y + .12 };
+  function adopt(selections) { return decide(data, 0, 'adopted', { selections }); }
+  assert.equal(adopt({ intake: true }).pages[0].aid.feedback, undefined);
+  assert.throws(() => adopt({ feedbackIds: ['absent'] }), /不存在/);
+  assert.throws(() => adopt({ feedbackIds: [item.id, item.id] }), /重复/);
+  assert.throws(() => adopt({ feedbackIds: [item.id], placements: [{ id: item.id, target }] }), /重复/);
+  assert.throws(() => adopt({ placements: [{ id: item.id, target: crop }] }), /原词/);
+  assert.throws(() => adopt({ placements: [{ id: item.id, target: { ...target, y: 0 } }] }), /原词/);
+  assert.throws(() => adopt({ placements: [{ id: note.id, target }] }), /原词/);
+  const saved = adopt({ feedbackIds: [note.id], placements: [{ id: item.id, target }] });
+  const page = saved.pages[0];
+  assert.deepEqual(page.aid.feedback, [note]);
+  assert.deepEqual(page.marks.map((m) => m.id), [item.id]);
+  assert.deepEqual(page.marks[0].target, target);
+  assert.deepEqual(page.aid.decision.proofReview, { paper: [], placements: [{ id: item.id, target }], sidebar: [note.id] });
+  assert.equal(page.score, null);
+  assert.equal(page.checked, false);
+  assert.deepEqual(checkStoredAssist(JSON.parse(JSON.stringify(saved))).pages[0].aid.feedback, [note]);
+  const sameRoundNewBasis = basisFor(saved, 0, 'new-round');
+  const queued = setJob(saved, 0, sameRoundNewBasis, 'queued');
+  const duplicate = setJob(queued, 0, sameRoundNewBasis, 'ready', { result: { ...review, basis: sameRoundNewBasis } });
+  assert.throws(() => decide(duplicate, 0, 'adopted', { selections: { feedbackIds: [note.id] } }), /已采用/);
+  assert.throws(() => validateResult({ ...review, pendingInk: [{ ...item, edit: 'bad' }] }, request), /旁批/);
+  assert.throws(() => validateResult({ ...review, pendingInk: [item, item] }, request), /旁批/);
+});

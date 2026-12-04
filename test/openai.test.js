@@ -2,15 +2,17 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {newBatch} from '../src/model.ts';
 import {assistedNew,suggestSetup,reviseSetup,basisFor,validateResult} from '../src/assistance.ts';
-import {gradeCrop,draftRubric,SOURCE,ENDPOINT} from '../src/responses.ts';
+import {gradeCrop,draftRubric,SOURCE,ENDPOINT,wireAnchors} from '../src/responses.ts';
 import {interpretReview} from '../src/interpret.ts';
 const meta={width:595,height:842,rotate:0,printSafe:true};
 const b=reviseSetup(assistedNew(newBatch('private-pdf-id','private-file.pdf','upload',[meta])),suggestSetup({kind:'upload',title:'Practice',prompt:'Describe an experience.',maxScore:25}));
-const req={version:1,basis:basisFor(b,0,'local-attempt'),kind:'upload',setup:b.setup,maxScore:25,
+const word=(x,x2)=>({x,x2,y:.1,y2:.15});
+const lineAnchors={version:1,lines:[{id:'L3',box:word(.02,.64),words:[word(.02,.23),word(.25,.4),word(.43,.455),word(.49,.64)]}]};
+const req={version:1,lineAnchors,basis:basisFor(b,0,'local-attempt'),kind:'upload',setup:b.setup,maxScore:25,
   scan:{width:595,height:842,inkCoverage:.1,borderInk:.01,contrast:170,rotationHint:'none',quality:'ok',proposedRegion:null,evidence:[]}};
 const input={legible:true,transcript:'Everyone bring a book.\nI went home.',summary:'内容完整。',uncertainties:[],
   breakdown:b.setup.rubric.map(c=>({id:c.id,points:c.weight,reason:'有证据。'})),
-  corrections:[{line:1,quote:'bring',substitution:'brings',certain:true,left:.25,right:.4,top:.1,bottom:.15,reason:'主谓一致。'}]};
+  corrections:[{edit:'replace', writing:'active', issueId:'subject-verb', anchorId:'L3', line:1,quote:'bring',substitution:'brings',certain:true,left:.25,right:.4,top:.1,bottom:.15,reason:'主谓一致。'}]};
 const response=value=>({ok:true,json:async()=>({status:'completed',usage:{input_tokens:456,output_tokens:123},output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(value)}]}]})});
 test('Responses API sends only image crop and teacher task, fixed origin, no retries, logging or provider-controlled binding',async()=>{
   let calls=0;
@@ -81,7 +83,7 @@ test('feedback-only requests omit scoring inputs and discard even malformed retu
       const body = JSON.parse(init.body);
       assert.match(body.instructions, /Do not score/);
       assert.equal(body.text.format.name, 'essay_feedback');
-      assert.deepEqual(JSON.parse(body.input[0].content[0].text), { task: req.setup.task });
+      assert.deepEqual(JSON.parse(body.input[0].content[0].text), { task: req.setup.task, lineAnchors: wireAnchors(lineAnchors) });
       assert.ok(!Object.hasOwn(body.text.format.schema.properties, 'breakdown'));
       return response({ ...input, score: 90, breakdown: 'invalid', summary: '90 points' });
     },
@@ -91,4 +93,60 @@ test('feedback-only requests omit scoring inputs and discard even malformed retu
   assert.equal(result.transcript.text, input.transcript);
   assert.equal(result.ink.length, 1);
   assert.ok(!JSON.stringify(result).includes('90 points'));
+});
+
+test('uses a verified target only for active writing, keeps polish and unlocalized feedback off paper', () => {
+  const edit = input.corrections[0];
+  const read = (changes, context = req) => interpretReview(context, { ...input, corrections: [{ ...edit, ...changes }] });
+  for (const writing of ['printed','crossed-out','superseded','unclear']) {
+    assert.equal(read({writing}).ink.length, 0);
+    assert.equal(read({writing}).pendingInk.length, 0);
+  }
+  const supplied = read({}, { ...req, setup: { ...req.setup, task: { title:'Task', prompt:'Begin with “Everyone bring a book.”' } } });
+  assert.equal(supplied.pendingInk.length + supplied.ink.length, 0);
+  const opt = read({edit:'note',substitution:'措辞可选'});
+  assert.equal(opt.ink.length, 0);
+  assert.equal(opt.pendingInk[0].edit,'note');
+  const missing = read({anchorId:null,left:0,top:0,right:0,bottom:0});
+  assert.equal(missing.ink.length, 0);
+  assert.equal(missing.pendingInk[0].quote, 'bring');
+  const old = { ...edit };
+  for (const field of ['edit','anchorId','issueId','writing']) delete old[field];
+  const legacy = interpretReview(req, { ...input, corrections: [old] });
+  assert.equal(legacy.ink.length, 0);
+  assert.match(legacy.pendingInk[0].locationReason,/早期/);
+  const second = {...edit, issueId:'alternative', substitution:'brought'};
+  assert.equal(interpretReview(req, {...input, corrections:[edit,second]}).ink.length,1);
+});
+
+test('insertion and deletion preserve operation and never rewrite the surrounding sentence', () => {
+  const grade = (line, entry) => interpretReview(req, { ...input, transcript:line,
+    corrections:[{...input.corrections[0], ...entry}] });
+  const insert = grade('I prefer draw maps.', {edit:'insert-before',quote:'draw',substitution:'to',anchorId:null});
+  assert.equal(insert.pendingInk[0].edit,'insert-before');
+  assert.equal(insert.pendingInk[0].substitution,'to');
+  const tooBroad = grade('I prefer draw maps.', {quote:'prefer draw',substitution:'prefer to draw',anchorId:null});
+  assert.equal(tooBroad.pendingInk[0].quote, 'draw');
+  assert.equal(tooBroad.pendingInk[0].edit, 'insert-before');
+  assert.equal(tooBroad.pendingInk[0].substitution, 'to');
+  const del = grade(input.transcript, {edit:'delete',quote:'bring',substitution:''});
+  assert.equal(del.ink[0].mark.kind,'strike');
+  assert.equal(del.ink[0].mark.label,'');
+  assert.ok(del.ink[0].mark.target.y < del.ink[0].mark.y);
+});
+
+test('tiny punctuation and apparent crossing remain readable in review without emitting paper marks', () => {
+  const base = input.corrections[0];
+  const read = (context, c) => interpretReview(context, { ...input, corrections: [{...base, ...c}] });
+  const period = read(req, {edit:'insert-after', quote:'book', substitution:'.'});
+  assert.equal(period.ink.length,0);
+  assert.equal(period.pendingInk[0].edit,'note');
+  assert.match(period.pendingInk[0].locationReason,/标点/);
+  const replace = read(req, {quote:'book.', substitution:'book!'});
+  assert.equal(replace.ink.length,0);
+  assert.equal(replace.pendingInk[0].edit,'note');
+  const conflict = read({...req,lineAnchors:{version:1,lines:[{...lineAnchors.lines[0],blocked:[1]}]}}, {});
+  assert.equal(conflict.ink.length,0);
+  assert.equal(conflict.pendingInk[0].edit,'note');
+  assert.match(conflict.pendingInk[0].locationReason,/划除/);
 });

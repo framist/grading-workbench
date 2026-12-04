@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { anchorsFromCrop, detectLineAnchors, locateQuote } from '../src/lineAnchors.ts';
+import { anchorsFromCrop, blockedTarget, detectLineAnchors, locateQuote } from '../src/lineAnchors.ts';
 
 // An invented worksheet: a typeset-style direction, a sloping cursive-style answer,
 // horizontal rules through descenders, a separate answer and isolated scanner speckles.
-function sample({ blur = false, strike = false, skew = true, noise = true } = {}) {
+function sample({ blur = false, strike = false, skew = true, noise = true, throughWord = false } = {}) {
   const width = 280, height = 132;
   const gray = new Uint8Array(width * height);
   for (let y = 0; y < height; y++)
@@ -36,6 +36,7 @@ function sample({ blur = false, strike = false, skew = true, noise = true } = {}
       }
     }
   }
+  if(throughWord) stroke(2,60,160,58,50);
   if(strike) stroke(65,58,120,58,45,2);
   if(noise) for(let i=0;i<160;i++)set((i*119)%width,(i*47)%height,84);
   const data=new Uint8ClampedArray(width*height*4);
@@ -84,7 +85,13 @@ test('preserves token boundaries and rejects merged, repeated or physically inco
 test('withholds direct red ink for blurred, blank and struck-through writing',()=>{
   assert.equal(detectLineAnchors(sample({blur:true})).lines.some(l=>l.words.length>0),false);
   const a=detectLineAnchors(sample({strike:true,noise:false}));
-  assert.equal(a.lines[1].words.length,0);
+  const row=a.lines[1];
+  const crossed={x:77/280,x2:109/280,y:51/132,y2:64/132};
+  assert.equal(locateQuote(a,row.id,'Student brings pens','brings',crossed),null);
+  assert.ok(row.blocked?.length);
+  assert.ok(blockedTarget(a,row.id,row.words[row.blocked[0]]));
+  assert.equal(blockedTarget(a,row.id,row.words[0]),false);
+  assert.equal(blockedTarget(a,row.id,row.words.at(-1)),false);
   const blank=sample();
   blank.data.fill(255);
   assert.deepEqual(detectLineAnchors(blank),{version:1,lines:[]});
@@ -93,4 +100,18 @@ test('withholds direct red ink for blurred, blank and struck-through writing',()
 test('crop decoding never opens a URL and respects cancellation',async()=>{
   assert.deepEqual(await anchorsFromCrop('https://invalid.example/whole-sheet.jpg'),{version:1,lines:[]});
   await assert.rejects(anchorsFromCrop('data:image/jpeg;base64,bm90LWEtcGljdHVyZQ==',AbortSignal.abort()),{name:'AbortError'});
+});
+
+test('a ruled baseline continuing to the edge of the writing area is distinct from a local deletion', () => {
+  const sampleImage = sample({throughWord:true, noise:false});
+  const {width,height,data} = sampleImage;
+  // Crop just beyond the last word, as on a preview that ends near a paper edge.
+  const w=158, dataCrop=new Uint8ClampedArray(w*height*4);
+  for (let y=0;y<height;y++)
+    dataCrop.set(data.subarray(y*width*4,(y*width+w)*4), y*w*4);
+  const lines=detectLineAnchors({width:w,height,data:dataCrop}).lines;
+  const row=lines.find(line=>line.box.y < .44 && line.box.y2 > .43);
+  assert.ok(row?.words.length);
+  const last=row.words.length-1;
+  assert.ok(!row.blocked?.includes(last), 'the ruled baseline through the final word is not a deletion');
 });

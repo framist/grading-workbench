@@ -70,7 +70,9 @@ function sourceMask(image: Pick<ImageData, 'width' | 'height' | 'data'>) {
     }
   }
   // A wide printed box or dark scan border can fill its entire local tile.
-  const darkFloor = Math.max(45, paperLevel(pageHist, 0, width * height) - 90);
+  // A shadowed sheet can be much darker than the brightest page tiles. Reserve the
+  // absolute cutoff for deep ink; judge midtones against their local paper.
+  const darkFloor = Math.max(35, Math.min(66, paperLevel(pageHist, 0, width * height) - 90));
   const horizontal = lightAxis(width);
   const vertical = lightAxis(height);
   for (let y = 0; y < height; y++) {

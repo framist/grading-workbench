@@ -1,4 +1,5 @@
 import type { Batch, Run } from './types';
+import { describeCorrection } from './proofEdits';
 const decisionLabels = { adopted: '已采用', rejected: '已退回', manual: '人工处理' };
 function regionText(run: Run) {
   if (!run.setup) return '旧版未记录';
@@ -64,10 +65,18 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
               </dd>
               <dt>裁片 SHA-256</dt>
               <dd>{r.cropHash ?? '旧版未记录'}</dd>
+              {r.reasoningEffort && <><dt>推理强度</dt><dd>{r.reasoningEffort}</dd></>}
+              {r.grounding && <>
+                <dt>裁片定位</dt>
+                <dd>v{r.grounding.version} · {r.grounding.lineCount} 行 · SHA-256 {r.grounding.hash}</dd>
+              </>}
               <dt>轮次 ID</dt>
               <dd>{r.basis.attemptId}</dd>
             </dl>
           </details>
+          {r.grounding?.coordinates && (
+            <details><summary>当次发送的行词框坐标</summary><pre>{r.grounding.coordinates}</pre></details>
+          )}
           {r.instructions && (
             <details>
               <summary>当次系统提示词</summary>
@@ -101,8 +110,18 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
                 </p>
               ))}
               {r.result.ink.map((v) => (
-                <p key={v.mark.id}>{v.reason}</p>
+                <p key={v.mark.id}>{v.reason}{r.decision?.proofReview?.paper.includes(v.mark.id) && ' · 已采用笔迹'}</p>
               ))}
+              {r.result.pendingInk?.map((item) => {
+                const review = r.decision?.proofReview;
+                const placement = review?.placements.find((v) => v.id === item.id);
+                return <p key={item.id}>
+                  {describeCorrection(item)} · {item.locationReason}
+                  {review?.sidebar.includes(item.id) && ' · 已采用旁批'}
+                  {placement && ' · 教师框选（左、上、右、下） ' +
+                    (['x','y','x2','y2'] as const).map((k) => (placement.target[k] * 100).toFixed(1) + '%').join(' / ')}
+                </p>;
+              })}
             </details>
           )}
           {r.error && <p>{r.error}</p>}

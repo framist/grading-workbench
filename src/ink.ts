@@ -1,5 +1,7 @@
 import type { Mark, Region } from './provider-contract';
 import type { Page, Point } from './types';
+import type { InkSurface } from './inkSurface';
+import { layoutProofInk, PAPER_WIDTH, PROOF_FONT } from './inkLayout.ts';
 type Preview = (Region & Pick<Mark, 'id' | 'label' | 'kind'>) | (Point & { kind: 'score' });
 export const INK = '#ab323b';
 const hand = '"Bradley Hand","Comic Sans MS","STKaiti","KaiTi","Noto Serif CJK SC",cursive';
@@ -14,8 +16,9 @@ export function drawInk(
   {
     preview = null,
     selected = null,
+    surface = null,
     hover = null,
-  }: { preview?: Preview | null; selected?: string | null; hover?: Point | null } = {},
+  }: { preview?: Preview | null; selected?: string | null; hover?: Point | null; surface?: InkSurface | null } = {},
 ) {
   const unit = width / 595.2756;
   ctx.save();
@@ -23,8 +26,14 @@ export function drawInk(
   ctx.lineCap = 'round';
   ctx.strokeStyle = INK;
   ctx.fillStyle = INK;
+  ctx.font = PROOF_FONT;
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  const placements = surface && layoutProofInk(surface, p, label => ctx.measureText(label));
   const marks = preview?.kind && preview.kind !== 'score' ? [...p.marks, preview] : p.marks;
   for (const m of marks) {
+    // A structured edit has no generic line equivalent while the local scan is loading.
+    if (!surface && 'edit' in m && m.edit) continue;
     if (m.kind === 'note' && !(m.label || m === preview)) continue;
     const x = m.x * width,
       y = m.y * height,
@@ -36,7 +45,19 @@ export function drawInk(
       ctx.shadowBlur = 7 * unit;
     }
     if (m === preview) ctx.globalAlpha = 0.64;
-    if (m.kind === 'circle') {
+    const placed = placements?.get(m.id);
+    if (placed && surface) {
+      const logicalHeight = PAPER_WIDTH * surface.height / surface.width;
+      ctx.scale(width / PAPER_WIDTH, height / logicalHeight);
+      if (placed.stroke.length) {
+        ctx.lineWidth = 1.05;
+        ctx.beginPath();
+        ctx.moveTo(placed.stroke[0].x, placed.stroke[0].y);
+        for (const point of placed.stroke.slice(1)) ctx.lineTo(point.x, point.y);
+        ctx.stroke();
+      }
+      if (placed.label) ctx.fillText(m.label.trim(), placed.label.x, placed.label.y);
+    } else if (m.kind === 'circle') {
       const l = Math.min(x, x2),
         t = Math.min(y, y2),
         w = Math.abs(x2 - x),
@@ -92,14 +113,6 @@ export function drawInk(
         y2,
       );
       ctx.stroke();
-      if (m.kind === 'underline' && m.label) {
-        ctx.font = `italic ${11 * unit}px ${serif}`;
-        ctx.textBaseline = 'top';
-        const labelWidth = Math.min(ctx.measureText(m.label).width, width * 0.27);
-        const lx = clamp(Math.min(x, x2), 4 * unit, width - labelWidth - 4 * unit),
-          ly = clamp(Math.max(y, y2) + 1.5 * unit, 4 * unit, height - 14 * unit);
-        ctx.fillText(m.label, lx, ly, Math.max(2 * unit, labelWidth));
-      }
     }
     ctx.restore();
   }
@@ -133,4 +146,5 @@ export function drawInk(
     ctx.stroke();
   }
   ctx.restore();
+  return placements;
 }

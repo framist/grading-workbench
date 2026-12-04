@@ -4,6 +4,8 @@ export interface LineAnchor {
   id: string;
   box: Region;
   words: Region[];
+  /** Word indices whose visible ink may be crossed out. Never direct-mark these. */
+  blocked?: number[];
 }
 export interface LineAnchors {
   version: 1;
@@ -56,23 +58,71 @@ function foreground(image: Pixels) {
 }
 
 function removeRules(mask: Uint8Array, w: number, h: number) {
-  // Delete only long straight runs. Keep their intersections in the unmodified mask for later
-  // strike-through checks. Dots, ascenders and descenders on adjoining rows remain available.
-  const strip = (rows: number, columns: number, horizontal: boolean) => {
-    const limit = Math.max(40, Math.round(columns * (horizontal ? .20 : .36)));
-    for (let row = 0; row < rows; row++) {
-      let start = 0;
-      const at = (col: number) => horizontal ? row * w + col : col * w + row;
-      for (let col = 0; col <= columns; col++) {
-        if (col < columns && mask[at(col)]) continue;
-        if (col - start >= limit)
-          for (let k = start; k < col; k++) mask[at(k)] = 0;
-        start = col + 1;
-      }
+  // A sloping or faint rule is rarely a continuous run on a single scanline.
+  // Test a short horizontal window with one-pixel vertical tolerance. The raw
+  // image remains available for ruling/strike discrimination at candidate words.
+  const raw = mask.slice();
+  const span = Math.max(18, Math.round(w * .036));
+  const prefix = new Int32Array(w + 1);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = row + x;
+      prefix[x + 1] = prefix[x] + Number(!!(raw[i] || raw[i - w] || raw[i + w]));
     }
-  };
-  strip(h, w, true);
-  strip(w, h, false);
+    for (let x = 0; x < w; x++) {
+      const left = Math.max(0, x - Math.floor(span / 2));
+      const right = Math.min(w, left + span);
+      if (right - left >= span * .75 && prefix[right] - prefix[left] > (right - left) * .92)
+        mask[row + x] = 0;
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let start = 0;
+    for (let y = 0; y <= h; y++) {
+      if (y < h && mask[y * w + x]) continue;
+      if (y - start >= Math.max(40, h * .36))
+        for (let k = start; k < y; k++) mask[k * w + x] = 0;
+      start = y + 1;
+    }
+  }
+}
+
+function rowCenters(mask: Uint8Array, w: number, h: number, scale: number): number[] {
+  // Ascenders and descenders of adjacent rows often overlap. Search for the
+  // centers of the rows by ink mass, rather than joining overlapping rectangles.
+  const rows = new Float64Array(h);
+  for (let i = 0; i < mask.length; i++) rows[Math.floor(i / w)] += mask[i];
+  const radius = Math.max(2, Math.round(scale * .55));
+  const smooth = new Float64Array(h);
+  for (let y = 0; y < h; y++) {
+    let weight = 0;
+    for (let j = Math.max(0, y - radius); j <= Math.min(h - 1, y + radius); j++) {
+      const k = radius + 1 - Math.abs(j - y);
+      smooth[y] += k * rows[j];
+      weight += k;
+    }
+    smooth[y] /= weight;
+  }
+  const peaks: number[] = [];
+  for (let y = 0; y < h; y++) {
+    if (smooth[y] >= Math.max(2, scale * .45) && smooth[y] > (smooth[y - 1] ?? 0) &&
+        smooth[y] >= (smooth[y + 1] ?? 0)) peaks.push(y);
+  }
+  const kept: number[] = [];
+  for (const y of peaks.sort((a,b) => smooth[b] - smooth[a])) {
+    if (kept.some(p => {
+      const distance = Math.abs(p - y);
+      if (distance < scale * 1.35) return true;
+      if (distance > scale * 3.5) return false;
+      let valley = smooth[y];
+      for (let i = Math.min(y,p); i < Math.max(y,p); i++) valley = Math.min(valley, smooth[i]);
+      return valley > smooth[y] * .45;
+    })) continue;
+    kept.push(y);
+    if (kept.length > 56) return [];
+  }
+  return kept.sort((a,b) => a - b);
 }
 
 function components(mask: Uint8Array, w: number, h: number): Component[] {
@@ -102,13 +152,50 @@ function components(mask: Uint8Array, w: number, h: number): Component[] {
   return found;
 }
 
+function pageRuleAt(box: Region, y: number, mask: Uint8Array, w: number) {
+  const center = (box.x + box.x2) / 2;
+  const step = Math.max(3, Math.floor(w / 180));
+  const tolerance = w >= 600 ? 2 : 1;
+  for (let angle = -15; angle <= 15; angle++) {
+    let visible = 0, onLine = 0;
+    for (let x = 0; x < w; x += step) {
+      if (x >= box.x - step && x <= box.x2 + step) continue;
+      const row = Math.round(y + .003 * angle * (x - center));
+      if (row < 0 || row * w >= mask.length) continue;
+      visible++;
+      for (let dy = -tolerance; dy <= tolerance; dy++) {
+        if (mask[(row + dy) * w + x]) { onLine++; break; }
+      }
+    }
+    if (visible >= 16 && onLine / visible > .76) return true;
+  }
+  return false;
+}
+
 function hasCrossing(box: Region, mask: Uint8Array, w: number, scale: number) {
-  if (widthOf(box) < scale * 1.6) return false;
-  for (let y = Math.ceil(box.y + heightOf(box) * .29); y < box.y + heightOf(box) * .69; y++) {
-    let length = 0;
-    for (let x = box.x; x < box.x2; x++) {
-      length = mask[y * w + x] ? length + 1 : 0;
-      if (length >= widthOf(box) * .88) return true;
+  const width = widthOf(box);
+  if (width < scale * .6) return false;
+  // Test for a long continuous pen stroke through the body of this word.
+  // A slanted or doubled deletion can have breaks in any single scanline.
+  const center = (box.x + box.x2) / 2;
+  const pad = scale >= 12 ? 1 : 0;
+  const extend = Math.ceil(Math.max(0, scale * 1.45 - width) / 2);
+  const left = Math.max(0, box.x - extend), right = Math.min(w, box.x2 + extend);
+  for (let y = Math.ceil(box.y + heightOf(box) * .19); y < box.y + heightOf(box) * .73; y++) {
+    for (const slope of [0, -.05, .05, -.1, .1]) {
+      let occupied = 0, consecutive = 0, longest = 0;
+      for (let x = left; x < right; x++) {
+        const row = Math.round(y + slope * (x - center));
+        const idx = row * w + x;
+        const hit = mask[idx] || (pad && (mask[idx - w] || mask[idx + w]));
+        if (hit) { occupied++; longest = Math.max(longest, ++consecutive); }
+        else consecutive = 0;
+      }
+      if (occupied < (right - left) * .95 || longest < (right - left) * .82) continue;
+      // Ruled paper runs behind the neighbouring words and may end just after
+      // this one. A local left/right comparison misses that common edge case.
+      if (!pageRuleAt(box, y, mask, w)) return true;
+      break;
     }
   }
   return false;
@@ -116,7 +203,7 @@ function hasCrossing(box: Region, mask: Uint8Array, w: number, scale: number) {
 
 function wordBoxes(parts: Component[], scale: number, gray: Uint8Array, rawInk: Uint8Array, w: number): Region[] {
   const line = bounds(parts);
-  if (heightOf(line) > scale * 2.15 || widthOf(line) < scale * .85) return [];
+  if (heightOf(line) > scale * 5.0 || widthOf(line) < scale * .85) return [];
   // A local edge must survive sampling. Blurred shadows can otherwise have deceptively
   // clean rectangular bounds even though individual letters have disappeared.
   let sharp = 0, dark = 0;
@@ -134,14 +221,14 @@ function wordBoxes(parts: Component[], scale: number, gray: Uint8Array, rawInk: 
   if (sharp < Math.max(5, dark * .07)) return [];
   const chunks: Component[][] = [];
   let right = -1;
-  const gap = Math.max(2.5, scale * .29);
+  const gap = Math.max(2.5, scale * .43);
   for (const p of parts.sort((a, b) => a.x - b.x)) {
     if (!chunks.length || p.x - right >= gap) chunks.push([]);
     chunks[chunks.length - 1].push(p);
     right = Math.max(right, p.x2);
   }
-  const boxes = chunks.map(bounds);
-  if (!boxes.length || boxes.length > 64 || boxes.some(b => hasCrossing(b, rawInk, w, scale))) return [];
+  const boxes = chunks.map(bounds).filter(b => !(heightOf(b) < scale * .35 && widthOf(b) > heightOf(b) * 3));
+  if (!boxes.length || boxes.length > 64) return [];
   return boxes;
 }
 
@@ -153,27 +240,33 @@ export function detectLineAnchors(image: Pixels): LineAnchors {
   const { gray, mask } = foreground(image);
   const rawInk = mask.slice();
   removeRules(mask, w, h);
-  const all = components(mask, w, h);
+  const all = components(mask.slice(), w, h);
   const heights = all.filter(p => p.mass >= 6 && heightOf(p) >= 4 && widthOf(p) >= 2 && widthOf(p) < heightOf(p) * 16)
     .map(heightOf).sort((a, b) => a - b);
   if (!heights.length) return empty();
   const scale = heights[Math.floor(heights.length * .65)];
-  const parts = all.filter(p => p.mass >= Math.max(3, scale * scale * .015) &&
-    heightOf(p) <= scale * 2.1 && heightOf(p) >= Math.max(2, scale * .13) && widthOf(p) < scale * 24);
-  const bands: Component[][] = [];
-  let bottom = -1;
-  for (const p of parts.sort((a, b) => a.y - b.y)) {
-    if (!bands.length || p.y > bottom + Math.max(1, scale * .10)) bands.push([]);
-    bands[bands.length - 1].push(p);
-    bottom = Math.max(bottom, p.y2);
+  const centers = rowCenters(mask, w, h, scale);
+  if (!centers.length) return empty();
+  const bands: Component[][] = centers.map(() => []);
+  for (const p of all) {
+    if (p.mass < Math.max(3, scale * .7) || heightOf(p) > scale * 3 ||
+      heightOf(p) < Math.max(2, scale * .14) || widthOf(p) > scale * 28) continue;
+    const mid = (p.y + p.y2) / 2;
+    let nearest = 0;
+    for (let i = 1; i < centers.length; i++)
+      if (Math.abs(mid - centers[i]) < Math.abs(mid - centers[nearest])) nearest = i;
+    if (Math.abs(mid - centers[nearest]) <= scale * 1.65) bands[nearest].push(p);
   }
   const lines: LineAnchor[] = [];
   let count = 0;
   for (const band of bands) {
+    if (!band.length) continue;
     const box = bounds(band);
     if (heightOf(box) < scale * .5 || widthOf(box) < scale * .85 || band.reduce((sum, p) => sum + p.mass, 0) < scale * 1.7) continue;
-    const words = wordBoxes(band, scale, gray, rawInk, w).map(b => normalized(b, w, h));
-    lines.push({ id: 'L' + (lines.length + 1), box: normalized(box, w, h), words });
+    const boxes = wordBoxes(band, scale, gray, rawInk, w);
+    const words = boxes.map(b => normalized(b, w, h));
+    const blocked = boxes.flatMap((b,i) => hasCrossing(b, rawInk, w, scale) ? [i] : []);
+    lines.push({ id: 'L' + (lines.length + 1), box: normalized(box, w, h), words, ...(blocked.length ? { blocked } : {}) });
     count += words.length;
     if (lines.length > 56 || count > 400) return empty();
   }
@@ -193,36 +286,66 @@ function tokenWeight(text: string) {
   return [...text].reduce((n,c) => n + (/[ilI1.,'!]/.test(c) ? .47 : /[mMwW]/.test(c) ? 1.35 : 1), 0);
 }
 
+export function blockedTarget(anchors: LineAnchors | undefined, anchorId: string | null, proposal: Region): boolean {
+  if (!anchors || !validBox(proposal)) return false;
+  const row = anchors.lines.find(l => l.id === anchorId);
+  return !!row?.blocked?.some(i => {
+    const b = row.words[i];
+    return b && overlap(b.x,b.x2,proposal.x,proposal.x2) >= .42 && overlap(b.y,b.y2,proposal.y,proposal.y2) >= .3;
+  });
+}
+
+// Require ordered neighbours of plausible widths as a second check on the
+// model's box. A printed starter can be omitted, or the far end of the row may
+// contain a deletion. Only an independently corroborated prefix/suffix survives.
+function matchesRun(words: Region[], tokens: RegExpMatchArray[], offset: number, first: number, last: number) {
+  const aligned = words.length === tokens.length;
+  if (!aligned && (tokens.length < 6 || last - first > 2)) return false;
+  const start = aligned ? Math.max(0, first - 2) : offset === 0 ? 0 : Math.max(first - 2, -offset);
+  const end = aligned ? Math.min(tokens.length, last + 3) :
+    offset === 0 ? Math.min(last + 3, words.length, tokens.length) : tokens.length;
+  if (!aligned && end - start < 4) return false;
+  const units: number[] = [];
+  for (let i = start; i < end; i++) {
+    const word = words[i + offset];
+    if (!word) return false;
+    units.push(widthOf(word) / tokenWeight(tokens[i][0]));
+  }
+  if (units.length < 3) return aligned;
+  const sorted = [...units].sort((a,b) => a-b), median = sorted[Math.floor(sorted.length / 2)];
+  const low = aligned ? .36 : .48, high = aligned ? 2.7 : 2;
+  return units.every(v => v >= median * low && v <= median * high);
+}
+
 /** Snap only when physical word order, model location and the quoted transcription agree. */
 export function locateQuote(anchors: LineAnchors | undefined, anchorId: string | null, transcriptLine: string, quote: string, proposed: Region): Region | null {
   if (!anchors || !validBox(proposed) || !quote.trim() || transcriptLine.includes('[?]')) return null;
   const line = anchors.lines.find(l => l.id === anchorId);
   const tokens = Array.from(transcriptLine.matchAll(/\S+/gu));
-  if (!line?.words.length || tokens.length !== line.words.length) return null;
+  if (!tokens.length || !line?.words.length) return null;
   const text = quote.trim(), start = transcriptLine.indexOf(text), end = start + text.length;
   if (start < 0 || transcriptLine.indexOf(text, start + 1) >= 0) return null;
   const first = tokens.findIndex(t => t.index + t[0].length > start);
   const last = tokens.findLastIndex(t => t.index < end);
   if (first < 0 || last < first) return null;
-  // Permit adjoining punctuation, never treat the letters of another word as the quoted word.
   const clipped = transcriptLine.slice(tokens[first].index, start) + transcriptLine.slice(end, tokens[last].index + tokens[last][0].length);
-  if (/[\p{L}\p{N}'’\-]/u.test(clipped)) return null;
-  const unitWidths = tokens.map((t,i) => widthOf(line.words[i]) / tokenWeight(t[0]));
-  if (unitWidths.length >= 3) {
-    const median = [...unitWidths].sort((a,b) => a-b)[Math.floor(unitWidths.length / 2)];
-    if (unitWidths.some(v => v < median * .36 || v > median * 2.7)) return null;
-  }
-  const box = bounds(line.words.slice(first,last + 1));
-  if (box.x < .001 || box.x2 > .999 || box.y < .001 || box.y2 > .999) return null;
-  const horizontal = overlap(box.x, box.x2, proposed.x, proposed.x2);
-  const vertical = overlap(box.y, box.y2, proposed.y, proposed.y2);
+  if (/[\p{L}\p{N}'’\-]/u.test(clipped) || blockedTarget(anchors, anchorId, proposed)) return null;
   const cx = (proposed.x + proposed.x2) / 2, cy = (proposed.y + proposed.y2) / 2;
-  if (horizontal < .42 || vertical < .32 || cx < box.x || cx > box.x2 ||
-    cy < box.y - heightOf(box) * .1 || cy > box.y2 + heightOf(box) * .1) return null;
-  // Reject a claimed location spanning another complete word or centered on a neighbouring row.
-  if (line.words.some((w,i) => (i < first || i > last) && proposed.x <= (w.x+w.x2)/2 && proposed.x2 >= (w.x+w.x2)/2)) return null;
-  if (anchors.lines.some(l => l !== line && cy >= l.box.y && cy <= l.box.y2)) return null;
-  return box;
+  for (const offset of new Set([0, line.words.length - tokens.length])) {
+    const a = first + offset, b = last + offset;
+    if (a < 0 || b >= line.words.length || line.blocked?.some(i => a <= i && i <= b)) continue;
+    if (!matchesRun(line.words,tokens,offset,first,last)) continue;
+    const box = bounds(line.words.slice(a,b + 1));
+    if (box.x < .001 || box.x2 > .999 || box.y < .001 || box.y2 > .999) continue;
+    if (proposed.x < box.x - widthOf(box) * .22 || proposed.x2 > box.x2 + widthOf(box) * .22 ||
+        overlap(box.x, box.x2, proposed.x, proposed.x2) < .5 ||
+        overlap(box.y, box.y2, proposed.y, proposed.y2) < .32 ||
+        cx < box.x || cx > box.x2 || cy < box.y - heightOf(box) * .1 || cy > box.y2 + heightOf(box) * .1) continue;
+    if (line.words.some((w,i) => (i < a || i > b) && proposed.x <= (w.x+w.x2)/2 && proposed.x2 >= (w.x+w.x2)/2)) continue;
+    if (anchors.lines.some(l => l !== line && l.words.some(w => w.x <= cx && cx <= w.x2 && w.y <= cy && cy <= w.y2))) continue;
+    return box;
+  }
+  return null;
 }
 
 export async function anchorsFromCrop(image: string, signal?: AbortSignal): Promise<LineAnchors> {

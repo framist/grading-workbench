@@ -28,6 +28,7 @@ export interface Decision {
   attemptId: string | null;
   contextRevision: number;
   reason: string;
+  proofReview?: { paper: string[]; placements: { id: string; target: Region }[]; sidebar: string[] };
 }
 export interface Selections {
   score: boolean;
@@ -39,7 +40,6 @@ export interface Selections {
   ink: string[];
   placements?: { id: string; target: Region }[];
   feedbackIds?: string[];
-  feedbackSummary?: boolean;
 }
 export interface ReviewOptions {
   reason?: string;
@@ -80,7 +80,7 @@ export interface Run {
   setup: Setup | null;
   maximum: number | null;
   cropHash: string | null;
-  grounding?: { version: number; lineCount: number; hash: string };
+  grounding?: { version: number; lineCount: number; hash: string; coordinates?: string };
   reasoningEffort?: string | null;
   startedAt: string | null;
   status: JobStatus;

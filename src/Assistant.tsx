@@ -1,5 +1,5 @@
 import type { RenderTask } from 'pdfjs-dist';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, ScanLine } from 'lucide-react';
 import type { InkSuggestion, Region, ScanReport } from './provider-contract';
 import type {
@@ -13,9 +13,13 @@ import type {
   Tool,
 } from './types';
 import { batchReviewSummary, jobDisplay, regionOk } from './assistance.ts';
-import { approved, displayAngle, displaySize, MARK_KINDS, scoreOk } from './model.ts';
+import { approved, displayAngle, displaySize, MARK_KINDS, markName, scoreOk } from './model.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
+import { describeCorrection, placeCorrection } from './proofEdits';
+import { WordPicker } from './WordPicker';
+import { needsInkLayout } from './inkLayout.ts';
+import { getInkSurface } from './inkSurface.ts';
 
 type Placement = Region & { kind: Exclude<Tool, 'select'>; label: string };
 
@@ -319,19 +323,30 @@ function PageSuggestions({
     transcript: false,
     intake: false,
     ink: [] as string[],
+    placements: [] as { id: string; target: Region }[],
+    feedbackIds: [] as string[],
   });
+  const [picking, setPicking] = useState('');
   const [reason, setReason] = useState('');
   const [edited, setEdited] = useState(result?.transcript?.text ?? '');
   const [humanScore, setHumanScore] = useState(String(result?.grade?.score ?? ''));
   const [previewReady, setPreviewReady] = useState(false);
+  const previewInk = useMemo(() => {
+    if (!result || !include.placements.length) return result?.ink ?? [];
+    return [...result.ink, ...include.placements.flatMap(({ id, target }) => {
+      const item = result.pendingInk?.find((v) => v.id === id);
+      return item ? [placeCorrection(item, target)] : [];
+    })];
+  }, [result, include.placements]);
   const scoreAvailable = batch.setup.scoringEnabled !== false && !!result?.grade && p.score === null;
   const transcriptAvailable = !!result?.transcript?.text.trim() && !p.aid.transcript;
   const existing = new Set(p.marks.map((m) => m.id));
+  const savedNotes = new Set(p.aid.feedback?.map((n) => n.id));
   const capacity = Math.max(0, 100 - existing.size);
-  const marksToAdd = previewReady
-    ? (result?.ink.filter(({ mark }) => !existing.has(mark.id)).map(({ mark }) => mark.id) ?? [])
-    : [];
-  const includeAllInk = marksToAdd.length <= capacity;
+  const availableMarkIds = result?.ink.filter(({ mark }) => !existing.has(mark.id) && !savedNotes.has(mark.id))
+    .map(({ mark }) => mark.id) ?? [];
+  const marksToAdd = previewReady ? availableMarkIds : [];
+  const includeAllInk = availableMarkIds.length <= capacity;
   const available = [
     scoreAvailable && (result?.scoreSpot && !p.scoreSpot ? '分数及落分位置' : '分数'),
     transcriptAvailable && '转写',
@@ -340,11 +355,25 @@ function PageSuggestions({
     .filter(Boolean)
     .join('、');
   const canAdoptAll = !!available;
-  const selected = include.intake || include.score || include.transcript || include.ink.length > 0;
+  const selected = include.intake || include.score || include.transcript ||
+    include.ink.length + include.feedbackIds.length + include.placements.length > 0;
+  // Before a selection, the confirmation offers the complete proposal. Once a teacher
+  // chooses fields, preview exactly the marks and score position that will be adopted.
+  const visibleInk = useMemo(() => {
+    if (!usable) return [];
+    const saved = new Set(p.aid.feedback?.map(item => item.id));
+    const wanted = new Set([...include.ink, ...include.placements.map(item => item.id)]);
+    return previewInk.filter(({ mark }) => !saved.has(mark.id) && (selected ? wanted.has(mark.id) : includeAllInk));
+  }, [usable, p.aid.feedback, include.ink, include.placements, previewInk, selected, includeAllInk]);
+  const newScore = selected ? Number(humanScore) : result?.grade?.score;
+  const useNewScore = usable && scoreAvailable && (!selected || (include.score && humanScore.trim() !== '')) &&
+    typeof newScore === 'number' && scoreOk(newScore, batch.maxScore);
+  const previewScore = batch.setup.scoringEnabled === false ? null : p.score ?? (useNewScore ? newScore : null);
+  const previewSpot = p.scoreSpot ?? (useNewScore && (!selected || include.scoreSpot) ? result?.scoreSpot ?? null : null);
   const invalid =
     (include.score && (!humanScore.trim() || !scoreOk(Number(humanScore), batch.maxScore))) ||
     (include.transcript && !edited.trim()) ||
-    (include.ink.length > 0 && !previewReady);
+    (!!(include.ink.length + include.placements.length) && !previewReady) || !!picking;
   const showDecision = !!decision && (decidedThisRound || !result);
   const busy = job?.status === 'queued' || job?.status === 'running';
   function adopt() {
@@ -373,7 +402,16 @@ function PageSuggestions({
       ink: s.ink.includes(id) ? s.ink.filter((k) => k !== id) : [...s.ink, id],
     }));
   }
-  const hasContent = !!(result?.grade || result?.transcript || result?.ink.length);
+  function chooseTarget(id: string, target: Region) {
+    setPreviewReady(false);
+    setInclude((s) => ({
+      ...s,
+      feedbackIds: s.feedbackIds.filter((v) => v !== id),
+      placements: [...s.placements.filter((v) => v.id !== id), { id, target }],
+    }));
+    setPicking('');
+  }
+  const hasContent = !!(result?.grade || result?.transcript || result?.ink.length || result?.pendingInk?.length);
   const notes = online ? result?.notes : result?.notes.filter((_, i) => !hasContent || i > 0);
   return (
     <div className="suggestion-pane">
@@ -507,13 +545,54 @@ function PageSuggestions({
           )}
         </section>
       )}
-      {!!result?.ink.length && (
+      {!!result?.pendingInk?.length && (
+        <section className="assist-section" aria-label="待核对旁批">
+          <h3>待核对旁批</h3>
+          {result.pendingInk.map((item) => {
+            const placed = include.placements.some((v) => v.id === item.id);
+            const checked = include.feedbackIds.includes(item.id);
+            const saved = existing.has(item.id) || savedNotes.has(item.id);
+            return <div key={item.id}>
+              <label className="assist-check">
+                <input type="checkbox" checked={checked} disabled={!usable || saved || placed ||
+                  (!checked && include.feedbackIds.length + savedNotes.size >= 100)}
+                  onChange={() => setInclude((s) => ({ ...s, feedbackIds: checked
+                    ? s.feedbackIds.filter((v) => v !== item.id) : [...s.feedbackIds, item.id] }))} />
+                <span>
+                  <strong>仅留旁批 · {item.quote}</strong>
+                  <small>{describeCorrection(item)}</small>
+                  <small>{saved ? '本页已采用' : item.locationReason}</small>
+                </span>
+              </label>
+              {item.edit !== 'note' && usable && !saved && (
+                picking === item.id
+                  ? <WordPicker doc={doc} page={p} crop={batch.setup.region} quote={item.quote}
+                      onPick={(target) => chooseTarget(item.id, target)} onCancel={() => setPicking('')} />
+                  : <div className="assist-actions left">
+                      <button type="button" className="outline compact"
+                        disabled={!placed && include.ink.length + include.placements.length >= capacity}
+                        aria-label={`手动框选原词 ${item.quote}`}
+                        onClick={() => setPicking(item.id)}>{placed ? '重新框选原词' : '手动框选原词'}</button>
+                      {placed && <button type="button" className="outline compact" onClick={() => {
+                        setPreviewReady(false);
+                        setInclude((s) => ({ ...s, placements: s.placements.filter((v) => v.id !== item.id) }));
+                      }}>撤销框选</button>}
+                    </div>
+              )}
+            </div>;
+          })}
+        </section>
+      )}
+      {!!previewInk.length && result && (
         <section className="assist-section" aria-label="原位批注">
           <div className="assist-heading">
             <h3>原位批注</h3>
-            <span>{result.ink.length} 条建议</span>
+            <span>{previewInk.length} 条建议</span>
           </div>
-          <InkPreview doc={doc} p={p} ink={result.ink} max={batch.maxScore} onReady={setPreviewReady} />
+          <InkPreview doc={doc} p={p} score={previewScore} scoreSpot={previewSpot} ink={visibleInk} max={batch.maxScore} onReady={setPreviewReady} />
+          {include.placements.map(({ id }) => (
+            <p key={id} className="assist-hint">已人工框选「{result.pendingInk?.find((v) => v.id === id)?.quote}」，采用所选项后落纸。</p>
+          ))}
           {result.ink.map(({ mark, reason }) => (
             <label key={mark.id} className="assist-check annotation-option">
               <input
@@ -522,14 +601,15 @@ function PageSuggestions({
                   !usable ||
                   !previewReady ||
                   existing.has(mark.id) ||
-                  (!include.ink.includes(mark.id) && include.ink.length >= capacity)
+                  savedNotes.has(mark.id) ||
+                  (!include.ink.includes(mark.id) && include.ink.length + include.placements.length >= capacity)
                 }
                 checked={include.ink.includes(mark.id)}
                 onChange={() => toggleMark(mark.id)}
               />
               <span>
                 <strong>
-                  {MARK_KINDS[mark.kind]} · {mark.excerpt || mark.label || '笔迹'}
+                  {markName(mark)} · {mark.excerpt || mark.label || '笔迹'}
                 </strong>
                 <small>
                   {reason}
@@ -730,17 +810,22 @@ function InkPreview({
   doc,
   p,
   ink,
+  score,
+  scoreSpot,
   max,
   onReady,
 }: {
   doc: DocumentView;
   p: Page;
   ink: InkSuggestion[];
+  score: Page['score'];
+  scoreSpot: Page['scoreSpot'];
   max: number;
   onReady: (ready: boolean) => void;
 }) {
   const preview = useRef<HTMLCanvasElement>(null);
   const [paper, setPaper] = useState<HTMLCanvasElement | null>(null);
+  const [paperHints, setPaperHints] = useState<Map<string, string>>(new Map());
   const [focus, setFocus] = useState('');
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -759,17 +844,32 @@ function InkPreview({
       task = makeRender(src, canvas, p, 1700 / Math.max(size.width, size.height));
       await task.promise;
       if (!current) return;
-      drawInk(
+      const existing = new Set(p.marks.map(mark => mark.id));
+      const marks = [...p.marks, ...ink.map(entry => entry.mark).filter(mark => !existing.has(mark.id))];
+      const surface = marks.some(needsInkLayout) ? await getInkSurface(doc.pdf, p) : null;
+      if (!current) return;
+      const placements = drawInk(
         canvas.getContext('2d')!,
         canvas.width,
         canvas.height,
         {
-          marks: ink.map((entry) => entry.mark),
-          score: null,
-          scoreSpot: null,
+          marks,
+          score,
+          scoreSpot,
         },
         max,
+        { surface },
       );
+      const hints = new Map<string, string>();
+      for (const { mark } of ink) {
+        const placed = placements?.get(mark.id);
+        if (!placed) continue;
+        if (!placed.stroke.length) hints.set(mark.id, '仅侧栏说明');
+        else if (!placed.label && (mark.label || mark.edit === 'replace' || mark.edit?.startsWith('insert-'))) {
+          hints.set(mark.id, '纸面仅保留记号');
+        }
+      }
+      setPaperHints(hints);
       setPaper(canvas);
     })().catch(() => {
       if (current) setError(true);
@@ -778,7 +878,7 @@ function InkPreview({
       current = false;
       task?.cancel();
     };
-  }, [doc, p.id, p.angle, ink, max, onReady, attempt]);
+  }, [doc, p.id, p.angle, p.marks, score, scoreSpot, ink, max, onReady, attempt]);
 
   useEffect(() => {
     const canvas = preview.current;
@@ -816,12 +916,15 @@ function InkPreview({
           <option value="">整页</option>
           {ink.map(({ mark }, i) => (
             <option key={mark.id} value={mark.id}>
-              第 {i + 1} 条 · {MARK_KINDS[mark.kind]}
+              第 {i + 1} 条 · {markName(mark)}{paperHints.has(mark.id) && ` · ${paperHints.get(mark.id)}`}
             </option>
           ))}
         </select>
       </label>
       {paper && !error && <canvas ref={preview} aria-label="原位批注预览" />}
+      {paper && paperHints.size > 0 && (
+        <figcaption>附近留白不足或改写较长时，完整修改见下方逐条说明。</figcaption>
+      )}
       {error ? (
         <div role="status">
           原稿预览加载失败。{' '}

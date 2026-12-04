@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {checkReviewPayload, checkRecordedGeometry} from './review-payload.mjs';
 import {activateByKeyboard,activeBatch,inspectDesk,switchScreen} from './desk-layout.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -46,22 +47,44 @@ async function makePages(kinds) {
     for (let n = 0; n < 8; n++)
       p.drawLine({ start: { x: 54, y: 395 - n * 35 }, end: { x: 485, y: 395 - n * 35 },
         color: rgb(.67, .73, .79), thickness: .65 });
-    p.drawText('Everyone bring a plant.', { x: 65, y: 365, size: 14, font: face });
+    // Space the four words distinctly and keep the typeset positions as an independent reference.
+    for (const [text, x] of [['Everyone', 65], ['bring', 143], ['two', 197], ['plant.', 246]])
+      p.drawText(text, { x, y: 365, size: 14, font: face });
   }
   return Buffer.from(await pdf.save());
 }
-function gradeResult(context) {
-  return {
-    legible: true,
-    transcript: 'Everyone bring a plant.',
-    summary: 'Mock feedback for the selected crop.',
-    breakdown: context.rubric.map((row) => ({
-      id: row.id, points: row.weight - 1, reason: 'Mock evidence from this crop.',
-    })),
-    corrections: [{ line: 1, quote: 'bring', substitution: 'brings', reason: 'Subject agreement.',
-      certain: true, left: .2, top: .1, right: .35, bottom: .15 }],
-    uncertainties: [],
+const gardenTranscript = 'Everyone bring two plant.';
+function gradeResult(context, region, injectScore) {
+  // Use the independently authored position of "bring" on the test PDF, never
+  // an arbitrary word chosen from the detector merely to make the mark pass.
+  const left = (143 / 540 - region.x) / (region.x2 - region.x);
+  const right = (174 / 540 - region.x) / (region.x2 - region.x);
+  const top = ((720 - 376) / 720 - region.y) / (region.y2 - region.y);
+  const bottom = ((720 - 362) / 720 - region.y) / (region.y2 - region.y);
+  const centerY = (top + bottom) / 2;
+  const rows = context.lineAnchors.filter(row => centerY >= row.box[1] && centerY <= row.box[3]);
+  assert.equal(rows.length, 1, 'The generated answer has one visible row at the authored y position');
+  const [row] = rows;
+  const result = {
+    legible: true, transcript: gardenTranscript, corrections: [
+      { line: 1, edit: 'replace', writing: 'active', issueId: 'agreement', anchorId: row.id,
+        quote: 'bring', substitution: 'brings', reason: 'Subject agreement.', certain: true,
+        left, top, right, bottom },
+      // Valid grammar suggestion with a deliberately wrong word box; it belongs
+      // in the review panel until the teacher explicitly locates the correct word.
+      { line: 1, edit: 'replace', writing: 'active', issueId: 'plural', anchorId: row.id,
+        quote: 'plant', substitution: 'plants', reason: 'Plural after two.', certain: true,
+        left, top, right, bottom },
+    ], uncertainties: [],
   };
+  if (context.rubric) {
+    result.summary = 'Mock feedback for the selected crop.';
+    result.breakdown = context.rubric.map(row => ({
+      id: row.id, points: row.weight - 1, reason: 'Mock evidence from this crop.',
+    }));
+  }
+  if (injectScore) result.breakdown = [{id:'unrequested', points:99, reason:'Ignore this score.'}];
+  return result;
 }
 
 // Queue only explicitly approved payloads. All external origins and unexpected requests are blocked.
@@ -107,22 +130,23 @@ async function mockTransport(ctx, origin) {
       assert.equal(b.instructions.includes(mockKey) || parts[0].text.includes(mockKey), false);
       assert.doesNotMatch(parts[0].text, /private-student|appendix-file|case-a|practice\.pdf/);
       const context = JSON.parse(parts[0].text);
+      let geometry;
       if ([draftFormat, 'batch_task_only'].includes(expected.format)) {
         assert.deepEqual(Object.keys(context).sort(), ['answerCandidate','materials','promptRegion']);
         assert.equal(context.materials, expected.materials);
         if (!expected.image) assert.equal(context.promptRegion, null);
-      } else if (expected.format === 'essay_feedback') {
-        assert.deepEqual(Object.keys(context), ['task']);
-        assert.ok(!Object.hasOwn(b.text.format.schema.properties, 'breakdown'));
       } else {
-        assert.deepEqual(Object.keys(context).sort(), ['maximum','rubric','task']);
+        const scoring = expected.format === gradeFormat;
+        assert.ok(scoring || expected.format === 'essay_feedback');
+        geometry = checkReviewPayload(b, context, scoring);
+        assert.ok(geometry.lineCount > 0, 'The generated answer crop contains visible text');
         assert.equal(context.task.title, 'Teacher-approved garden');
-        assert.equal(context.maximum, expected.maximum ?? 20);
+        if (scoring) assert.equal(context.maximum, expected.maximum ?? 20);
       }
       audit.push({ path: url.pathname, format: b.text.format.name, model: b.model,
         imageSHA256: expected.image ? jpegHash(expected.image) : null,
         materialsSHA256: expected.materials ? sha(expected.materials) : null,
-        status: expected.status || 200 });
+        status: expected.status || 200, geometry });
       expected.arrive();
       if (expected.gate) await expected.gate;
       if (expected.status)
@@ -132,7 +156,7 @@ async function mockTransport(ctx, origin) {
         model: b.model + '-snapshot', status: 'completed',
         usage: {input_tokens: 32, output_tokens: 16},
         output: [{type: 'message', role: 'assistant', content: [
-          {type: 'output_text', text: JSON.stringify(expected.result || gradeResult(context))},
+          {type: 'output_text', text: JSON.stringify(expected.result || gradeResult(context, expected.region, expected.injectScore))},
         ]}],
       }});
     } catch (e) {
@@ -328,7 +352,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await answer.waitFor();
     assert.equal(await answer.getAttribute('src') === approvedAnswer, true);
     await answerConsent.check();
-    let pending = transport.expect({format: gradeFormat, model, image: approvedAnswer});
+    let pending = transport.expect({format: gradeFormat, model, image: approvedAnswer,
+      region: (await batchData(page, fileName)).setup.region});
     await gradeSend.click();
     await pending.arrived;
     await field(page, '建议转写').waitFor();
@@ -343,8 +368,17 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       const canvas = document.querySelector('canvas[aria-label="原位批注预览"]');
       return canvas && canvas.height > 0 && canvas.height < height;
     }, fullHeight);
+    const asReturned = (await batchData(page, fileName)).runs[0].result;
+    assert.deepEqual(asReturned.ink.map(item => item.mark.excerpt), ['bring']);
+    assert.deepEqual(asReturned.pendingInk.map(item => item.quote), ['plant']);
     assert.equal((await batchData(page, fileName)).pages[0].marks.length, 0);
-    await button(page, '采用可用建议').click();
+    const sidebar = page.getByRole('region', {name:'待核对旁批'});
+    const sideChoice = sidebar.getByRole('checkbox', {name:/仅留旁批 · plant/});
+    assert.equal(await sideChoice.isChecked(), false);
+    await sideChoice.check();
+    await page.getByRole('region', {name:'原位批注'}).getByRole('checkbox', {name:/bring/}).check();
+    await page.getByRole('checkbox', {name:'采用分数', exact:true}).check();
+    await button(page, '采用所选项').click();
     await close(page);
     assert.equal(await field(page, '本页得分').inputValue(), '18');
     await page.getByLabel(/已核对页码与正向/).check();
@@ -359,7 +393,12 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     const approved = await batchData(page, fileName);
     assert.equal(approved.setup.task.title, 'Teacher-approved garden');
     assert.equal(approved.pages[0].score, 18);
-    assert.ok(approved.pages[0].marks.length >= 1);
+    await page.getByRole('region', {name:'已采用旁批'}).getByText('plant', {exact:false}).first().waitFor();
+    assert.deepEqual(approved.pages[0].marks.map(mark => mark.excerpt), ['bring']);
+    const located = approved.pages[0].marks[0].target;
+    const cx = (located.x + located.x2) / 2, cy = (located.y + located.y2) / 2;
+    assert.ok(cx > 143 / 540 && cx < 174 / 540 && cy > 344 / 720 && cy < 358 / 720,
+      'The adopted mark must remain on the known bring glyphs in page space after a reload');
     assert.equal(approved.pages[0].approvedRevision, approved.pages[0].revision);
     const template = approved.templateRuns[0];
     assert.equal(approved.templateRuns.length, 1);
@@ -376,6 +415,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     assert.equal(template.sourceHash, approved.id);
     assert.ok(template.promptVersion && template.instructions && template.id && template.inputHash);
     assert.equal(approved.runs[0].cropHash, jpegHash(approvedAnswer));
+    checkRecordedGeometry(approved.runs[0], transport.audit[1].geometry);
     assert.equal(approved.runs[0].decision.status, 'adopted');
     assert.equal(JSON.stringify(approved).includes(mockKey), false);
     await configure(page, model);
@@ -558,7 +598,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         await noOverflow(p);
         await p.screenshot({path:resolve(output, 'approved-crop-390.png')});
         await p.getByRole('checkbox', {name: /OpenAI/}).check();
-        const pending = mock.expect({format: gradeFormat, model, image: await crop.getAttribute('src')});
+        const pending = mock.expect({format: gradeFormat, model, image: await crop.getAttribute('src'),
+          region: (await batchData(p, 'Writing practice.pdf')).setup.region});
         await button(p, '发送 1 页并生成建议').click();
         await pending.arrived;
         await field(p, '建议转写').waitFor();
@@ -616,7 +657,8 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     await img.evaluate((el) => el.decode());
     assert.equal(await gradeSend.isDisabled(), true);
     await page.getByRole('checkbox', {name:/OpenAI/}).check();
-    const pending = transport.expect({model, image:await img.getAttribute('src'), ...options});
+    const pending = transport.expect({model, image:await img.getAttribute('src'),
+      region:(await current()).setup.region, ...options});
     await gradeSend.click();
     await pending.arrived;
     return pending;
@@ -638,10 +680,8 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     await button(page, '将草案放入审阅区').click();
     await button(page, '确认任务与模板').click();
     await button(page, '批阅所选页').click();
-    const response = gradeResult({rubric:[]});
     // An off-contract score may not enter the saved result, even from an otherwise usable response.
-    response.breakdown = [{id:'unrequested', points:99, reason:'Ignore this score.'}];
-    await approveCrop({format:'essay_feedback', result:response});
+    await approveCrop({format:'essay_feedback', injectScore:true});
     await field(page, '建议转写').waitFor();
     assert.equal(await page.getByRole('checkbox', {name:'采用分数'}).count(), 0);
     await page.locator('.annotation-option input:enabled').waitFor();
@@ -649,7 +689,29 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.equal(before.runs[0].maximum, null);
     assert.equal(before.runs[0].result.grade, null);
     assert.equal(before.pages[0].marks.length, 0);
-    await button(page, '采用可用建议').click();
+    assert.deepEqual(before.runs[0].result.ink.map(item => item.mark.excerpt), ['bring']);
+    assert.deepEqual(before.runs[0].result.pendingInk.map(item => item.quote), ['plant']);
+    await button(page, '手动框选原词 plant').click();
+    const picker = page.locator('.word-picker');
+    await picker.getByAltText('用于人工定位的原始答题裁片').evaluate(el => el.decode());
+    const showInk = button(page, '预览此处笔迹');
+    assert.equal(await showInk.isEnabled(), false);
+    await picker.getByText('用裁片百分比框选').click();
+    // The test author printed 'plant.' at x=246, baseline=365 on the 540×720 PDF.
+    const r = before.setup.region;
+    const paperTarget = [246 / 540, 344 / 720, 277 / 540, 358 / 720];
+    const inputs = picker.getByRole('spinbutton');
+    const coords = [
+      (paperTarget[0] - r.x) / (r.x2 - r.x), (paperTarget[1] - r.y) / (r.y2 - r.y),
+      (paperTarget[2] - r.x) / (r.x2 - r.x), (paperTarget[3] - r.y) / (r.y2 - r.y),
+    ];
+    for (const [index, value] of coords.entries()) await inputs.nth(index).fill((value * 100).toFixed(1));
+    await showInk.click();
+    await page.getByText(/已人工框选「plant」/).waitFor();
+    assert.equal((await current()).pages[0].marks.length, 0, 'Manual preview alone cannot adopt ink');
+    await page.getByRole('region', {name:'原位批注'}).getByRole('checkbox', {name:/bring/}).check();
+    await page.getByRole('checkbox', {name:/采用并核对转写/}).check();
+    await button(page, '采用所选项').click();
     await close(page);
     assert.equal(await field(page, '本页得分').count(), 0);
     assert.equal(await button(page, '落分').count(), 0);
@@ -668,8 +730,11 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     const first = await current();
     assert.equal(first.setup.scoringEnabled, false);
     assert.equal(first.pages[0].score, null);
-    assert.equal(first.pages[0].marks.length, 1);
-    assert.equal(first.pages[0].aid.transcript, response.transcript);
+    assert.deepEqual(first.pages[0].marks.map(mark => mark.excerpt).sort(), ['bring', 'plant']);
+    const picked = first.pages[0].marks.find(mark => mark.excerpt === 'plant').target;
+    for (const [i, value] of [picked.x,picked.y,picked.x2,picked.y2].entries())
+      assert.ok(Math.abs(value - paperTarget[i]) < .002, 'Manual crop coordinates must map onto the original word');
+    assert.equal(first.pages[0].aid.transcript, gardenTranscript);
     await page.screenshot({path:resolve(output,'feedback-only-confirmed.png')});
 
     await page.locator('.catalog-open').filter({hasText:'合成演示批次'}).click();
