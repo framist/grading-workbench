@@ -95,3 +95,57 @@ export function download(blob,name){
   anchor.href=url;anchor.download=name;document.body.append(anchor);
   anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);
 }
+
+export async function sampleScan(pdf,p,signal){
+  signal?.throwIfAborted();
+  const source=await pdf.getPage(p.sourceIndex+1);
+  signal?.throwIfAborted();
+  const {width,height}=displaySize(p),canvas=document.createElement('canvas');
+  const task=makeRender(source,canvas,p,Math.min(1,500/Math.max(width,height)));
+  function abort(){task.cancel();}
+  signal?.addEventListener('abort',abort,{once:true});
+  try{
+    await task.promise;
+    signal?.throwIfAborted();
+    return canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+  }finally{
+    signal?.removeEventListener('abort',abort);canvas.width=0;canvas.height=0;
+  }
+}
+
+export async function calibrationPDF(width,height){
+  const pdf=await PDFDocument.create(),p=pdf.addPage([width,height]);
+  const {rgb,StandardFonts}=await import('pdf-lib');
+  const ink=rgb(.63,.13,.20),font=await pdf.embedFont(StandardFonts.Helvetica);
+  const mm=72/25.4,margin=10*mm;
+  const line=(x1,y1,x2,y2)=>p.drawLine({start:{x:x1,y:y1},end:{x:x2,y:y2},color:ink,thickness:.55});
+  for(const x of [margin,width/2,width-margin])for(const y of [margin,height/2,height-margin]){
+    line(x-3*mm,y,x+3*mm,y);line(x,y-3*mm,x,y+3*mm);
+  }
+  const run=Math.min(100,Math.floor((width-2.5*margin)/mm/10)*10);
+  if(run>=10){
+    const x=margin*1.25,y=height*.29;
+    line(x,y,x+run*mm,y);
+    for(let i=0;i<=run;i+=10)line(x+i*mm,y,x+i*mm,y-2*mm);
+    p.drawText('This line should measure '+run+' mm at Actual Size.',{x,y:y+7,font,color:ink,size:8,maxWidth:width-2.5*margin});
+    p.drawText('Calibration only - never load a student solution sheet.',{x,y:y+21,font,color:ink,size:8,maxWidth:width-2.5*margin});
+  }
+  return new Blob([await pdf.save()],{type:'application/pdf'});
+}
+
+// PNG/JPEG encoding a NEW cropped canvas drops PDF text, headers, filename and metadata.
+export async function renderCrop(pdf,p,region,signal){
+  if(!region||![region.x,region.y,region.x2,region.y2].every(v=>Number.isFinite(v)&&v>=0&&v<=1)||region.x2<=region.x||region.y2<=region.y)throw new Error('答题框无效。');
+  signal?.throwIfAborted();
+  const src=await pdf.getPage(p.sourceIndex+1),{width,height}=displaySize(p);
+  const canvas=document.createElement('canvas'),out=document.createElement('canvas');
+  const task=makeRender(src,canvas,p,Math.min(3,2050/Math.max(width,height)));
+  const stop=()=>task.cancel();signal?.addEventListener('abort',stop,{once:true});
+  try{if(signal?.aborted)stop();await task.promise;signal?.throwIfAborted();
+    const x=Math.ceil(region.x*canvas.width),y=Math.ceil(region.y*canvas.height);
+    out.width=Math.floor(region.x2*canvas.width)-x;out.height=Math.floor(region.y2*canvas.height)-y;
+    if(out.width<1||out.height<1)throw new Error('答题框太小。');
+    out.getContext('2d').drawImage(canvas,x,y,out.width,out.height,0,0,out.width,out.height);
+    return out.toDataURL('image/jpeg',.91);
+  }finally{signal?.removeEventListener('abort',stop);canvas.width=0;canvas.height=0;out.width=0;out.height=0;}
+}

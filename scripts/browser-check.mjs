@@ -11,7 +11,7 @@ const output=process.env.QA_DIR || resolve(tmpdir(),'essay-browser-qa');
 await mkdir(output,{recursive:true});
 const type={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript',
   '.json':'application/json','.pdf':'application/pdf','.wasm':'application/wasm'};
-const prefix='/essay-grader/';
+const prefix='/grading-workbench/';
 const server=createServer(async(req,res)=>{
   try{
     const path=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
@@ -49,9 +49,33 @@ try {
   await page.getByText('合成演示批次',{exact:true}).waitFor();
   await page.locator('.paper canvas').first().waitFor();
   await waitPaper();
-  assert.equal(await score.inputValue(),'19');
+  const square = async(target,selector)=>{
+    const corners=await target.locator(selector).evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el).borderRadius));
+    assert.ok(corners.length>0);
+    assert.ok(corners.every(v=>v==='0px'), JSON.stringify(corners));
+  };
+  await square(page,'.panel,.flow-chip,.page-card,.paper,button,input[type=checkbox],textarea');
+  for (const name of ['practice.pdf','graded-example.pdf','red-example.pdf']) {
+    const asset=await page.request.get(root+'demo/'+name);
+    assert.equal(asset.status(),200);
+    assert.equal((await PDFDocument.load(await asset.body(),{updateMetadata:false})).getPageCount(),5);
+  }
+  assert.equal(await score.inputValue(),'');
+  const btn=(name)=>page.getByRole('button',{name,exact:true});
+  await page.getByRole('button',{name:/任务与模板.*确认题干/}).click();
+  await btn('确认任务、细则与模板').click();
+  await page.getByRole('button',{name:/验页与方向/}).click();await btn('检查未完成的页').click();
+  await page.getByText('已检查 5 / 5 页',{exact:true}).waitFor();await btn('关闭').click();
+  for(let i=1;i<=5;i++){
+    await select(i);await btn('查看建议').click();
+    await page.getByRole('checkbox',{name:'采用分数',exact:true}).check();await page.getByLabel(/在样张的分数格/).check();
+    const marks=page.locator('.annotation-option input');for(let j=0;j<await marks.count();j++)await marks.nth(j).check();
+    await btn('采用所选项').click();await btn('关闭').click();
+  }
+  await select(1);assert.equal(await score.inputValue(),'19');
   await page.screenshot({path:resolve(output,'desktop.png'),fullPage:true});
   await exporter.click();
+  await square(page,'dialog[open],dialog[open] button');
   await text(page.getByRole('dialog'),'还有 5 页未确认');
   assert.equal(await page.getByRole('button',{name:'下载 PDF'}).isEnabled(),false);
   assert.equal(await page.getByRole('button',{name:'下载套印'}).isEnabled(),false);
@@ -63,7 +87,7 @@ try {
   await page.getByLabel('落在纸上的文字').fill('Good ending! Revised.');
   await score.fill('21');
   await confirm();
-  await page.getByRole('button',{name:'已确认 · 下一待复核页'}).waitFor();
+  await page.getByRole('button',{name:'重新打开'}).waitFor();
   await score.fill('22.5');
   await saved();
   await approve.waitFor();
@@ -102,6 +126,7 @@ try {
   await exporter.click();
   assert.equal(await page.getByRole('button',{name:'下载套印'}).isEnabled(),false);
   await page.getByLabel(/我已核对要套印/).check();
+  await page.getByLabel(/我已用废纸/).check();
   const red=await download('下载套印','red.pdf');
   await exporter.waitFor();
   assert.equal(annotated.getPages().length,5);assert.equal(red.getPages().length,5);
@@ -137,13 +162,18 @@ try {
   await waitPaper();
   await text(page.locator('.stage-foot'),'176.4 × 246.9 mm · 180°');
   assert.equal(await box.isChecked(),false);
+  await page.getByRole('button',{name:/任务与模板.*确认题干/}).click();
+  await page.getByLabel('题名',{exact:true}).fill('Test');await page.getByLabel('完整题干').fill('Write an essay about studying.');
+  await btn('确认任务、细则与模板').click();
+  const manual=async()=>{await btn('查看建议').click();await page.getByLabel('备注或处理理由').fill('Manual verification.');await btn('保留人工批阅').click();await btn('关闭').click();};
+  await manual();
   await score.fill('9');
   await page.getByRole('button',{name:'落分',exact:true}).click();
   const sheet=await page.locator('.paper').boundingBox();
   await page.mouse.click(sheet.x+sheet.width*.79,sheet.y+sheet.height*.12);
   await confirm();
   await select(2);
-  await score.fill('17');
+  await manual();await score.fill('17');
   await page.getByRole('button',{name:'落分',exact:true}).click();
   const other=await page.locator('.paper').boundingBox();
   await page.mouse.click(other.x+other.width*.64,other.y+other.height*.18);
@@ -165,12 +195,46 @@ try {
   listen(mobile);
   await mobile.goto(root);await mobile.getByText('合成演示批次',{exact:true}).waitFor();
   await mobile.locator('.paper-loading').waitFor({state:'detached'});
-  assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  for (const width of [320,390]) {
+    await mobile.setViewportSize({width,height:844});
+    assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+  }
+  await square(mobile,'.mobile-tabs button,.panel,.flow-chip');
   await mobile.screenshot({path:resolve(output,'mobile.png'),fullPage:true});
   await mobile.getByRole('button',{name:'复核表单',exact:true}).click();
-  assert.equal(await mobile.getByLabel('本页得分').inputValue(),'19');
+  assert.equal(await mobile.getByLabel('本页得分').inputValue(),'');
   await mobile.screenshot({path:resolve(output,'mobile-review.png'),fullPage:true});
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);assert.deepEqual(outgoing,[]);
+  // Authorize only intercepted requests. Any other outbound destination is aborted by the test.
+  const sol=await browser.newPage(), sb=(name)=>sol.getByRole('button',{name,exact:true});
+  sol.setDefaultTimeout(10000);sol.on('pageerror',e=>errors.push(String(e)));
+  let received=0;
+  await sol.route('**/*',async route=>{
+    const u=route.request().url();
+    if(u.startsWith(origin)||u.startsWith('blob:')||u.startsWith('data:'))return route.continue();
+    if(u!=='https://api.openai.com/v1/responses')return route.abort();
+    received++;
+    const body=route.request().postDataJSON(),img=body.input[0].content.find(c=>c.type==='input_image');
+    assert.equal(body.model,'gpt-6.2-sol');assert.equal(body.store,false);assert.ok(img?.image_url.startsWith('data:image/jpeg;base64,'));
+    assert.equal(body.input[0].content.some(c=>c.type==='input_file'),false);
+    const teacher=JSON.parse(body.input[0].content[0].text);
+    const result={legible:true,transcript:'Everyone bring a book.',summary:'Review subject-verb agreement.',breakdown:teacher.rubric.map(c=>({id:c.id,points:c.weight,reason:'Mocked.'})),corrections:[{line:1,quote:'bring',substitution:'brings',reason:'Agreement.',certain:true,left:.2,top:.15,right:.29,bottom:.18}],uncertainties:[]};
+    await route.fulfill({contentType:'application/json',body:JSON.stringify({status:'completed',usage:{input_tokens:20,output_tokens:10},output:[{role:'assistant',type:'message',content:[{type:'output_text',text:JSON.stringify(result)}]}]})});
+  });
+  await sol.goto(root);await sol.getByText('合成演示批次',{exact:true}).waitFor();
+  await sb('连接 Sol').click();await sol.getByLabel('个人项目 Key').fill('mock-protocol-only');
+  await sol.getByLabel(/我了解客户端风险/).check();await sb('在本标签页启用').click();assert.equal(received,0);
+  await sol.getByRole('button',{name:/任务与模板.*确认题干/}).click();await sb('确认任务、细则与模板').click();
+  await sb('查看建议').click();await sb('使用 Sol 批阅…').click();await sol.getByAltText(/将发送的答题框/).waitFor();
+  assert.equal(await sb('发送 1 页并生成建议').isEnabled(),false);assert.equal(received,0);
+  await sol.getByLabel(/我已核对所选页答题框/).check();await sb('发送 1 页并生成建议').click();
+  await sol.getByLabel('建议转写').waitFor();assert.equal(received,1);
+  assert.equal(await sol.getByLabel('建议转写').inputValue(),'Everyone bring a book.');
+  assert.equal(await sol.getByRole('checkbox',{name:'采用分数',exact:true}).isChecked(),false);
+  await sol.getByRole('checkbox',{name:'采用分数',exact:true}).check();await sb('采用所选项').click();await sb('关闭').click();
+  assert.equal(await sol.getByLabel('本页得分').inputValue(),'25');assert.equal(await sol.getByLabel(/已核对页码与正向/).isChecked(),false);
+  await sol.reload();await sb('连接 Sol').waitFor();assert.equal(received,1);assert.deepEqual(errors,[]);
+  console.log('Mocked Sol through the production browser entry: no pre-consent traffic, crop-only, one explicit request, no auto-adoption, memory-only key.');
   console.log('Chromium E2E passed: demo rendering, revision/persistence, pointer mark, exports, overlay equality/transparency, rotation, crop gate, content-bound reimport, mobile, no external requests.');
   console.log('Verification artifacts: '+output);
 } finally {

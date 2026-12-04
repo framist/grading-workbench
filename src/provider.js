@@ -1,0 +1,67 @@
+import {CRITERIA,DEMO_REGION,DEMO_TASK,regionOk,validateResult} from './assistance.js';
+const normalize=s=>String(s??'').toLowerCase().replace(/[\s.,!?;:]+/g,' ').trim();
+/** @returns {import('./provider-contract').AssistanceProvider} */
+export function offlineProvider(fixturesByPage=[]){
+  return {async run(req,{signal}={}){
+    signal?.throwIfAborted();
+    if(req?.version!==1)throw new Error('不支持该助手协议版本。');
+    const result={version:1,basis:structuredClone(req.basis),provider:'offline-assistant-v1',
+      scan:structuredClone(req.scan),priority:req.scan.quality==='poor'?'urgent':req.scan.quality==='check'?'review':'normal',
+      transcript:null,grade:null,ink:[],scoreSpot:null,notes:[]};
+    if(req.kind==='upload'){
+      result.notes.push('只做本地像素验页；没有转写或评分真实试卷。请参照评分细则人工给分并定位批注。');
+      return validateResult(result,req);
+    }
+    const f=fixturesByPage[req.basis.sourceIndex];
+    if(!f||f.sourceIndex!==req.basis.sourceIndex||typeof f.transcript!=='string')throw new Error('合成样页与预置证据不匹配；仍可人工批阅。');
+    if(req.basis.angle!==0){
+      result.priority='review';result.notes.push('合成样页方向已改变，暂不返回可能错位的内容建议。');
+      return validateResult(result,req);
+    }
+    const r=req.setup.region;
+    result.notes.push('内容来自合成预置证据，不是模型推理、OCR 或真实考试结论。');
+    if(!regionOk(r)||r.x>DEMO_REGION.x+.025||r.y>DEMO_REGION.y+.025||r.x2<DEMO_REGION.x2-.025||r.y2<DEMO_REGION.y2-.025){
+      result.priority='review';result.notes.push('答题框未覆盖合成文本，停用转写、分数和红笔。');
+      return validateResult(result,req);
+    }
+    result.transcript={origin:'synthetic-fixture',text:f.transcript,review:'文字来自生成扫描时的虚构稿。对照纸面核对标点及词语。'};
+    result.ink=f.marks.map(mark=>({mark,reason:mark.note||'对照样例词句定位，结合评分标准判断。'}));
+    result.scoreSpot=f.scoreSpot;
+    const sameTask=normalize(req.setup.task.title)===normalize(DEMO_TASK.title)&&normalize(req.setup.task.prompt)===normalize(DEMO_TASK.prompt);
+    const sameRubric=req.maxScore===25&&req.setup.rubric.length===CRITERIA.length&&req.setup.rubric.every((r,i)=>
+      r.id===CRITERIA[i].id&&r.weight===CRITERIA[i].weight&&r.label===CRITERIA[i].label&&r.guidance===CRITERIA[i].guidance);
+    if(sameTask&&sameRubric){
+      result.grade={score:f.score,review:'先对照分项证据，确认总分或按自己的判断修改。',
+        breakdown:req.setup.rubric.map((c,i)=>({id:c.id,points:f.points[i],reason:f.reasons?.[i]??'请人工复核。'}))};
+      if(f.score<=18&&result.priority==='normal')result.priority='review';
+    }else{
+      result.priority='review';result.notes.push('题目或评分细则已变，预置分数不再适用。仅保留能定位到该页的内容。');
+    }
+    signal?.throwIfAborted();return validateResult(result,req);
+  }};
+}
+export function runQueue(tasks,worker,{concurrency=2,signal,onEvent=()=>{}}={}){
+  if(!Array.isArray(tasks)||tasks.length>120||!Number.isInteger(concurrency)||concurrency<1||concurrency>4)
+    throw new Error('助手队列参数无效。');
+  let next=0,complete=0;
+  const results=new Array(tasks.length);
+  function put(task,i,status,extra={}){
+    results[i]={task,status,...extra};complete++;
+    onEvent({task,status,done:complete,total:tasks.length,...extra});
+  }
+  async function drain(){
+    while(next<tasks.length){
+      const i=next++,task=tasks[i];
+      if(signal?.aborted){put(task,i,'cancelled');continue;}
+      onEvent({task,status:'running',done:complete,total:tasks.length});
+      try{
+        const result=await worker(task,signal);
+        if(signal?.aborted)put(task,i,'cancelled');else put(task,i,'ready',{result});
+      }catch(error){
+        if(signal?.aborted||error?.name==='AbortError')put(task,i,'cancelled');
+        else put(task,i,'failed',{error:String(error?.message??error).slice(0,220)});
+      }
+    }
+  }
+  return Promise.all(Array.from({length:Math.min(concurrency,tasks.length)},drain)).then(()=>results);
+}

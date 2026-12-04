@@ -38,6 +38,12 @@ export function drawInk(ctx,width,height,p,maxScore,{preview=null,selected=null,
       ctx.lineWidth=(m.kind==='strike'?1.40:1.48)*unit;
       const bend=clamp(Math.abs(x2-x)*.024,.6*unit,2.4*unit);
       ctx.beginPath();ctx.moveTo(x,y);ctx.bezierCurveTo(x+(x2-x)*.28,y+(y2-y)*.28+bend,x+(x2-x)*.67,y+(y2-y)*.67-bend,x2,y2);ctx.stroke();
+      if(m.kind==='underline'&&m.label){
+        ctx.font=`italic ${11*unit}px ${serif}`;ctx.textBaseline='top';
+        const labelWidth=Math.min(ctx.measureText(m.label).width,width*.27);
+        const lx=clamp(Math.min(x,x2),4*unit,width-labelWidth-4*unit),ly=clamp(Math.max(y,y2)+1.5*unit,4*unit,height-14*unit);
+        ctx.fillText(m.label,lx,ly,Math.max(2*unit,labelWidth));
+      }
     }
     ctx.restore();
   }

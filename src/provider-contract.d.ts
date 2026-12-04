@@ -1,0 +1,39 @@
+/** Versioned, transport-free grading provider contract. No API key or PDF bytes. */
+export interface Region { x: number; y: number; x2: number; y2: number }
+export interface PageGeometry { width: number; height: number; rotate: number; printSafe: boolean }
+export interface Basis {
+  batchId: string; pageId: string; sourceIndex: number;
+  contextRevision: number; pageRevision: number; angle: number;
+  geometry: PageGeometry; attemptId: string;
+}
+export interface Task { title: string; prompt: string }
+export interface Criterion { id: string; label: string; weight: number; guidance: string }
+export interface Setup { task: Task; rubric: Criterion[]; region: Region; revision: number; confirmed: boolean }
+export type EvidenceOrigin = 'local-geometry' | 'synthetic-fixture';
+export interface Evidence { title: string; detail: string; origin: EvidenceOrigin }
+export interface ScanReport {
+  width: number; height: number; inkCoverage: number; contrast: number;
+  borderInk: number; rotationHint: 'none' | 'check-quarter-turn' | 'unknown';
+  quality: 'ok' | 'check' | 'poor'; proposedRegion: Region | null; evidence: Evidence[];
+}
+export interface Mark extends Region {
+  id: string; kind: 'underline' | 'strike' | 'circle' | 'note';
+  label: string; note: string; excerpt: string;
+}
+export interface Transcript { text: string; origin: 'synthetic-fixture' | 'model-crop'; review: string }
+export interface CriterionSuggestion { id: string; points: number; reason: string }
+export interface GradeSuggestion { score: number; breakdown: CriterionSuggestion[]; review: string }
+export interface InkSuggestion { mark: Mark; reason: string }
+export interface AssistanceRequest {
+  version: 1; basis: Basis; kind: 'demo' | 'upload';
+  setup: Setup; maxScore: number; scan: ScanReport;
+}
+export interface AssistanceResult {
+  version: 1; basis: Basis; provider: 'offline-assistant-v1' | 'openai-sol-v1'; usage?: {input:number; output:number}|null;
+  scan: ScanReport; priority: 'normal' | 'review' | 'urgent';
+  notes: string[]; transcript: Transcript | null; grade: GradeSuggestion | null;
+  ink: InkSuggestion[]; scoreSpot: {x:number; y:number} | null;
+}
+export interface AssistanceProvider {
+  run(request: AssistanceRequest, options?: { signal?:AbortSignal }): Promise<AssistanceResult>;
+}
