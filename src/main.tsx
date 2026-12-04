@@ -1,9 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDownToLine,
   ArrowRight,
-  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -12,22 +10,23 @@ import {
   Layers3,
   LoaderCircle,
   Minus,
+  PenLine,
   Plus,
   RotateCw,
   ScanLine,
-  Settings2,
   ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react';
-import { Directory } from './registry';
+import { DeskLibrary } from './DeskLibrary';
+import { MobileDeskNav } from './MobileDeskNav';
 import { assetUrl, builtin } from './catalog';
 import { useDesk } from './useDesk';
 import { useAssistant } from './useAssistant';
 import { ConnectionPanel, ConsentPanel } from './ApiPanels';
 import { TemplatePanel } from './TemplatePanel';
 import { TemplateHistory } from './TemplateHistory';
-import { BoardLogo, ICONS, Modal, PageRail, Paper, Review } from './Workspace';
+import { ICONS, Modal, PageRail, Paper, Review } from './Workspace';
 import { CoordinatesPanel, IntakePanel, SuggestionPanel } from './Assistant';
 import { RunHistory } from './RunHistory';
 import {
@@ -50,6 +49,8 @@ import { messageOf, type Page, type Tool, type Mode, type SetupInput } from './t
 import './style.css';
 import './assist.css';
 import './desk.css';
+import './immersive.css';
+import './immersive-mobile.css';
 
 type Dialog =
   | 'connect'
@@ -73,10 +74,10 @@ function App() {
   const [modal, setModal] = useState<Dialog>(null),
     [afterSetup, setAfterSetup] = useState(false),
     [afterConnect, setAfterConnect] = useState<'grade' | 'template' | null>(null);
-  const [batchMenuOpen, setBatchMenuOpen] = useState(false);
   const [screen, setScreen] = useState('paper'),
     [tool, setTool] = useState<Tool>('select'),
     [zoom, setZoom] = useState(1);
+  const [paperToolsOpen, setPaperToolsOpen] = useState(false);
   const [selection, setSelection] = useState<string | null>(null),
     [pageReady, setPageReady] = useState(false),
     [showRegion, setShowRegion] = useState(false);
@@ -92,10 +93,10 @@ function App() {
     setPageReady(false);
     setSelection(null);
     setTool('select');
+    setPaperToolsOpen(false);
     setZoom(1);
     setScreen('paper');
     setModal(null);
-    setBatchMenuOpen(false);
     setShowRegion(false);
   }, [doc, batch?.instance]);
   function choose(i: number) {
@@ -269,182 +270,115 @@ function App() {
   }
   return (
     <>
-      <header className="topbar">
-        <div className="top-inner">
-          <BoardLogo />
-          <div className="top-actions">
-            <span className="local-indicator">
-              <span />
-              {desk.blocked ? '保存冲突' : pending ? '正在保存' : '本机工作台'}
-            </span>
-            <button
-              className="outline"
-              onClick={() => {
-                setAfterConnect(null);
-                setModal('connect');
-              }}
-            >
-              <Settings2 size={16} />
-              {ai.connected ? '配置 AI 助手' : '连接 API'}
-            </button>
-          </div>
-        </div>
-      </header>
-      <main className="app-main">
-        <Directory
+      <main
+        className="app-main immersive-desk"
+        aria-busy={!!busy}
+        data-screen={batch || busy ? screen : 'library'}
+      >
+        <DeskLibrary
           current={session?.key ?? null}
           batches={desk.batches}
           busy={!!busy}
-          onOpen={desk.select}
+          onOpen={(key) => {
+            desk.select(key);
+            if (key === session?.key) setScreen('paper');
+          }}
           onImport={() => file.current?.click()}
           onManage={() => setModal('manage')}
-        />
-        <input
-          className="visually-hidden"
-          type="file"
-          accept="application/pdf,.pdf"
-          aria-label="选择批改 PDF"
-          ref={file}
-          onChange={(e) => {
-            const chosen = e.target.files?.[0];
-            e.target.value = '';
-            if (chosen) desk.upload(chosen);
+          saveStatus={desk.blocked ? '保存冲突' : pending ? '正在保存' : '本机工作台'}
+          connected={ai.connected}
+          toolsAvailable={!!batch}
+          canEdit={interact}
+          referenceLabel={
+            session && builtin(session.key)
+              ? batch?.kind === 'photo'
+                ? '历史红批对照'
+                : '预设结果与原卷'
+              : undefined
+          }
+          onConnect={() => {
+            setAfterConnect(null);
+            setModal('connect');
           }}
-        />
-        {busy && (
-          <div className="busybar" role="status">
-            <LoaderCircle size={15} className="spin" />
-            {busy}
-          </div>
-        )}
+          onReference={() => setModal('reference')}
+          onSetup={() => settings()}
+          onIntake={() => setModal('intake')}
+          onExport={startExport}
+        >
+          {batch && doc && (
+            <PageRail
+              doc={doc}
+              batch={batch}
+              index={index}
+              onSelect={(i) => {
+                choose(i);
+                setScreen('paper');
+              }}
+              onNext={() => {
+                nextReview();
+                setScreen('paper');
+              }}
+              panelHidden={false}
+            />
+          )}
+        </DeskLibrary>
         {session && batch && doc && p && (
           <>
-            <header className="batch-heading">
-              <div>
-                <p>当前批次</p>
-                <h2>
-                  {builtin(session.key)?.title ?? batch.displayTitle ?? sourceTitle(batch.fileName)}
-                </h2>
-              </div>
-              <button
-                type="button"
-                className="outline batch-menu-trigger"
-                aria-expanded={batchMenuOpen}
-                aria-controls="batch-actions"
-                onClick={() => setBatchMenuOpen((open) => !open)}
-              >
-                批次操作 <Settings2 size={14} />
-              </button>
-              <nav id="batch-actions" aria-label="批次操作" className={batchMenuOpen ? 'menu-open' : ''}>
-                {builtin(session.key) && (
-                  <button className="outline" onClick={() => setModal('reference')}>
-                    <BookOpen size={15} />
-                    {batch.kind === 'photo' ? '历史红批对照' : '预设结果与原卷'}
+            <section
+              id="desk-paper"
+              className="desk-paper stage panel"
+              data-tools-open={paperToolsOpen}
+              aria-label="纸面工作区"
+            >
+              <header className="stage-head batch-heading">
+                <div className="stage-title">
+                  <ScanLine size={18} />
+                  <div>
+                    <h2 title={batch.fileName}>
+                      {builtin(session.key)?.title ?? batch.displayTitle ?? sourceTitle(batch.fileName)}
+                    </h2>
+                    <small>扫描原稿</small>
+                  </div>
+                </div>
+                <div className="sheet-controls">
+                  <button
+                    type="button"
+                    className="paper-tool-toggle outline"
+                    aria-label="批注工具"
+                    aria-controls="paper-tools"
+                    aria-expanded={paperToolsOpen}
+                    onClick={() => setPaperToolsOpen((open) => !open)}
+                  >
+                    <PenLine size={15} />
+                    批注
                   </button>
-                )}
-                <button className="outline" disabled={!interact} onClick={() => settings()}>
-                  <Settings2 size={15} />
-                  任务与模板
-                </button>
-                <button className="outline" disabled={!interact} onClick={() => setModal('intake')}>
-                  <ScanLine size={15} />
-                  验页与方向
-                </button>
-                <button
-                  className="outline mobile-assistant"
-                  disabled={!interact || !!ai.progress}
-                  onClick={beginReview}
-                >
-                  用我的 Key 重新批阅
-                </button>
-                <button className="outline" disabled={!interact} onClick={startExport}>
-                  <ArrowDownToLine size={15} />
-                  导出批次
-                </button>
-              </nav>
-            </header>
-            {step && (
-              <div className="workflow-next">
-                <span role="status">{step.status}</span>
-                <button className="primary next-step" disabled={!interact} onClick={step.act}>
-                  {step.label} <ArrowRight size={16} />
-                </button>
-              </div>
-            )}
-            <div className="mobile-tabs" aria-label="工作区视图">
-              <button
-                type="button"
-                className={screen === 'queue' ? 'active' : ''}
-                aria-pressed={screen === 'queue'}
-                onClick={() => setScreen('queue')}
-              >
-                页序 {n}/{batch.pages.length}
-              </button>
-              <button
-                type="button"
-                className={screen === 'paper' ? 'active' : ''}
-                aria-pressed={screen === 'paper'}
-                onClick={() => setScreen('paper')}
-              >
-                扫描页
-              </button>
-              <button
-                type="button"
-                className={screen === 'review' ? 'active' : ''}
-                aria-pressed={screen === 'review'}
-                onClick={() => setScreen('review')}
-              >
-                复核表单
-              </button>
-            </div>
-            <div className="workspace">
-              <PageRail
-                doc={doc}
-                batch={batch}
-                index={index}
-                onSelect={choose}
-                onNext={nextReview}
-                panelHidden={screen !== 'queue'}
-              />
-              <section
-                className={'stage panel' + (screen !== 'paper' ? ' mobile-hide' : '')}
-                aria-label="纸面工作区"
-              >
-                <header className="stage-head">
-                  <div className="stage-title">
-                    <ScanLine size={21} />
-                    <div>
-                      <h2>扫描原稿</h2>
-                      <small title={batch.fileName}>{sourceTitle(batch.fileName)}</small>
-                    </div>
-                  </div>
-                  <div className="sheet-controls">
-                    <button
-                      className="icon-button"
-                      type="button"
-                      aria-label="上一页"
-                      disabled={index === 0 || !!busy}
-                      onClick={() => choose(index - 1)}
-                    >
-                      <ChevronLeft size={18} />
-                    </button>
-                    <span className="sheet-index">
-                      {String(index + 1).padStart(2, '0')} <i>/</i>{' '}
-                      {String(batch.pages.length).padStart(2, '0')}
-                    </span>
-                    <button
-                      className="icon-button"
-                      type="button"
-                      aria-label="下一页"
-                      disabled={index === batch.pages.length - 1 || !!busy}
-                      onClick={() => choose(index + 1)}
-                    >
-                      <ChevronRight size={18} />
-                    </button>
-                  </div>
-                </header>
-                <div className="toolbar" aria-label="批注工具">
-                  <div className="tools-left">
+                  <button
+                    className="icon-button"
+                    type="button"
+                    aria-label="上一页"
+                    disabled={index === 0 || !!busy}
+                    onClick={() => choose(index - 1)}
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <span className="sheet-index">
+                    {String(index + 1).padStart(2, '0')} <i>/</i>{' '}
+                    {String(batch.pages.length).padStart(2, '0')}
+                  </span>
+                  <button
+                    className="icon-button"
+                    type="button"
+                    aria-label="下一页"
+                    disabled={index === batch.pages.length - 1 || !!busy}
+                    onClick={() => choose(index + 1)}
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+              </header>
+              <div id="paper-tools" className="toolbar" role="group" aria-label="批注工具">
+                <div className="tools-left">
+                  <div className="ink-tools" role="group" aria-label="选取批注工具">
                     {Object.entries(BASE_TOOLS).map(([id, label]) => {
                       if (id === 'score' && batch.setup.scoringEnabled === false) return null;
                       const Icon = ICONS[id as Tool];
@@ -467,91 +401,123 @@ function App() {
                         </button>
                       );
                     })}
-                    <button
-                      type="button"
-                      className="tool coordinate-tool"
-                      onClick={() => setModal('coordinates')}
-                      disabled={!interact || !pageReady}
-                      title="按纸面坐标落笔"
-                      aria-label="按纸面坐标落笔"
-                    >
-                      <Crosshair size={16} />
-                    </button>
                   </div>
-                  <div className="tools-right">
-                    <button
-                      type="button"
-                      aria-label="顺时针旋转 90 度"
-                      title="顺时针旋转 90°"
-                      className="icon-button"
-                      onClick={() => {
-                        if (commit((b) => rotatePage(b, index))) setPageReady(false);
-                      }}
-                      disabled={!interact}
-                    >
-                      <RotateCw size={16} />
-                    </button>
-                    <span className="tool-divider" />
-                    <button
-                      type="button"
-                      aria-label="缩小"
-                      className="icon-button"
-                      onClick={() => setZoom((z) => Math.max(0.75, z - 0.25))}
-                      disabled={zoom <= 0.75}
-                    >
-                      <Minus size={15} />
-                    </button>
-                    <span className="zoom">{Math.round(zoom * 100)}%</span>
-                    <button
-                      type="button"
-                      aria-label="放大"
-                      className="icon-button"
-                      onClick={() => setZoom((z) => Math.min(1.75, z + 0.25))}
-                      disabled={zoom >= 1.75}
-                    >
-                      <Plus size={15} />
-                    </button>
-                  </div>
-                </div>
-                <Paper
-                  key={session.key + (batch.instance ?? '') + p.id + ':' + p.angle}
-                  doc={doc}
-                  p={p}
-                  batch={batch}
-                  tool={tool}
-                  zoom={zoom}
-                  selected={selection}
-                  onSelect={setSelection}
-                  onMark={addMark}
-                  onScore={(position) => {
-                    change({ scoreSpot: position });
-                    setTool('select');
-                  }}
-                  onReady={setPageReady}
-                  onError={(m) => notify(m, true)}
-                  disabled={!interact}
-                  showRegion={showRegion}
-                />
-                <div className="stage-foot">
-                  <span>
-                    <span className="status-dot" /> 原始页序 · 第 {index + 1} 页
-                  </span>
                   <button
                     type="button"
-                    className="template-toggle"
-                    onClick={() => setShowRegion((x) => !x)}
-                    aria-pressed={showRegion}
+                    className="tool coordinate-tool"
+                    onClick={() => setModal('coordinates')}
+                    disabled={!interact || !pageReady}
+                    title="按纸面坐标落笔"
+                    aria-label="按纸面坐标落笔"
                   >
-                    {showRegion ? '隐藏答题框' : '显示答题框'}
+                    <Crosshair size={16} />
                   </button>
-                  <span>
-                    {batch.kind === 'photo'
-                      ? '照片比例 · 未标定纸张尺寸'
-                      : `${rounded((displaySize(p).width * 25.4) / 72)} × ${rounded((displaySize(p).height * 25.4) / 72)} mm`}{' '}
-                    · {displayAngle(p)}°
-                  </span>
                 </div>
-              </section>
+                <div className="tools-right">
+                  <button
+                    type="button"
+                    aria-label="顺时针旋转 90 度"
+                    title="顺时针旋转 90°"
+                    className="icon-button"
+                    onClick={() => {
+                      if (commit((b) => rotatePage(b, index))) setPageReady(false);
+                    }}
+                    disabled={!interact}
+                  >
+                    <RotateCw size={16} />
+                  </button>
+                  <span className="tool-divider" />
+                  <button
+                    type="button"
+                    aria-label="缩小"
+                    className="icon-button"
+                    onClick={() => setZoom((z) => Math.max(0.75, z - 0.25))}
+                    disabled={zoom <= 0.75}
+                  >
+                    <Minus size={15} />
+                  </button>
+                  <span className="zoom">{Math.round(zoom * 100)}%</span>
+                  <button
+                    type="button"
+                    aria-label="放大"
+                    className="icon-button"
+                    onClick={() => setZoom((z) => Math.min(1.75, z + 0.25))}
+                    disabled={zoom >= 1.75}
+                  >
+                    <Plus size={15} />
+                  </button>
+                </div>
+              </div>
+              <Paper
+                key={session.key + (batch.instance ?? '') + p.id + ':' + p.angle}
+                doc={doc}
+                p={p}
+                batch={batch}
+                tool={tool}
+                zoom={zoom}
+                selected={selection}
+                onSelect={setSelection}
+                onMark={addMark}
+                onScore={(position) => {
+                  change({ scoreSpot: position });
+                  setTool('select');
+                }}
+                onReady={setPageReady}
+                onError={(m) => notify(m, true)}
+                disabled={!interact}
+                showRegion={showRegion}
+              />
+              <div className="stage-foot">
+                <span>
+                  <span className="status-dot" /> 原始页序 · 第 {index + 1} 页
+                </span>
+                <button
+                  type="button"
+                  className="template-toggle"
+                  onClick={() => setShowRegion((x) => !x)}
+                  aria-pressed={showRegion}
+                >
+                  {showRegion ? '隐藏答题框' : '显示答题框'}
+                </button>
+                <span>
+                  {batch.kind === 'photo'
+                    ? '照片比例 · 未标定纸张尺寸'
+                    : `${rounded((displaySize(p).width * 25.4) / 72)} × ${rounded((displaySize(p).height * 25.4) / 72)} mm`}{' '}
+                  · {displayAngle(p)}°
+                </span>
+              </div>
+              {step && (
+                <button
+                  type="button"
+                  className="paper-next primary"
+                  disabled={!interact}
+                  onClick={step.act}
+                >
+                  <Sparkles size={16} />
+                  {step.label}
+                  <ArrowRight size={15} />
+                </button>
+              )}
+            </section>
+            <section id="desk-review" className="desk-review" aria-label="AI 助手与教师复核">
+              {step && (
+                <div className="workflow-next">
+                  <div className="desk-assistant-heading assistant-heading">
+                    <Sparkles size={20} aria-hidden="true" />
+                    <h2>AI 助手</h2>
+                  </div>
+                  <span role="status">{step.status}</span>
+                  <button
+                    type="button"
+                    className="primary next-step"
+                    disabled={!interact}
+                    onClick={step.act}
+                  >
+                    {step.label}
+                    <ArrowRight size={16} />
+                  </button>
+                </div>
+              )}
               <Review
                 key={session.key + (batch.instance ?? '') + p.id}
                 p={p}
@@ -568,12 +534,37 @@ function App() {
                 onReopen={() => change({ checked: false })}
                 next={nextReview}
                 interact={interact}
-                panelHidden={screen !== 'review'}
+                panelHidden={false}
               />
-            </div>
+            </section>
+            <MobileDeskNav
+              screen={screen}
+              onScreen={setScreen}
+              page={index + 1}
+              total={batch.pages.length}
+            />
           </>
         )}
       </main>
+      <input
+        className="visually-hidden"
+        type="file"
+        tabIndex={-1}
+        accept="application/pdf,.pdf"
+        aria-label="选择批改 PDF"
+        ref={file}
+        onChange={(e) => {
+          const chosen = e.target.files?.[0];
+          e.target.value = '';
+          if (chosen) desk.upload(chosen);
+        }}
+      />
+      {busy && (
+        <div className="toast desk-busy" role="status">
+          <LoaderCircle size={15} className="spin" />
+          {busy}
+        </div>
+      )}
       {desk.notice && (
         <div
           className={'toast' + (desk.notice.error ? ' error' : '')}

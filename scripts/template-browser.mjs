@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {activateByKeyboard,activeBatch,inspectDesk,switchScreen} from './desk-layout.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -152,11 +153,14 @@ async function mockTransport(ctx, origin) {
   };
 }
 
-async function upload(page, title, bytes) {
+async function upload(page, title, bytes, method = 'click') {
   const chooser = page.waitForEvent('filechooser');
-  await button(page, '上传新批次').click();
+  const importer = button(page, '上传新批次');
+  if (method === 'keyboard') await activateByKeyboard(page, importer);
+  else if (method === 'tap') await importer.tap();
+  else await importer.click();
   await (await chooser).setFiles({name: title + '.pdf', mimeType: 'application/pdf', buffer: bytes});
-  await page.locator('.batch-heading h2').getByText(title, {exact: true}).waitFor();
+  await activeBatch(page, title);
   await page.locator('.paper-loading').waitFor({state: 'detached'});
 }
 async function batchData(page, fileName) {
@@ -187,7 +191,10 @@ async function waitForVisiblePageThumbnails(page) {
   await page.waitForFunction(() => {
     const visible = [...document.querySelectorAll('.thumb canvas')].filter((c) => {
       const r = c.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
+      if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight) return false;
+      const y = (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2;
+      const hit = document.elementFromPoint(r.left + r.width / 2, y);
+      return c.closest('.page-card')?.contains(hit);
     });
     return visible.length > 0 && visible.every((canvas) => {
       const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
@@ -241,7 +248,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
   const ctx = await browser.newContext({viewport: {width: 1440, height: 960}, serviceWorkers: 'block'});
   const transport = await mockTransport(ctx, origin);
   const page = await ctx.newPage();
-  const errors = [];
+  const errors = [], layouts = [];
   page.setDefaultTimeout(10000);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (msg) => {
@@ -254,6 +261,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await button(page, '查看固定任务草案').waitFor();
     await page.locator('.paper canvas').first().waitFor();
     await page.locator('.paper-loading').waitFor({state: 'detached'});
+    layouts.push(await inspectDesk(page, false));
     await waitForVisiblePageThumbnails(page);
     await page.screenshot({path: resolve(output, 'home-desktop.png')});
     await page.keyboard.press('Tab');
@@ -347,7 +355,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     const pdf = await PDFDocument.load(await readFile(await (await download).path()));
     assert.equal(pdf.getPageCount(), 1);
     await page.reload();
-    await page.locator('.batch-heading h2').getByText('Teacher-approved garden', {exact: true}).waitFor();
+    await activeBatch(page, 'Teacher-approved garden');
     const approved = await batchData(page, fileName);
     assert.equal(approved.setup.task.title, 'Teacher-approved garden');
     assert.equal(approved.pages[0].score, 18);
@@ -478,13 +486,55 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       await p.locator('.paper-loading').waitFor({state:'detached'});
       await noOverflow(p);
       await p.screenshot({path:resolve(output, 'home-' + width + '.png')});
-      const batchActions = button(p, '批次操作');
-      assert.equal(await batchActions.getAttribute('aria-expanded'), 'false');
-      await batchActions.click();
-      assert.equal(await batchActions.getAttribute('aria-expanded'), 'true');
-      assert.equal(await button(p, '任务与模板').isVisible(), true);
-      await batchActions.click();
-      await upload(p, 'Writing practice', await makePages(['exercise']));
+      layouts.push(await inspectDesk(p, true));
+      const paper = p.locator('.desk-paper');
+      const tools = button(paper, '批注工具');
+      assert.equal(await tools.getAttribute('aria-controls'), 'paper-tools');
+      assert.equal(await tools.getAttribute('aria-expanded'), 'false');
+      assert.equal(await paper.locator('.toolbar').isVisible(), false);
+      await tools.tap();
+      assert.equal(await tools.getAttribute('aria-expanded'), 'true');
+      await button(paper, '下划线').tap();
+      assert.equal(await button(paper, '下划线').getAttribute('aria-pressed'), 'true');
+      await button(paper, '选择').tap();
+      assert.equal(await button(paper, '选择').getAttribute('aria-pressed'), 'true');
+      await tools.tap();
+      assert.equal(await paper.locator('.toolbar').isVisible(), false);
+      await switchScreen(p, '批次目录');
+      const library = p.locator('.desk-library');
+      await noOverflow(p);
+      if (width === 390) await p.screenshot({path: resolve(output, 'batch-directory-390.png')});
+      for (const name of ['合成演示批次','早期实卷案例']) {
+        assert.equal(await library.locator('.catalog-open').filter({hasText:name}).isVisible(), true);
+      }
+      // Reach settings with a keyboard and inspect an export on touch without connecting or paying.
+      const connect = button(library, '连接 API');
+      await activateByKeyboard(p, connect);
+      await field(p, '个人项目 Key').waitFor();
+      await p.keyboard.press('Escape');
+      await button(library, '导出批次').tap();
+      assert.equal(await button(p,'下载 PDF').isEnabled(), false);
+      await close(p);
+      await library.locator('.catalog-open').filter({hasText:'早期实卷案例'}).tap();
+      await activeBatch(p, '早期实卷案例');
+      await p.locator('main[data-screen="paper"] .paper').waitFor();
+      await switchScreen(p,'批次目录');
+      await library.locator('.catalog-open').filter({hasText:'合成演示批次'}).tap();
+      await activeBatch(p,'合成演示批次');
+      await switchScreen(p,'页序','keyboard');
+      const fourth = p.getByRole('button',{name:/^第 4 页，/});
+      await fourth.tap();
+      await p.locator('main[data-screen="paper"] .paper').waitFor();
+      assert.match(await p.locator('.sheet-index').innerText(),/04/);
+      await switchScreen(p,'复核表单');
+      assert.equal(await field(p,'本页得分').inputValue(), '');
+      await switchScreen(p, '扫描页');
+      await switchScreen(p, '批次目录');
+      await upload(p, 'Writing practice', await makePages(['exercise']), width === 320 ? 'keyboard' : 'tap');
+      await p.locator('main[data-screen="paper"] .paper-next').waitFor();
+      // A success toast after importing must leave the bottom-right touch target accessible.
+      await switchScreen(p,'复核表单');
+      await switchScreen(p,'扫描页');
       await button(p, '起草任务与模板').click();
       await button(p, '请 AI 助手起草').waitFor();
       await noOverflow(p);
@@ -514,11 +564,14 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         await field(p, '建议转写').waitFor();
         await button(p, '采用可用建议').click();
         await close(p);
-        await button(p, '复核表单').click();
+        await switchScreen(p, '复核表单');
         assert.equal(await field(p, '本页得分').inputValue(), '18');
+        await noOverflow(p);
+        await p.screenshot({path:resolve(output, 'teacher-review-390.png')});
         await p.getByLabel(/已核对页码与正向/).check();
         await button(p, '确认本页').last().click();
-        await button(p, '导出已确认批次').click();
+        await switchScreen(p,'批次目录','keyboard');
+        await activateByKeyboard(p, button(library, '导出批次'));
         const done = p.waitForEvent('download');
         await button(p, '下载 PDF').click();
         assert.equal(await (await done).failure(), null);
@@ -529,6 +582,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       await mobile.close();
     }
   }
+  await writeFile(resolve(output,'layout-geometry.json'), JSON.stringify(layouts,null,2));
 }
 
 export async function verifyFeedbackFlow({browser, origin, root, output}) {

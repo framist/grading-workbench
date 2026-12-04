@@ -1,0 +1,191 @@
+@media (min-width: 781px) {
+  .immersive-desk .desk-review {
+    --review-inset: clamp(14px, 1.4vw, 23px);
+    --review-paper: #fbfaf4;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    color: var(--desk-ink);
+    background: var(--review-paper);
+    border-left: 1px solid var(--desk-liner);
+  }
+
+  .immersive-desk .desk-review .workflow-next {
+    display: grid;
+    align-content: start;
+    justify-content: stretch;
+    gap: 10px;
+    margin: 0;
+    padding: 17px var(--review-inset);
+    border: 0;
+    border-top: 3px solid var(--desk-teal);
+    border-bottom: 1px solid #acbfb1;
+    background: var(--desk-fiber, none), linear-gradient(106deg, #eaf0e3, #e1ebe4);
+    color: #274b40;
+  }
+
+  .immersive-desk .desk-review .assistant-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #254d46;
+  }
+
+  .immersive-desk .desk-review .assistant-heading h2 {
+    margin: 0;
+    font: 700 21px/1.25 var(--serif);
+  }
+
+  .immersive-desk .desk-review .workflow-next [role="status"] {
+    font-size: 14px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .immersive-desk .desk-review .workflow-next .next-step {
+    justify-content: space-between;
+    width: 100%;
+    min-height: 38px;
+    padding: 7px 11px;
+    background: var(--desk-teal);
+    border-color: var(--desk-teal);
+    color: #fffef6;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .immersive-desk .desk-review .workflow-next .next-step:hover:not(:disabled) {
+    background: #18473c;
+    border-color: #18473c;
+  }
+
+  .immersive-desk .desk-review .review {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    height: auto;
+    border: 0;
+    background: transparent;
+    overflow: hidden;
+  }
+
+  .immersive-desk .desk-review .review-head {
+    margin: 0 var(--review-inset);
+    padding: 18px 0 9px;
+    border-bottom: 1px solid var(--desk-ink);
+  }
+
+  .immersive-desk .desk-review .review-head h2 {
+    font: 700 22px/1.25 var(--serif);
+    color: var(--desk-ink);
+  }
+
+  .immersive-desk .desk-review .status-pill {
+    padding: 0;
+    color: var(--desk-faded);
+    background: transparent;
+  }
+
+  .immersive-desk .desk-review .status-pill.confirmed { color: var(--desk-teal); }
+
+  .immersive-desk .desk-review .review-body {
+    padding: 0 var(--review-inset) 14px;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #a1b2a8 transparent;
+    scroll-padding-block: 8px;
+  }
+
+  .immersive-desk .desk-review .score-card {
+    gap: 6px;
+    padding: 12px 0;
+    border-bottom: 1px dashed var(--desk-liner);
+  }
+
+  .immersive-desk .desk-review .score-card small { color: var(--desk-faded); }
+
+  .immersive-desk .desk-review .score-field input {
+    width: clamp(54px, 4.8vw, 78px);
+    padding-inline: 3px;
+    border-bottom: 1px solid #80948c;
+    color: var(--desk-ink);
+    font: italic 600 35px/1 Georgia, var(--serif);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .immersive-desk .desk-review .score-field span,
+  .immersive-desk .desk-review .marks-head small,
+  .immersive-desk .desk-review .overall small { color: var(--desk-faded); }
+
+  .immersive-desk .desk-review .assistant-inline { padding-top: 10px; }
+
+  .immersive-desk .desk-review .assistant-inline .outline {
+    min-height: 31px;
+    padding: 4px 8px;
+    color: var(--desk-teal);
+    background: transparent;
+    border-color: #a1b4a9;
+  }
+
+  .immersive-desk .desk-review .rerun {
+    min-height: 30px;
+    color: var(--desk-teal);
+  }
+
+  .immersive-desk .desk-review .papercheck {
+    margin-top: 3px;
+    border-bottom: 1px dashed var(--desk-liner);
+  }
+
+  .immersive-desk .desk-review .papercheck label { align-items: center; min-height: 39px; }
+  .immersive-desk .desk-review .papercheck input { margin: 0; accent-color: var(--desk-teal); }
+
+  .immersive-desk .desk-review .marks-head h3 { font: 700 16px/1.3 var(--serif); }
+  .immersive-desk .desk-review .mark-card { border-color: var(--desk-liner); }
+
+  .immersive-desk .desk-review .score-breakdown,
+  .immersive-desk .desk-review .teacher-transcript {
+    margin: 6px 0 0;
+    padding: 7px 0;
+    border: 0;
+    border-bottom: 1px dashed var(--desk-liner);
+    color: var(--desk-ink);
+    background: transparent;
+  }
+
+  .immersive-desk .desk-review textarea {
+    border: 1px solid #b4bfb4;
+    background: #fffdf7;
+    color: var(--desk-ink);
+  }
+
+  .immersive-desk .desk-review .review-foot {
+    flex-shrink: 0;
+    border-top: 1px solid var(--desk-liner);
+    padding: 9px var(--review-inset) 11px;
+    background: var(--review-paper);
+  }
+
+  .immersive-desk .desk-review .review-foot .primary {
+    min-height: 37px;
+    white-space: normal;
+    color: #fffdf5;
+    border-color: var(--desk-ink);
+    background: var(--desk-ink);
+  }
+
+  .immersive-desk .desk-review .review-foot .primary:disabled {
+    opacity: 1;
+    color: #59665e;
+    background: #e3e7dd;
+    border-color: #b6c1b6;
+  }
+
+  .immersive-desk .desk-review :where(button, input, textarea, summary):focus-visible {
+    outline: 2px solid #175d73;
+    outline-offset: 2px;
+  }
+}
