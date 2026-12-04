@@ -86,6 +86,24 @@ export async function setSetting(key: string, value: string | number) {
   tx.objectStore('settings').put(value, key);
   await end;
 }
+// Save only these two preferences in one transaction. The credentials live in React memory.
+export async function saveModelPreferences(model: string, effort: import('./responses').ReasoningEffort) {
+  const tx = (await database()).transaction('settings', 'readwrite');
+  const done = complete(tx), settings = tx.objectStore('settings');
+  settings.put(model, 'model');
+  settings.put(effort, 'solReasoningEffort');
+  await done;
+}
+
+export async function readModelPreferences() {
+  const settings = (await database()).transaction('settings').objectStore('settings');
+  const [model, effort] = await Promise.all([
+    read<unknown>(settings.get('model')),
+    read<unknown>(settings.get('solReasoningEffort')),
+  ]);
+  return {model, effort};
+}
+
 export async function getSource(key: string): Promise<Source | null> {
   const tx = (await database()).transaction(['batches', 'sources']);
   const [batch, blob] = await Promise.all([

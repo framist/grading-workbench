@@ -17,10 +17,31 @@ import { parseTemplateDraft, validateTemplateSource, type TemplateSource } from 
 import type { AssistanceRequest, Task, Region, Criterion } from './provider-contract';
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
 export const PROMPT_VERSION = 'essay-review/v2';
+export const EFFORTS = ['medium', 'high'] as const;
+export type ReasoningEffort = (typeof EFFORTS)[number];
+export const DEFAULT_EFFORT: ReasoningEffort = 'medium';
+
+export function validEffort(value: unknown): value is ReasoningEffort {
+  return EFFORTS.some(effort => value === effort);
+}
+
+/** Sol's setting applies to all Responses POSTs. Other model IDs keep their provider defaults. */
+export function requestEffort(model: string, choice: ReasoningEffort = DEFAULT_EFFORT): ReasoningEffort | null {
+  if (model !== DEFAULT_MODEL) return null;
+  if (!validEffort(choice)) throw new Error('请选择有效的推理强度。');
+  return choice;
+}
+
+export function effortLabel(effort: string | null | undefined) {
+  if (effort === undefined) return '旧版未记录';
+  if (effort === null) return '由模型决定（未发送参数）';
+  return effort;
+}
 export const ENDPOINT = 'https://api.openai.com/v1/responses';
 export const SOURCE = 'openai-responses-v2';
 export interface Options {
   model?: string;
+  reasoningEffort?: ReasoningEffort;
   signal?: AbortSignal;
   fetcher?: typeof fetch;
 }
@@ -41,14 +62,25 @@ const options: RequestInit = {
   referrerPolicy: 'no-referrer',
   cache: 'no-store',
 };
+function timeoutFor(method: 'GET' | 'POST', model: string, effort?: ReasoningEffort) {
+  if (method === 'GET') return 10_000;
+  return requestEffort(model, effort) === 'high' ? 475_000 : 180_000;
+}
+
 async function call(url: string, method: 'GET' | 'POST', key: string, settings: Options, body?: string) {
   const model = settings.model ?? DEFAULT_MODEL;
   checkCredentials(key, model);
-  const timeout = AbortSignal.timeout(method === 'GET' ? 10000 : 180000);
+  const timeout = AbortSignal.timeout(timeoutFor(method, model, settings.reasoningEffort));
   const signal = settings.signal ? AbortSignal.any([settings.signal, timeout]) : timeout;
   signal.throwIfAborted();
+  function checkWaiting() {
+    if (settings.signal?.aborted) throw new DOMException('已取消。', 'AbortError');
+    if (timeout.aborted) throw new Error(method === 'GET' ? '查询模型信息超时。' :
+      '等待响应超时。已发送的请求仍可能计费，请先核对 OpenAI 用量，再决定是否重新授权。');
+  }
+  let res: Response;
   try {
-    return await (settings.fetcher ?? fetch)(url, {
+    res = await (settings.fetcher ?? fetch)(url, {
       ...options,
       method,
       signal,
@@ -59,9 +91,16 @@ async function call(url: string, method: 'GET' | 'POST', key: string, settings: 
       body,
     });
   } catch {
-    if (settings.signal?.aborted) throw new DOMException('已取消。', 'AbortError');
-    throw new Error(timeout.aborted ? '请求超时，可手动重试。' : '网络或浏览器跨域限制导致连接失败。');
+    checkWaiting();
+    throw new Error('网络或浏览器跨域限制导致连接失败。');
   }
+  // Fetch can resolve at the headers; the same deadline also covers reading the response.
+  async function readJSON() {
+    const data = await res.json().catch(() => null);
+    checkWaiting();
+    return data;
+  }
+  return { res, readJSON };
 }
 function httpError(status: number, metadata = false) {
   const messages: Record<number, string> = {
@@ -75,23 +114,24 @@ function httpError(status: number, metadata = false) {
 }
 export async function testConnection(key: string, settings: Options) {
   const model = settings.model ?? DEFAULT_MODEL;
-  const res = await call(
+  const {res, readJSON} = await call(
     'https://api.openai.com/v1/models/' + encodeURIComponent(model),
     'GET',
     key,
     settings,
   );
   if (!res.ok) throw httpError(res.status, true);
-  const meta: unknown = await res.json().catch(() => null);
+  const meta: unknown = await readJSON();
   if (!meta || typeof meta !== 'object' || !('id' in meta) || meta.id !== model)
     throw new Error('返回的模型信息不匹配，请核对模型 ID。');
-  return 'API 可连接，当前模型可见；尚未验证批阅能力或余额。';
+  return 'API 可连接，当前模型可见；尚未验证批阅能力或余额。推理强度需在实际请求中确认。';
 }
 type Content =
   | { type: 'input_text'; text: string }
   | { type: 'input_image'; image_url: string; detail: 'high' };
 interface Envelope {
   status?: string;
+  incomplete_details?: { reason?: string };
   model?: string;
   output?: { type: string; role: string; content?: { type: string; text?: string }[] }[];
   usage?: { input_tokens?: number; output_tokens?: number };
@@ -125,23 +165,32 @@ async function request(
 ) {
   const model = settings.model ?? DEFAULT_MODEL;
   const signal = settings.signal;
+  const reasoningEffort = requestEffort(model, settings.reasoningEffort);
   const body = JSON.stringify({
     model,
     store: false,
     service_tier: 'default',
-    ...(model === DEFAULT_MODEL ? { reasoning: { effort: 'medium' } } : {}),
+    ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
     max_output_tokens: 6500,
     instructions,
     input: [{ role: 'user', content }],
     text: { format: { type: 'json_schema', name, strict: true, schema } },
   });
-  const res = await call(ENDPOINT, 'POST', key, settings, body);
-  if (!res.ok) throw httpError(res.status);
-  const data: Envelope = await res.json().catch(() => {
-    throw new Error('服务返回了无效响应。');
-  });
+  const {res, readJSON} = await call(ENDPOINT, 'POST', key, settings, body);
+  if (!res.ok) {
+    if (res.status === 400 && reasoningEffort) {
+      const detail = await readJSON();
+      if (detail?.error?.param === 'reasoning.effort' || detail?.error?.param === 'reasoning')
+        throw new Error('OpenAI HTTP 400 · 模型拒绝了本次推理强度 ' + reasoningEffort + '。请核对模型与强度后再授权。');
+    }
+    throw httpError(res.status);
+  }
+  const data: Envelope | null = await readJSON();
+  if (!data) throw new Error('服务返回了无效响应。');
   signal?.throwIfAborted();
   const usage = usageOf(data);
+  if (data?.status === 'incomplete' && data.incomplete_details?.reason === 'max_output_tokens')
+    throw new ReviewResponseError('输出已达到 token 上限，未获得完整结果。请核对本轮用量与推理强度。', usage);
   if (data?.status !== 'completed' || !Array.isArray(data.output))
     throw new ReviewResponseError('响应未完成，请检查此次用量。', usage);
   const spans = data.output
@@ -164,6 +213,7 @@ async function request(
     value,
     usage,
     requestedModel: model,
+    reasoningEffort,
     model:
       typeof data.model === 'string' && validModel(data.model) && data.model !== key.trim()
         ? data.model
@@ -179,7 +229,7 @@ export async function gradeCrop(
   if (!req.setup.confirmed || !isCrop(req.setup.region) || !image.startsWith('data:image/jpeg;base64,'))
     throw new Error('请先确认题目、作答裁片与费用。');
   const scoring = req.setup.scoringEnabled !== false;
-  const { value, usage, model, requestedModel } = await request(
+  const { value, usage, model, requestedModel, reasoningEffort } = await request(
     key,
     scoring ? 'essay_review' : 'essay_feedback',
     scoring ? gradeSchema : feedbackSchema,
@@ -202,6 +252,7 @@ export async function gradeCrop(
       ...interpretReview(req, value, usage),
       model,
       requestedModel,
+      reasoningEffort,
     };
   } catch (e) {
     throw new ReviewResponseError(e instanceof Error ? e.message : '模型建议未通过校验。', usage);
@@ -217,7 +268,7 @@ export async function draftRubric(key: string, task: Task, max: number, settings
     !task.prompt.trim()
   )
     throw new Error('请先提供题干与有效满分。');
-  const { value, usage, model } = await request(
+  const { value, usage, model, requestedModel, reasoningEffort } = await request(
     key,
     'task_draft',
     setupSchema,
@@ -238,7 +289,7 @@ export async function draftRubric(key: string, task: Task, max: number, settings
     })),
     region: { x: 0, y: 0, x2: 1, y2: 1 },
   };
-  return { setup: checkSetup(setup, max), usage, model };
+  return { setup: checkSetup(setup, max), usage, model, requestedModel, reasoningEffort };
 }
 
 function boxCoordinates(r: Region | null) {
@@ -263,7 +314,7 @@ export async function draftTemplate(key: string, source: TemplateSource, setting
   if (consented.crop)
     content.push({ type: 'input_image', image_url: consented.crop.image, detail: 'high' });
   const scoring = source.scoringEnabled !== false;
-  const { value, usage, model, requestedModel } = await request(
+  const { value, usage, model, requestedModel, reasoningEffort } = await request(
     key,
     scoring ? 'batch_template_draft' : 'batch_task_only',
     scoring ? templateSchema : taskOnlySchema,
@@ -272,7 +323,7 @@ export async function draftTemplate(key: string, source: TemplateSource, setting
     settings,
   );
   try {
-    return { draft: parseTemplateDraft(value, consented), usage, model, requestedModel };
+    return { draft: parseTemplateDraft(value, consented), usage, model, requestedModel, reasoningEffort };
   } catch (e) {
     throw new ReviewResponseError(e instanceof Error ? e.message : '草案未通过校验，请重试。', usage);
   }

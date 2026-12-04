@@ -1,3 +1,4 @@
+import { effortLabel } from './responses';
 import type { Batch, Run } from './types';
 const decisionLabels = { adopted: '已采用', rejected: '已退回', manual: '人工处理' };
 function regionText(run: Run) {
@@ -64,6 +65,7 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
               </dd>
               <dt>裁片 SHA-256</dt>
               <dd>{r.cropHash ?? '旧版未记录'}</dd>
+              <dt>请求推理强度</dt><dd>{effortLabel(r.reasoningEffort)}</dd>
               <dt>轮次 ID</dt>
               <dd>{r.basis.attemptId}</dd>
             </dl>

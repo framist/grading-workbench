@@ -65,6 +65,7 @@ export interface Page {
 }
 export type Usage = { input: number; output: number };
 export interface Run {
+  reasoningEffort?: string | null;
   decision?: Decision;
   usage?: Usage | null;
   basis: Basis;
@@ -98,6 +99,7 @@ export interface TemplateRun {
   id: string;
   startedAt: string;
   requestedModel: string;
+  reasoningEffort?: string | null;
   model?: string;
   promptVersion: string;
   instructions: string;

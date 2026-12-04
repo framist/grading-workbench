@@ -94,6 +94,11 @@ async function mockTransport(ctx, origin) {
       assert.ok(expected, 'Unapproved Responses call');
       const b = req.postDataJSON(), parts = b.input[0].content;
       assert.equal(b.model, expected.model);
+      if (expected.model === 'gpt-6.2-sol') {
+        assert.deepEqual(b.reasoning, {effort: expected.effort ?? 'medium'});
+      } else {
+        assert.equal(Object.hasOwn(b, 'reasoning'), false);
+      }
       assert.equal(b.text.format.name, expected.format);
       assert.equal(b.text.format.strict, true);
       assert.equal(b.store, false);
@@ -119,7 +124,7 @@ async function mockTransport(ctx, origin) {
         assert.equal(context.task.title, 'Teacher-approved garden');
         assert.equal(context.maximum, expected.maximum ?? 20);
       }
-      audit.push({ path: url.pathname, format: b.text.format.name, model: b.model,
+      audit.push({ path: url.pathname, format: b.text.format.name, model: b.model, effort: b.reasoning?.effort ?? null,
         imageSHA256: expected.image ? jpegHash(expected.image) : null,
         materialsSHA256: expected.materials ? sha(expected.materials) : null,
         status: expected.status || 200 });
@@ -206,11 +211,16 @@ async function waitForVisiblePageThumbnails(page) {
     });
   });
 }
-async function configure(page, model, testConnection = false, entry = page) {
+async function configure(page, model, testConnection = false, entry = page, effort) {
   const configureButton = entry.getByRole('button', {name: /^(连接 API|配置 AI 助手)$/});
   await configureButton.click();
   await field(page, '个人项目 Key').fill(mockKey);
   await field(page, 'OpenAI 模型 ID').fill(model);
+  if (effort) await field(page, '推理强度').selectOption(effort);
+  if (model !== 'gpt-6.2-sol') {
+    assert.equal(await field(page, '推理强度').isDisabled(), true);
+    assert.equal(await field(page, '推理强度').inputValue(), 'auto');
+  }
   if (testConnection) {
     await button(page, '测试连接').click();
     await page.getByText(/API 可连接，当前模型可见/).waitFor();
@@ -255,7 +265,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     if (msg.text().includes(mockKey)) errors.push('Credential leaked to console');
   });
   const name = 'private-student-work', fileName = name + '.pdf';
-  const model = 'classroom-model-a';
+  const model = 'gpt-6.2-sol';
   try {
     await page.goto(root);
     await button(page, '查看固定任务草案').waitFor();
@@ -367,6 +377,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     assert.deepEqual([template.questionRegion.y, template.questionRegion.y2], [.18,.33]);
     assert.deepEqual([approved.setup.region.y, approved.setup.region.y2], [.41,.9]);
     assert.equal(template.requestedModel, model);
+    assert.equal(template.reasoningEffort, 'medium');
+    assert.equal(approved.runs[0].reasoningEffort, 'medium');
     assert.equal(template.model, model + '-snapshot');
     assert.equal(template.usage.input, 32);
     assert.equal(template.cropHash, transport.audit[0].imageSHA256);
@@ -511,6 +523,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       const connect = button(library, '连接 API');
       await activateByKeyboard(p, connect);
       await field(p, '个人项目 Key').waitFor();
+      assert.equal(await field(p, '推理强度').inputValue(), 'medium');
+      await noOverflow(p);
       await p.keyboard.press('Escape');
       await button(library, '导出批次').tap();
       assert.equal(await button(p,'下载 PDF').isEnabled(), false);
@@ -542,12 +556,12 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       if (width === 390) {
         await button(p, '请 AI 助手起草').click();
         await field(p, '教师资料').fill(materials);
-        await configure(p, model, true, p.getByRole('dialog',{name:'任务与模板'}));
+        await configure(p, model, true, p.getByRole('dialog',{name:'任务与模板'}), 'high');
         await draftSend(p).waitFor();
         assert.equal(await field(p, '教师资料').inputValue(), materials);
         assert.equal(await draftConsent(p).isChecked(), false);
         assert.equal(mock.audit.length, 0);
-        await sendDraft(p, mock, {model, text: materials, result: draft});
+        await sendDraft(p, mock, {model, effort:'high', text: materials, result: draft});
         await button(p, '将草案放入审阅区').click();
         await field(p, '题名').fill('Teacher-approved garden');
         await button(p, '确认任务、细则与模板').click();
@@ -558,7 +572,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         await noOverflow(p);
         await p.screenshot({path:resolve(output, 'approved-crop-390.png')});
         await p.getByRole('checkbox', {name: /OpenAI/}).check();
-        const pending = mock.expect({format: gradeFormat, model, image: await crop.getAttribute('src')});
+        const pending = mock.expect({format: gradeFormat, model, effort:'high', image: await crop.getAttribute('src')});
         await button(p, '发送 1 页并生成建议').click();
         await pending.arrived;
         await field(p, '建议转写').waitFor();
@@ -589,7 +603,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
   const ctx = await browser.newContext({viewport: {width: 1440, height: 960}, serviceWorkers: 'block'});
   const transport = await mockTransport(ctx, origin);
   const page = await ctx.newPage();
-  const model = 'feedback-test', fileName = 'Feedback only.pdf';
+  const model = 'gpt-6.2-sol', fileName = 'Feedback only.pdf';
   const saved = () => page.getByText('本机工作台', {exact:true}).waitFor();
   const mode = () => page.getByRole('checkbox', {name:'启用评分'});
   const current = () => batchData(page, fileName);
@@ -616,7 +630,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     await img.evaluate((el) => el.decode());
     assert.equal(await gradeSend.isDisabled(), true);
     await page.getByRole('checkbox', {name:/OpenAI/}).check();
-    const pending = transport.expect({model, image:await img.getAttribute('src'), ...options});
+    const pending = transport.expect({model, effort:'high', image:await img.getAttribute('src'), ...options});
     await gradeSend.click();
     await pending.arrived;
     return pending;
@@ -637,7 +651,23 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     });
     await button(page, '将草案放入审阅区').click();
     await button(page, '确认任务与模板').click();
+    assert.equal(transport.audit.at(-1).effort, 'medium');
+    // Switch after template confirmation. The subsequent consent belongs to high.
+    await button(page, '配置 AI 助手').click();
+    const effort = field(page, '推理强度');
+    assert.equal(await effort.inputValue(), 'medium');
+    assert.deepEqual(await effort.locator('option').evaluateAll(options => options.map(o => o.value)), ['medium', 'high']);
+    await effort.selectOption('high');
+    await button(page, '在本标签页启用').click();
     await button(page, '批阅所选页').click();
+    await approveCrop({format:'essay_feedback',status:400});
+    await page.getByText(/OpenAI HTTP 400/).first().waitFor();
+    const denied = (await current()).runs.at(-1);
+    assert.equal(denied.status,'failed');
+    assert.equal(denied.reasoningEffort,'high');
+    assert.equal(transport.audit.length,2, 'An unsupported effort must not retry with a different value');
+    await close(page);
+    await button(page, '用我的 Key 重新批阅').click();
     const response = gradeResult({rubric:[]});
     // An off-contract score may not enter the saved result, even from an otherwise usable response.
     response.breakdown = [{id:'unrequested', points:99, reason:'Ignore this score.'}];
@@ -646,8 +676,9 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.equal(await page.getByRole('checkbox', {name:'采用分数'}).count(), 0);
     await page.locator('.annotation-option input:enabled').waitFor();
     const before = await current();
-    assert.equal(before.runs[0].maximum, null);
-    assert.equal(before.runs[0].result.grade, null);
+    assert.equal(before.runs.at(-1).maximum, null);
+    assert.equal(before.runs.at(-1).reasoningEffort,'high');
+    assert.equal(before.runs.at(-1).result.grade, null);
     assert.equal(before.pages[0].marks.length, 0);
     await button(page, '采用可用建议').click();
     await close(page);
@@ -680,7 +711,12 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     await page.locator('.catalog-open').filter({hasText:'Teacher-approved garden'}).click();
     await button(page, '导出已确认批次').waitFor();
     assert.equal(await field(page, '本页得分').count(), 0);
-    await configure(page, model);
+    await button(page, '连接 API').click();
+    assert.equal(await field(page, '个人项目 Key').inputValue(), '');
+    assert.equal(await field(page, 'OpenAI 模型 ID').inputValue(), model);
+    assert.equal(await effort.inputValue(), 'high');
+    await field(page, '个人项目 Key').fill(mockKey);
+    await button(page, '在本标签页启用').click();
     await button(page, '任务与模板').click();
     await mode().check();
     await button(page, '使用练习用 25 分细则').click();

@@ -662,7 +662,7 @@ function App() {
               );
             }}
             onClear={() => {
-              ai.configure({ key: '', model: ai.model });
+              ai.configure({ ...ai.config.current, key: '' });
               setModal(afterConnect === 'template' ? 'setup' : null);
             }}
           />
@@ -672,6 +672,8 @@ function App() {
         <Modal name="确认本次裁片与费用" onClose={() => setModal(null)}>
           <ConsentPanel
             key={ai.connectionVersion}
+            model={ai.model}
+            reasoningEffort={ai.config.current.reasoningEffort}
             batch={batch}
             doc={doc}
             index={index}
@@ -692,6 +694,7 @@ function App() {
             doc={doc}
             index={index}
             model={ai.model}
+            reasoningEffort={ai.config.current.reasoningEffort}
             connectionVersion={ai.connectionVersion}
             connected={ai.connected}
             onConnect={() => {

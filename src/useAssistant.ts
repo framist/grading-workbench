@@ -8,13 +8,16 @@ import { offlineProvider, runQueue } from './provider.ts';
 import {
   gradeCrop,
   DEFAULT_MODEL,
+  DEFAULT_EFFORT,
+  requestEffort,
+  validEffort,
   PROMPT_VERSION,
   ReviewResponseError,
   validModel,
 } from './responses.ts';
 import { gradeInstructions, feedbackInstructions } from './protocol.ts';
 import { digest } from './catalog';
-import { getSetting, setSetting } from './store';
+import { readModelPreferences, saveModelPreferences } from './store';
 import type { ApiConfig, AuthorizedCrop } from './ApiPanels';
 import type { Desk, Session } from './useDesk';
 import type { Region, Basis } from './provider-contract';
@@ -34,7 +37,7 @@ export async function scanPage(
   );
 }
 export function useAssistant(desk: Desk) {
-  const config = useRef<ApiConfig>({ key: '', model: DEFAULT_MODEL }),
+  const config = useRef<ApiConfig>({ key: '', model: DEFAULT_MODEL, reasoningEffort: DEFAULT_EFFORT }),
     [model, setModel] = useState(DEFAULT_MODEL),
     [connected, setConnected] = useState(false);
   const work = useRef<AbortController | null>(null),
@@ -44,12 +47,15 @@ export function useAssistant(desk: Desk) {
   const [connectionVersion, setConnectionVersion] = useState(0);
   useEffect(() => {
     let live = true;
-    getSetting<string>('model')
-      .then((id) => {
-        if (live && !config.current.key && id && validModel(id)) {
-          config.current.model = id;
-          setModel(id);
-        }
+    const initial = config.current;
+    readModelPreferences()
+      .then((saved) => {
+        if (!live || config.current !== initial) return;
+        const model = typeof saved.model === 'string' && validModel(saved.model) ? saved.model : DEFAULT_MODEL;
+        const reasoningEffort = validEffort(saved.effort) ? saved.effort : DEFAULT_EFFORT;
+        config.current = { ...initial, model, reasoningEffort };
+        setModel(model);
+        setConnectionVersion(v => v + 1);
       })
       .catch((e) => desk.notify(messageOf(e), true));
     return () => {
@@ -93,7 +99,7 @@ export function useAssistant(desk: Desk) {
     setConnectionVersion((v) => v + 1);
     setModel(next.model);
     setConnected(!!next.key);
-    void setSetting('model', next.model).catch((e) => desk.notify(messageOf(e), true));
+    void saveModelPreferences(next.model, next.reasoningEffort).catch((e) => desk.notify(messageOf(e), true));
   }
   async function run(currentOnly: boolean, crops?: AuthorizedCrop[]) {
     const initial = desk.live.current,
@@ -130,6 +136,7 @@ export function useAssistant(desk: Desk) {
             basis,
             model: credentials.model,
             promptVersion: PROMPT_VERSION,
+            reasoningEffort: requestEffort(credentials.model, credentials.reasoningEffort),
             instructions: batch.setup.scoringEnabled === false ? feedbackInstructions : gradeInstructions,
             questionType: '英语作文',
             setup: structuredClone(batch.setup),
@@ -178,6 +185,7 @@ export function useAssistant(desk: Desk) {
             return await gradeCrop(credentials.key, req, byIndex.get(basis.sourceIndex)!.image, {
               signal,
               model: credentials.model,
+              reasoningEffort: credentials.reasoningEffort,
             });
           } catch (e) {
             failed = true;
