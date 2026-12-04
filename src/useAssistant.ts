@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useTemplateGeneration } from './useTemplateGeneration';
 import { basisCurrent, basisFor, jobDisplay, onlyUnreviewed, setJob } from './assistance.ts';
 import { displaySize } from './model.ts';
+import { FULL_PAGE, pageImageHash, pageInputCurrent, type PageInputPreview } from './pageInput';
 import { sampleScan } from './pdf.ts';
 import { analyzeScan } from './scan.ts';
 import { offlineProvider, runQueue } from './provider.ts';
 import {
-  gradeCrop,
+  gradePage,
   DEFAULT_MODEL,
   DEFAULT_EFFORT,
   requestEffort,
@@ -16,11 +17,10 @@ import {
   validModel,
 } from './responses.ts';
 import { gradeInstructions, feedbackInstructions } from './protocol.ts';
-import { digest } from './catalog';
 import { readModelPreferences, saveLateReviewReceipt, saveModelPreferences } from './store';
-import type { ApiConfig, AuthorizedCrop } from './ApiPanels';
+import type { ApiConfig } from './ApiPanels';
 import type { Desk, Session } from './useDesk';
-import type { Region, Basis } from './provider-contract';
+import type { Basis } from './provider-contract';
 import { messageOf, type Progress, type ReviewQueue, type Run, type Usage } from './types';
 import { attachRunReceipt, createReviewQueue, finishReviewQueue, recordQueueReceipt, updateQueuePage } from './reviewQueue';
 
@@ -28,13 +28,12 @@ export async function scanPage(
   s: Session,
   i: number,
   signal: AbortSignal,
-  region: Region | null = s.batch.setup.region,
 ) {
   const p = s.batch.pages[i];
   return analyzeScan(
     await sampleScan(s.doc.pdf, p, signal),
     { ...displaySize(p), printSafe: p.meta.printSafe, photo: s.batch.kind === 'photo' },
-    { baselineSize: displaySize(s.batch.pages[0]), region },
+    { baselineSize: displaySize(s.batch.pages[0]) },
   );
 }
 export function useAssistant(desk: Desk) {
@@ -114,19 +113,24 @@ export function useAssistant(desk: Desk) {
     setConnected(!!next.key);
     void saveModelPreferences(next.model, next.reasoningEffort).catch((e) => desk.notify(messageOf(e), true));
   }
-  async function run(currentOnly: boolean, crops?: AuthorizedCrop[]) {
+  async function run(currentOnly: boolean, previews?: PageInputPreview[]) {
     const initial = desk.live.current,
       credentials = config.current;
     if (!initial || !initial.batch.setup.confirmed || work.current || desk.blocked || desk.busy) return;
-    if (crops && !credentials.key) return;
+    if (previews && !credentials.key) return;
     templates.cancel();
     const { batch, doc } = initial;
-    const indices = crops
-      ? crops.map((c) => c.index)
+    const requestSetup = { ...batch.setup, region: { ...FULL_PAGE } };
+    const indices = previews
+      ? previews.map((c) => c.index)
       : currentOnly
         ? [desk.index]
         : onlyUnreviewed(batch).filter((i) => jobDisplay(batch, i)?.status !== 'ready');
     if (!indices.length) return;
+    if (previews && (new Set(indices).size !== previews.length || previews.some(p => !pageInputCurrent(batch, p)))) {
+      desk.notify('所选页面、遮挡或任务已变更，请重新预览。', true);
+      return;
+    }
     const tasks = indices.map((i) => basisFor(batch, i, crypto.randomUUID())),
       ctl = new AbortController();
     const isLive = () =>
@@ -136,17 +140,14 @@ export function useAssistant(desk: Desk) {
       config.current === credentials;
     work.current = ctl;
     activeTasks.current = tasks;
-    queueOwner.current = crops ? { doc, instance: batch.instance } : null;
-    setQueue(crops ? createReviewQueue(tasks) : null);
+    queueOwner.current = previews ? { doc, instance: batch.instance } : null;
+    setQueue(previews ? createReviewQueue(tasks) : null);
     setProgress({ done: 0, total: tasks.length });
     try {
       const runs: Run[] = [];
-      if (crops) {
-        for (const [i, crop] of crops.entries()) {
+      if (previews) {
+        for (const [i, preview] of previews.entries()) {
           const basis = tasks[i];
-          if (crop.pageRevision !== basis.pageRevision || crop.setupRevision !== basis.contextRevision)
-            throw new Error('纸面或题干已变更，请重新预览。');
-          const bytes = Uint8Array.from(atob(crop.image.split(',')[1]), (c) => c.charCodeAt(0));
           runs.push({
             basis,
             model: credentials.model,
@@ -154,9 +155,11 @@ export function useAssistant(desk: Desk) {
             reasoningEffort: requestEffort(credentials.model, credentials.reasoningEffort),
             instructions: batch.setup.scoringEnabled === false ? feedbackInstructions : gradeInstructions,
             questionType: '英语作文',
-            setup: structuredClone(batch.setup),
+            setup: structuredClone(requestSetup),
+            inputScope: 'whole-page',
+            maskCount: batch.pages[basis.sourceIndex].privacyMasks?.length ?? 0,
             maximum: batch.setup.scoringEnabled === false ? null : batch.maxScore,
-            cropHash: await digest(bytes.buffer),
+            cropHash: await pageImageHash(preview.image),
             startedAt: new Date().toISOString(),
             status: 'queued',
             result: null,
@@ -174,7 +177,7 @@ export function useAssistant(desk: Desk) {
         return;
       if (!(await desk.flush()) || !isLive()) return;
       const offline = offlineProvider(doc.fixture),
-        byIndex = new Map(crops?.map((c) => [c.index, c]));
+        byIndex = new Map(previews?.map((c) => [c.index, c]));
       let stopReason = '';
       const receipts = new Map<string, Usage>();
       const skipped = new Set<string>();
@@ -185,23 +188,26 @@ export function useAssistant(desk: Desk) {
             skipped.add(basis.attemptId);
             throw new DOMException(stopReason, 'AbortError');
           }
+          const preview = byIndex.get(basis.sourceIndex);
           const ensureCurrent = () => {
-            if (!isLive() || !basisCurrent(desk.live.current?.batch ?? null, basis))
-              throw new Error('本页或配置已更新。');
+            const active = desk.live.current?.batch;
+            if (!isLive() || !active || !basisCurrent(active, basis) || (preview && !pageInputCurrent(active, preview)))
+              throw new Error('本页、遮挡或配置已更新，请重新预览。');
           };
           ensureCurrent();
           const req = {
             version: 1 as const,
             kind: batch.kind,
             basis,
-            setup: batch.setup,
+            setup: requestSetup,
             maxScore: batch.maxScore,
+            privacyMasks: batch.pages[basis.sourceIndex].privacyMasks,
             scan: await scanPage(initial, basis.sourceIndex, signal),
           };
           ensureCurrent();
-          if (!crops) return offline.run(req, { signal });
+          if (!preview) return offline.run(req, { signal });
           try {
-            const result = await gradeCrop(credentials.key, req, byIndex.get(basis.sourceIndex)!.image, {
+            const result = await gradePage(credentials.key, req, preview.image, {
               signal,
               model: credentials.model,
               reasoningEffort: credentials.reasoningEffort,
@@ -218,7 +224,7 @@ export function useAssistant(desk: Desk) {
         },
         {
           signal: ctl.signal,
-          concurrency: crops ? 1 : 2,
+          concurrency: previews ? 1 : 2,
           onEvent: ({ task, status, done, total, result, error }) => {
             const usage = receipts.get(task.attemptId) ?? null;
             if (!isLive()) {
@@ -235,7 +241,7 @@ export function useAssistant(desk: Desk) {
             }
             if (stopReason && status === 'running') return;
             if (skipped.has(task.attemptId)) error = stopReason;
-            else if (crops) {
+            else if (previews) {
               if (status === 'failed') stopReason = '前一页请求失败，本页未发送。';
               if (status === 'cancelled') {
                 error = '本次批阅已取消。';
@@ -246,7 +252,7 @@ export function useAssistant(desk: Desk) {
             }
             desk.commit((b) => {
               const next = setJob(b, task.sourceIndex, task, status, { result, error });
-              if (!crops) return next;
+              if (!previews) return next;
               const j = next.pages[task.sourceIndex].aid.job!;
               return {
                 ...next,
@@ -263,7 +269,7 @@ export function useAssistant(desk: Desk) {
                 ),
               };
             });
-            if (crops && status !== 'running') {
+            if (previews && status !== 'running') {
               const phase = status === 'ready' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed';
               setQueue(q => updateQueuePage(q, task.attemptId, { phase, usage }));
             }
@@ -273,7 +279,7 @@ export function useAssistant(desk: Desk) {
       );
     } catch (e) {
       if (isLive()) {
-        if (crops) setQueue(q => updateQueuePage(q, tasks[0].attemptId, { phase: 'failed' }));
+        if (previews) setQueue(q => updateQueuePage(q, tasks[0].attemptId, { phase: 'failed' }));
         desk.notify(messageOf(e), true);
       }
     } finally {
@@ -281,7 +287,7 @@ export function useAssistant(desk: Desk) {
         work.current = null;
         activeTasks.current = [];
         setProgress(null);
-        if (crops) setQueue(finishReviewQueue);
+        if (previews) setQueue(finishReviewQueue);
       }
     }
   }

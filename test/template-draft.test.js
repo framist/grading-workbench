@@ -1,13 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newBatch } from '../src/model.ts';
-import { assistedNew, DEMO_REGION, DEMO_TASK } from '../src/assistance.ts';
+import { FULL_PAGE, newBatch } from '../src/model.ts';
+import { assistedNew, DEMO_TASK } from '../src/assistance.ts';
 import { draftTemplate, ENDPOINT, ReviewResponseError } from '../src/responses.ts';
 import { templateInstructions, TEMPLATE_PROMPT_VERSION } from '../src/protocol.ts';
 import {
   chooseTemplatePage,
   fixedTemplateDraft,
-  isPromptCrop,
   localTemplatePlan,
   parseTemplateDraft,
   representativePageIndices,
@@ -19,14 +18,14 @@ const promptFrame = { x: 0.1, y: 0.12, x2: 0.9, y2: 0.32 };
 const prompt = 'Describe a garden.';
 const materials = prompt + '\n满分25分';
 const image = 'data:image/jpeg;base64,VEVTVA==';
-const source = { crop: { image, region: promptFrame }, materials, answerRegion: frame };
+const source = { crop: { image, region: FULL_PAGE, inputKey:'private-input-key' }, materials, answerRegion: null };
 const good = {
   title: 'The school garden',
   prompt,
   maximum: 25,
   maximumEvidence: '满分25分',
   criteria: [{ label: '任务完成', weight: 25, guidance: '写出具体观察。' }],
-  answerRegionCandidate: 'local',
+  reviewGuidance: 'Use evidence from the garden.',
   uncertainties: [],
 };
 const dimensions = { width: 595, height: 842, rotate: 0, printSafe: true };
@@ -58,7 +57,7 @@ const reply = (value = good) =>
 test('fixed source templates can be edited independently; real sheet has no invented maximum', () => {
   const demo = fixedTemplateDraft('demo');
   assert.equal(demo.prompt, DEMO_TASK.prompt);
-  assert.deepEqual(demo.answerRegion, DEMO_REGION);
+  assert.deepEqual(demo.answerRegion, FULL_PAGE);
   assert.equal(
     demo.criteria.reduce((n, c) => n + c.weight, 0),
     demo.maximum,
@@ -72,7 +71,7 @@ test('fixed source templates can be edited independently; real sheet has no inve
   assert.equal(fixedTemplateDraft('upload'), null);
 });
 
-test('representative page and independent prompt/answer hints stay local, including blank and rotated pages', () => {
+test('representative whole-page warnings stay local, including blank and rotated pages', () => {
   const mixed = structuredClone(batch);
   mixed.pages[0].angle = 90;
   const indices = representativePageIndices(mixed, 1);
@@ -85,24 +84,21 @@ test('representative page and independent prompt/answer hints stay local, includ
   assert.equal(chooseTemplatePage(mixed, samples), 4);
   const plan = localTemplatePlan(mixed, 4, scan);
   assert.equal(plan.blank, false);
-  assert.ok(isPromptCrop(plan.promptRegion));
-  assert.ok(plan.promptRegion.y2 < plan.answerRegion.y);
-  assert.deepEqual(plan.answerRegion, frame);
+  assert.deepEqual(Object.keys(plan).sort(), ['blank', 'warnings']);
   assert.match(localTemplatePlan(mixed, 0, scan).warnings.join(''), /方向/);
   assert.equal(localTemplatePlan(mixed, 1, samples[1].scan).blank, true);
   assert.match(localTemplatePlan(mixed, 1, samples[1].scan).warnings.join(''), /第 2 页.*空白/);
   assert.throws(() => localTemplatePlan(mixed, -1), /选页/);
 });
 
-test('source requires approved text or a bounded prompt JPEG; invalid geometry never reaches transport', async () => {
+test('source requires reviewed materials or a full page JPEG; invalid geometry never reaches transport', async () => {
   for (const region of [
-    { x: 0, y: 0, x2: 1, y2: 1 },
+    promptFrame,
     { ...promptFrame, x: -1 },
     { ...promptFrame, x2: 0.09 },
     { ...promptFrame, y2: NaN },
     { ...promptFrame, y2: 0.121 },
   ]) {
-    assert.equal(isPromptCrop(region), false);
     await assert.rejects(
       draftTemplate(
         'mock',
@@ -111,23 +107,23 @@ test('source requires approved text or a bounded prompt JPEG; invalid geometry n
           fetcher: async () => assert.fail('invalid input reached transport'),
         },
       ),
-      /缩小题干框/,
+      /整页/,
     );
   }
   assert.throws(
     () => validateTemplateSource({ materials: ' ', crop: null, answerRegion: null }),
-    /题干裁片或/,
+    /完整卷页或/,
   );
   assert.throws(
     () =>
       validateTemplateSource({
         ...source,
-        crop: { region: promptFrame, image: 'https://elsewhere/img.jpg' },
+        crop: { region: FULL_PAGE, image: 'https://elsewhere/img.jpg' },
       }),
-    /裁片/,
+    /整页/,
   );
   assert.throws(
-    () => validateTemplateSource({ ...source, answerRegion: { x: 0, y: 0, x2: 1, y2: 1 } }),
+    () => validateTemplateSource({ ...source, answerRegion: frame }),
     /整页/,
   );
   assert.doesNotThrow(() => validateTemplateSource({ materials, crop: null, answerRegion: null }));
@@ -136,10 +132,10 @@ test('source requires approved text or a bounded prompt JPEG; invalid geometry n
   );
 });
 
-test('approved prompt preview is the exact image sent; only approved materials and numeric geometry are serialized', async () => {
+test('whole-page preview is the exact image sent; only teacher materials are serialized', async () => {
   const extra = {
-    crop: { image, region: { ...promptFrame, id: 'private-crop-id' }, fileName: 'private.pdf' },
-    answerRegion: { ...frame, student: 'private-person' },
+    crop: { image, region: { ...FULL_PAGE, id: 'private-crop-id' }, inputKey: 'private-input-key', fileName: 'private.pdf' },
+    answerRegion: { ...FULL_PAGE, student: 'private-person' },
     materials,
     id: 'private-attempt',
     blob: 'private-document',
@@ -161,11 +157,8 @@ test('approved prompt preview is the exact image sent; only approved materials a
       assert.equal(body.text.format.strict, true);
       assert.equal(body.instructions, templateInstructions);
       const content = body.input[0].content;
-      assert.deepEqual(JSON.parse(content[0].text), {
-        materials,
-        promptRegion: promptFrame,
-        answerCandidate: { id: 'local', region: frame },
-      });
+      assert.deepEqual(JSON.parse(content[0].text), { materials });
+      assert.ok(!Object.hasOwn(body.text.format.schema.properties, 'answerRegionCandidate'));
       assert.deepEqual(content.slice(1), [{ type: 'input_image', image_url: image, detail: 'high' }]);
       assert.doesNotMatch(options.body, /private-|private\.pdf|mock-only/);
       extra.answerRegion.x = 0.3;
@@ -176,7 +169,8 @@ test('approved prompt preview is the exact image sent; only approved materials a
   assert.equal(result.requestedModel, 'requested-model');
   assert.equal(result.model, 'returned-model-version');
   assert.deepEqual(result.usage, { input: 234, output: 56 });
-  assert.equal(result.draft.answerRegion.x, frame.x);
+  assert.deepEqual(result.draft.answerRegion, FULL_PAGE);
+  assert.equal(result.draft.reviewGuidance, good.reviewGuidance);
   assert.equal(result.draft.maximum, 25);
   assert.equal(result.draft.criteria[0].weight, 25);
   assert.ok(TEMPLATE_PROMPT_VERSION);
@@ -184,7 +178,7 @@ test('approved prompt preview is the exact image sent; only approved materials a
 
 test('material-only requests contain no image and reject invented source text or score evidence', async () => {
   const textOnly = { crop: null, answerRegion: null, materials };
-  const data = { ...good, answerRegionCandidate: null };
+  const data = { ...good };
   const result = await draftTemplate('mock-only', textOnly, {
     fetcher: async (url, options) => {
       assert.equal(url, ENDPOINT);
@@ -203,6 +197,7 @@ test('material-only requests contain no image and reject invented source text or
     textOnly,
   );
   assert.equal(invented.prompt, '');
+  assert.equal(invented.reviewGuidance, '');
   assert.equal(invented.maximum, null);
   assert.deepEqual(invented.criteria, []);
 });
@@ -283,7 +278,7 @@ test('a slash denominator needs a complete blank score field and consistent sour
   assert.equal(parseTemplateDraft(field, { ...source, crop: null, materials: prompt + '\n得分　／　２５' }).maximum, 25);
 });
 
-test('draft rubric totals, duplicate dimensions and proposed origins are validated before display', async () => {
+test('draft rubric totals, duplicate dimensions and reusable guidance are validated before display', async () => {
   for (const change of [
     { criteria: [{ ...good.criteria[0], weight: 19 }] },
     {
@@ -293,8 +288,8 @@ test('draft rubric totals, duplicate dimensions and proposed origins are validat
       ],
     },
     { criteria: [{ ...good.criteria[0], weight: 25.5 }] },
-    { answerRegionCandidate: { ...frame, y: -2 } },
-    { answerRegionCandidate: 'nonexistent' },
+    { reviewGuidance: 'x'.repeat(1501) },
+    { reviewGuidance: null },
     { uncertainties: [5] },
   ]) {
     await assert.rejects(
@@ -369,4 +364,14 @@ test('template and task-only drafts record the reasoning setting used on each wi
     assert.equal(result.reasoningEffort,'high');
     assert.equal(result.requestedModel,'gpt-6.2-sol');
   }
+});
+
+test('new template contract preserves grounded review guidance and never adopts model-supplied geometry', () => {
+  const draft = parseTemplateDraft({
+    ...good, reviewGuidance:'Keep plausible continuations.', answerRegionCandidate:{x:.3,y:.5,x2:.6,y2:.8},
+  },source);
+  assert.equal(draft.reviewGuidance,'Keep plausible continuations.');
+  assert.deepEqual(draft.answerRegion,FULL_PAGE);
+  assert.throws(() => parseTemplateDraft({ ...good, reviewGuidance:undefined },source));
+  assert.ok(templateInstructions.includes('Never turn handwriting from this sample into a batch rule'));
 });

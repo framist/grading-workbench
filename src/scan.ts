@@ -1,55 +1,14 @@
-import type { Evidence, Region, ScanReport } from './provider-contract';
+import type { Evidence, ScanReport } from './provider-contract';
 type Dimensions = { width: number; height: number };
-import { clamp, regionOk, round } from './assistance.ts';
-const percentile = (a: number[], q: number) => a[Math.min(a.length - 1, Math.floor(q * (a.length - 1)))];
+import { clamp, round } from './assistance.ts';
 function deviation(a: number[]) {
   const m = a.reduce((x, y) => x + y, 0) / a.length;
   return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length);
 }
-function frameCandidate(rows: number[], mask: Uint8Array, w: number, h: number) {
-  const top = Math.floor(h * 0.16),
-    bottom = Math.ceil(h * 0.91);
-  const level = Math.max(
-    0.015,
-    percentile(
-      rows.slice(top, bottom).sort((a, b) => a - b),
-      0.8,
-    ) * 0.34,
-  );
-  type Group = { start: number; last: number; total: number };
-  const groups: Group[] = [];
-  let group: Group | undefined;
-  for (let y = top; y < bottom; y++) {
-    if (rows[y] < level) continue;
-    if (!group || y - group.last > h * 0.071) {
-      group = { start: y, last: y, total: 0 };
-      groups.push(group);
-    }
-    group.last = y;
-    group.total += rows[y];
-  }
-  group = groups.filter((g) => g.last - g.start >= h * 0.2).sort((a, b) => b.total - a.total)[0];
-  if (!group) return null;
-  const xs = [];
-  for (let y = group.start; y <= group.last; y++)
-    for (let x = Math.floor(w * 0.045); x < w * 0.96; x++) if (mask[y * w + x]) xs.push(x);
-  if (xs.length < w * h * 0.004) return null;
-  xs.sort((a, b) => a - b);
-  const r = {
-    x: round(clamp(percentile(xs, 0.025) / w - 0.033, 0.035, 0.5)),
-    y: round(clamp(group.start / h - 0.032, 0.13, 0.8)),
-    x2: round(clamp(percentile(xs, 0.985) / w + 0.036, 0.45, 0.965)),
-    y2: round(clamp(group.last / h + 0.031, 0.42, 0.94)),
-  };
-  return regionOk(r) ? r : null;
-}
 export function analyzeScan(
   image: ImageData,
   meta: Dimensions & { printSafe: boolean; photo?: boolean },
-  {
-    baselineSize = null,
-    region = null,
-  }: { baselineSize?: Dimensions | null; region?: Region | null } = {},
+  { baselineSize = null }: { baselineSize?: Dimensions | null } = {},
 ): ScanReport {
   const { data, width: w, height: h } = image;
   if (!Number.isInteger(w) || !Number.isInteger(h) || w < 16 || h < 16 || data.length !== w * h * 4)
@@ -76,32 +35,23 @@ export function analyzeScan(
   const light = quant(0.93),
     contrast = light - quant(0.009),
     threshold = clamp(light - 38, 55, 172);
-  const mask = new Uint8Array(w * h),
-    rows = new Uint32Array(h),
+  const rows = new Uint32Array(h),
     cols = new Uint32Array(w);
   let count = 0,
     edges = 0,
-    edgePixels = 0,
-    answer = 0,
-    answerPixels = 0;
+    edgePixels = 0;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const edge = x < w * 0.036 || x > w * 0.963 || y < h * 0.027 || y > h * 0.972;
-      const inAnswer =
-        !!region && x >= w * region.x && x <= w * region.x2 && y >= h * region.y && y <= h * region.y2;
       if (edge) edgePixels++;
-      if (inAnswer) answerPixels++;
       if (luma[y * w + x] >= threshold) continue;
-      mask[y * w + x] = 1;
       if (edge) edges++;
-      if (inAnswer) answer++;
       if (x >= w * 0.045 && x <= w * 0.955) rows[y]++;
       if (y >= h * 0.065 && y <= h * 0.95) cols[x]++;
       count++;
     }
   const inkCoverage = count / luma.length,
-    borderInk = edges / Math.max(1, edgePixels),
-    answerInk = answer / Math.max(1, answerPixels);
+    borderInk = edges / Math.max(1, edgePixels);
   const rowSignal = [...rows].map((v) => v / w),
     colSignal = [...cols].map((v) => v / h);
   const horizontal = deviation(rowSignal.slice(Math.floor(h * 0.13), Math.floor(h * 0.9)));
@@ -158,14 +108,6 @@ export function analyzeScan(
     quality = quality === 'poor' ? 'poor' : 'check';
     tell('混合纸面尺寸', '与首张显示尺寸不同。不要按同一实体纸型直接套印。');
   } else tell('方向仍由教师核对', '未见明显四分之一转提示。倒置、旋转角及扫描顺序不能由此确认。');
-  if (region && answerInk < 0.003 && inkCoverage > 0.01) {
-    quality = quality === 'poor' ? 'poor' : 'check';
-    tell('答题框内信号稀少', '纸面其他位置有墨迹，检查模板是否放错位置。');
-  }
-  const proposedRegion = quality === 'poor' ? null : frameCandidate(rowSignal, mask, w, h);
-  if (proposedRegion)
-    tell('可用作答题框草稿', '区域来自墨迹行密度，可能包含题干、表格或横线，须手工调整。');
-  else tell('未找到稳定的答题框', '可在任务设置沿纸面百分比调整。');
   return {
     width: meta.width,
     height: meta.height,
@@ -174,7 +116,7 @@ export function analyzeScan(
     contrast,
     rotationHint,
     quality,
-    proposedRegion,
+    proposedRegion: null,
     evidence,
   };
 }

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import {activeBatch as selected} from './desk-layout.mjs';
+import {activeBatch as selected, verifyWholePagePreview, verifyOptionalMask} from './desk-layout.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName } from 'pdf-lib';
+import { inflateSync } from 'node:zlib';
 import { assistedNew, basisFor, reviseSetup, setJob, suggestSetup } from '../src/assistance.ts';
 import { newBatch } from '../src/model.ts';
 
@@ -37,11 +38,13 @@ async function inspectLocal(page) {
 async function expectSaved(page) {
   await page.getByText('本机工作台', { exact: true }).waitFor();
 }
-async function makeSetup(page) {
+async function makeSetup(page, earlyCase = false) {
   await button(page, '任务与模板').click();
   if (!(await page.getByLabel('完整题干').inputValue()).trim()) {
-    await page.getByLabel('题名', { exact: true }).fill('Practice');
-    await page.getByLabel('完整题干').fill('Describe a garden in English.');
+    await page.getByLabel('题名', { exact: true }).fill(earlyCase ? 'Meghan and the bib-bibs' : 'Practice');
+    await page.getByLabel('完整题干').fill(earlyCase
+      ? 'Continue the story about Meghan, her father and the bib-bibs. Unfortunately, she came again soon, with her shoes in hands and preparing for an outing. Out of the corner of my eye I could see the little girl sobbing because I didn’t have time for her.'
+      : 'Continue the school garden story beginning On Friday, the rain finally stopped.');
   }
   if (await page.getByLabel('批次满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
   await button(page, '确认任务、细则与模板').click();
@@ -64,6 +67,22 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   let holdMetadata = false,
     metadataArrived,
     releaseMetadata;
+  // Whole-page coordinates on the public early-case original: the handwritten "choose keep".
+  const photoQuote = {
+    transcript: 'where I had no choice but to choose keep working and promised',
+    quote:'choose keep', substitution:'choose to keep', left:0.46, top:0.522, right:0.582, bottom:0.545,
+  };
+  const practiceQuote = {
+    transcript:'The work there teach me something I had', quote:'teach', substitution:'taught',
+    left:0.373, top:0.463, right:0.48, bottom:0.491,
+  };
+  const selectedPractice = {
+    1:{transcript:'dry. Everyone bring a bottle to water them. I kept', quote:'bring',
+      substitution:'brought', left:0.32, top:0.465, right:0.402, bottom:0.489},
+    4:{transcript:'off the labels. My job was to made signs that', quote:'made',
+      substitution:'make', left:0.619, top:0.43, right:0.715, bottom:0.456},
+  };
+  let photoReview = false;
   let returnStatus = 200,
     hold = false,
     release,
@@ -118,10 +137,11 @@ export async function verifyAssistant({ browser, origin, root, output }) {
       body.input[0].content.map((v) => v.type),
       ['input_text', 'input_image'],
     );
+    const selection = selectedImages.shift();
     assert.equal(
-      img.image_url === (selectedImages.length ? selectedImages.shift() : expectedImage),
+      img.image_url === (selection?.image ?? expectedImage),
       true,
-      'request pixels must equal the crop the teacher previewed',
+      'request pixels must equal the whole-page JPEG the teacher previewed',
     );
     assert.deepEqual(Object.keys(JSON.parse(teacher.text)).sort(), ['maximum', 'rubric', 'task']);
     assert.ok(
@@ -129,13 +149,16 @@ export async function verifyAssistant({ browser, origin, root, output }) {
         !teacher.text.includes('case-a') &&
         !teacher.text.includes(token),
     );
-    const cropDigest = createHash('sha256')
+    const imageDigest = createHash('sha256')
       .update(Buffer.from(img.image_url.split(',')[1], 'base64'))
       .digest('hex');
-    requests.push({ model: body.model, cropDigest, method: req.method() });
+    requests.push({ model: body.model, imageDigest, method: req.method() });
+    const fixture = selection ? selectedPractice[selection.index] : photoReview ? photoQuote : practiceQuote;
+    const {transcript, ...correction} = fixture;
     const result = {
+      taskMatch:'match', taskEvidence:JSON.parse(teacher.text).task.prompt.slice(0,100),
       legible: true,
-      transcript: 'Everyone bring a book.',
+      transcript,
       summary: 'Mock review',
       breakdown: JSON.parse(teacher.text).rubric.map((c) => ({
         id: c.id,
@@ -145,14 +168,8 @@ export async function verifyAssistant({ browser, origin, root, output }) {
       corrections: [
         {
           line: 1,
-          quote: 'bring',
-          substitution: 'brings',
-          reason: 'Agreement.',
-          certain: true,
-          left: 0.2,
-          top: 0.15,
-          right: 0.29,
-          bottom: 0.18,
+          ...correction,
+          source:'student', reason:'Mock evidence from the original line.', certain:true,
         },
       ],
       uncertainties: [],
@@ -179,21 +196,25 @@ export async function verifyAssistant({ browser, origin, root, output }) {
       }),
     });
   });
-  const rerun = () => button(page, '查看批阅范围与裁片').click();
-  async function send() {
+  const rerun = () => button(page, '查看待发送整页').click();
+  async function send({mask = false} = {}) {
     await rerun();
-    const preview = page.getByAltText('将发送的答题框裁片');
+    const preview = page.getByAltText('将发送的整页 JPEG');
     await preview.waitFor();
+    const before = requests.length;
+    await verifyWholePagePreview(page);
+    if (mask) await verifyOptionalMask(page, preview);
     expectedImage = await preview.getAttribute('src');
+    assert.equal(requests.length,before,'Previewing and editing masks must remain local');
     const sendButton = button(page, '批阅 1 页');
     assert.equal(await page.getByRole('checkbox', {name:/授权.*OpenAI/}).count(), 0);
     await sendButton.click();
   }
-  async function finished() {
+  async function finished(transcript = photoReview ? photoQuote.transcript : practiceQuote.transcript) {
     await page.getByLabel('建议转写', { exact: true }).waitFor();
     assert.equal(
       await page.getByLabel('建议转写', { exact: true }).inputValue(),
-      'Everyone bring a book.',
+      transcript,
     );
     assert.equal(await page.getByRole('checkbox', { name: /^采用分数/ }).isChecked(), false);
   }
@@ -260,7 +281,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await page.getByLabel('选择第 2 页').check();
   await page.getByText('已预览 1 / 2 页',{exact:true}).waitFor();
   assert.equal(await page.getByLabel('预览待发送页').inputValue(),'1');
-  await button(page,'下一张裁片').click();
+  await button(page,'下一页预览').click();
   await page.getByText('已预览 2 / 2 页',{exact:true}).waitFor();
   assert.equal(await page.getByLabel('预览待发送页').inputValue(),'4');
   assert.equal(await button(page,'批阅 2 页').isEnabled(),true);
@@ -294,8 +315,9 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   );
   assert.deepEqual(
     synthetic.runs.map((r) => r.cropHash),
-    requests.map((r) => r.cropDigest),
+    requests.map((r) => r.imageDigest),
   );
+  assert.ok(synthetic.runs.every(r => r.inputScope === 'whole-page' && r.maskCount === 0));
   assert.equal(synthetic.runs[0].decision.status, 'adopted');
   assert.equal(synthetic.runs[1].decision, undefined);
   assert.equal(synthetic.runs[1].result.model, 'mock-vision-b-snapshot');
@@ -337,13 +359,18 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   hold = false;
   release();
   await checkDirectory(page);
-  await makeSetup(page);
-  await send();
+  await makeSetup(page,true);
+  photoReview = true;
+  await send({mask:true});
   await finished();
   await close(page);
   await expectSaved(page);
   const photo = (await inspectLocal(page)).batches.find((b) => b.kind === 'photo');
   assert.equal(photo.runs.length, 1);
+  assert.deepEqual(photo.pages[0].marks, []);
+  assert.equal(photo.runs[0].inputScope,'whole-page');
+  assert.equal(photo.runs[0].maskCount,1);
+  assert.equal(photo.runs[0].cropHash,requests.at(-1).imageDigest);
   assert.equal(photo.pages[0].score, null);
   assert.equal(photo.pages[0].meta.printSafe, false);
   const ratio = await page.locator('.paper').evaluate((p) => p.clientWidth / p.clientHeight);
@@ -354,8 +381,24 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await close(page);
   await button(page, 'AI 助手').click();
   await page.getByLabel('采用分数', { exact: true }).check();
+  const marks = page.locator('.annotation-option input');
+  assert.equal(await marks.count(),1);
+  assert.equal(await marks.isChecked(),false);
+  await marks.check();
   await button(page, '采用所选项').click();
   await close(page);
+  await expectSaved(page);
+  const mark = (await inspectLocal(page)).batches.find(b => b.kind === 'photo').pages[0].marks[0];
+  assert.equal(mark.excerpt,photoQuote.quote);
+  assert.deepEqual([mark.x,mark.x2,mark.y,mark.y2], [photoQuote.left,photoQuote.right,photoQuote.bottom,photoQuote.bottom]);
+  const anchor = {x:(mark.x+mark.x2)/2, y:mark.y};
+  const screenAlpha = await page.locator('canvas.paper-ink').evaluate((canvas,point) => {
+    const x = Math.round(canvas.width*point.x), y = Math.round(canvas.height*point.y);
+    const pixels = canvas.getContext('2d').getImageData(x-2,y-2,5,5).data;
+    return Math.max(...pixels.filter((_,i) => i%4 === 3));
+  }, anchor);
+  assert.ok(screenAlpha > 100,'Adopted underline is missing at the original word on screen');
+  await page.locator('.paper').screenshot({path:resolve(output,'whole-page-adopted-mark.png')});
   assert.equal(await page.getByLabel(/已核对页码与正向/).count(), 0);
   await button(page, '确认本页').click();
   await expectSaved(page);
@@ -366,6 +409,16 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   const annotated = await PDFDocument.load(await readFile(await (await downloaded).path()));
   assert.equal(annotated.getPageCount(), 1);
   assert.equal(annotated.getPage(0).getWidth() / annotated.getPage(0).getHeight(), 0.75);
+  const images = annotated.getPage(0).node.Resources().lookup(PDFName.of('XObject')).entries()
+    .map(([,ref]) => annotated.context.lookup(ref));
+  const mask = images.find(img => img.dict.has(PDFName.of('SMask'))).dict.lookup(PDFName.of('SMask'));
+  const w = mask.dict.lookup(PDFName.of('Width')).asNumber(), h = mask.dict.lookup(PDFName.of('Height')).asNumber();
+  const alpha = inflateSync(mask.contents);
+  assert.equal(alpha.length,w*h);
+  const x = Math.round(anchor.x*w), y = Math.round(anchor.y*h);
+  const pdfAlpha = Math.max(...Array.from({length:7},(_,i) => alpha[(y-3+i)*w+x]));
+  assert.ok(pdfAlpha > 100,'Exported PDF is missing ink at the same original word');
+  photoReview = false;
   await slot(page, '合成演示批次').click();
   await selected(page, '合成演示批次');
   assert.equal(await page.getByLabel('本页得分').inputValue(), '13.5');
@@ -397,14 +450,14 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   for (const [i, sourceIndex] of [1, 4].entries()) {
     await page.getByLabel('预览待发送页').selectOption(String(sourceIndex));
     await page.getByText('已预览 ' + (i + 1) + ' / 2 页', {exact:true}).waitFor();
-    selectedImages.push(await page.getByAltText('将发送的答题框裁片').getAttribute('src'));
+    selectedImages.push({index:sourceIndex, image:await page.getByAltText('将发送的整页 JPEG').getAttribute('src')});
   }
   assert.equal(requests.length, beforeSelection);
   const received = page.waitForResponse(r => r.url().endsWith('/v1/responses') && requests.length === beforeSelection + 2);
   await button(page,'批阅 2 页').click();
   await received;
-  await finished();
-  await page.getByRole('button', {name:'查看批阅范围与裁片', exact:true}).last().click({trial:true});
+  await finished(selectedPractice[1].transcript);
+  await page.getByRole('button', {name:'查看待发送整页', exact:true}).last().click({trial:true});
   assert.equal(requests.length, beforeSelection + 2);
   assert.equal(selectedImages.length, 0);
   await close(page);
@@ -460,7 +513,11 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(requests.length, 8);
   await writeFile(
     resolve(output, 'mock-audit.json'),
-    JSON.stringify({ network: 'intercepted locally', metadata, requests, unexpected }, null, 2),
+    JSON.stringify({
+      network:'intercepted locally', metadata, requests, unexpected,
+      photoCase:{scope:photo.runs[0].inputScope, masks:photo.runs[0].maskCount,
+        target:photoQuote.quote, anchor, screenAlpha, pdfAlpha, pdfOverlayPixels:[w,h]},
+    }, null, 2),
   );
   await ctx.close();
 }
@@ -584,6 +641,8 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
   await page.getByText('模型批阅记录 · 1 轮').click();
   await page.getByText(/第 1 轮 · gpt-6.2-sol.*未能估算/).click();
   await page.getByText('未能估算（缺少对应费率或计费明细）', {exact:true}).waitFor();
+  await page.getByText('任务版本与发送记录',{exact:true}).click();
+  await page.getByText('原答题裁片',{exact:true}).waitFor();
   await close(page);
   await page.getByRole('button', { name: /^第 2 页，/ }).click();
   assert.equal(await page.getByLabel('本页得分').inputValue(), '9');

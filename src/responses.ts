@@ -1,7 +1,7 @@
 import { responseUsage, type Usage } from './billing.ts';
 import { readResponseStream, ReviewResponseError, type ResponseEnvelope, type GradeProgress } from './responseStream.ts';
 import { interpretReview } from './interpret.ts';
-import { checkSetup, regionOk } from './assistance.ts';
+import { checkSetup } from './assistance.ts';
 import {
   gradeSchema,
   feedbackSchema,
@@ -14,11 +14,11 @@ import {
   templateSchema,
   templateInstructions,
 } from './protocol.ts';
-import { parseTemplateDraft, validateTemplateSource, type TemplateSource } from './templateDraft.ts';
-import type { AssistanceRequest, Task, Region, Criterion } from './provider-contract';
+import { parseTemplateDraft, validateTemplateSource, validPageImage, wholePage, type TemplateSource } from './templateDraft.ts';
+import type { AssistanceRequest, Task, Criterion } from './provider-contract';
 export { ReviewResponseError, type GradeProgress };
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
-export const PROMPT_VERSION = 'essay-review/v2';
+export const PROMPT_VERSION = 'essay-review/whole-page-v3';
 export const EFFORTS = ['medium', 'high'] as const;
 export type ReasoningEffort = (typeof EFFORTS)[number];
 export const DEFAULT_EFFORT: ReasoningEffort = 'medium';
@@ -56,9 +56,6 @@ export function validModel(id: string) {
 function checkCredentials(key: string, model: string) {
   if (!key.trim() || /\s/.test(key.trim())) throw new Error('请填写有效的个人项目 Key。');
   if (!validModel(model) || model === key.trim()) throw new Error('请检查模型 ID。');
-}
-export function isCrop(r: Region) {
-  return regionOk(r) && (r.x > 0 || r.y > 0 || r.x2 < 1 || r.y2 < 1);
 }
 const options: RequestInit = {
   mode: 'cors',
@@ -230,15 +227,20 @@ async function request(
         : model,
   };
 }
-export async function gradeCrop(
+export async function gradePage(
   key: string,
   req: AssistanceRequest,
   image: string,
   settings: GradeOptions = {},
 ) {
-  if (!req.setup.confirmed || !isCrop(req.setup.region) || !image.startsWith('data:image/jpeg;base64,'))
-    throw new Error('请先确认题目并选择有效的作答裁片。');
+  if (!req.setup.confirmed || !wholePage(req.setup.region) || !validPageImage(image))
+    throw new Error('请先确认本批任务并预览准备发送的整页图像。');
   const scoring = req.setup.scoringEnabled !== false;
+  const { title, prompt, reviewGuidance } = req.setup.task;
+  const task = { title, prompt, reviewGuidance };
+  const context = scoring
+    ? { task, rubric: req.setup.rubric.map(({ id, label, weight, guidance }) => ({ id, label, weight, guidance })), maximum: req.maxScore }
+    : { task };
   const { value, usage, model, requestedModel, reasoningEffort } = await request(
     key,
     scoring ? 'essay_review' : 'essay_feedback',
@@ -247,11 +249,7 @@ export async function gradeCrop(
     [
       {
         type: 'input_text',
-        text: JSON.stringify(
-          scoring
-            ? { task: req.setup.task, rubric: req.setup.rubric, maximum: req.maxScore }
-            : { task: req.setup.task },
-        ),
+        text: JSON.stringify(context),
       },
       { type: 'input_image', image_url: image, detail: 'high' },
     ],
@@ -307,27 +305,18 @@ export async function draftRubric(key: string, task: Task, max: number, settings
   }
 }
 
-function boxCoordinates(r: Region | null) {
-  return r ? { x: r.x, y: r.y, x2: r.x2, y2: r.y2 } : null;
-}
-
-/** Only receives the approved source displayed in the drafting dialog. */
+/** Serialize only the previewed page pixels and the explicit teacher materials. */
 export async function draftTemplate(key: string, source: TemplateSource, settings: Options = {}) {
   validateTemplateSource(source);
-  const consented: TemplateSource = {
+  const confirmedSource: TemplateSource = {
     scoringEnabled: source.scoringEnabled,
     materials: source.materials,
-    crop: source.crop && { region: boxCoordinates(source.crop.region)!, image: source.crop.image },
-    answerRegion: boxCoordinates(source.answerRegion),
+    crop: source.crop ? { image: source.crop.image, region: { ...source.crop.region } } : null,
+    answerRegion: null,
   };
-  const text = JSON.stringify({
-    materials: consented.materials,
-    promptRegion: consented.crop?.region ?? null,
-    answerCandidate: consented.answerRegion ? { id: 'local', region: consented.answerRegion } : null,
-  });
-  const content: Content[] = [{ type: 'input_text', text }];
-  if (consented.crop)
-    content.push({ type: 'input_image', image_url: consented.crop.image, detail: 'high' });
+  const content: Content[] = [{ type: 'input_text', text: JSON.stringify({materials: confirmedSource.materials}) }];
+  if (confirmedSource.crop)
+    content.push({ type: 'input_image', image_url: confirmedSource.crop.image, detail: 'high' });
   const scoring = source.scoringEnabled !== false;
   const { value, usage, model, requestedModel, reasoningEffort } = await request(
     key,
@@ -338,7 +327,7 @@ export async function draftTemplate(key: string, source: TemplateSource, setting
     settings,
   );
   try {
-    return { draft: parseTemplateDraft(value, consented), usage, model, requestedModel, reasoningEffort };
+    return { draft: parseTemplateDraft(value, confirmedSource), usage, model, requestedModel, reasoningEffort };
   } catch (e) {
     throw new ReviewResponseError(e instanceof Error ? e.message : '草案未通过校验，请重试。', usage);
   }

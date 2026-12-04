@@ -308,7 +308,7 @@ try {
   }
   if (!names.length) {
     const files=['home-desktop.png','home-320.png','home-390.png','batch-directory-390.png','assistant-390.png',
-      'approved-crop-390.png','teacher-review-390.png','layout-geometry.json',
+      'approved-whole-page-390.png','whole-page-adopted-mark.png','teacher-review-390.png','layout-geometry.json',
       'annotated.pdf','red.pdf','mixed.pdf','mock-audit.json','template-mock-audit.json',
       'queue-stream-desktop.png','queue-stream-mobile.png','queue-paper-mobile.png','queue-wire-check.json'];
     const artifacts=Object.fromEntries(await Promise.all(files.map(async name => [

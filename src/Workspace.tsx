@@ -30,7 +30,7 @@ import { approved, correctionBounds, displaySize, MARK_KINDS, scoreOk } from './
 import { jobDisplay, gateMessage } from './assistance.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
-import { ACTION_LABEL, JOB_LABEL, PRIORITY_LABEL, RegionOutline } from './Assistant';
+import { ACTION_LABEL, JOB_LABEL, PRIORITY_LABEL } from './Assistant';
 import type { Mark, Region } from './provider-contract';
 import {
   messageOf,
@@ -55,7 +55,6 @@ interface PaperProps {
   onReady: (v: boolean) => void;
   onError: (s: string) => void;
   disabled: boolean;
-  showRegion: boolean;
 }
 interface ReviewProps {
   p: Page;
@@ -236,7 +235,6 @@ export function Paper({
   onReady,
   onError,
   disabled,
-  showRegion,
 }: PaperProps) {
   const original = useRef<HTMLCanvasElement>(null),
     ink = useRef<HTMLCanvasElement>(null),
@@ -382,7 +380,6 @@ export function Paper({
             aria-hidden="true"
             style={{ visibility: ready ? 'visible' : 'hidden' }}
           />
-          {showRegion && ready && <RegionOutline region={batch.setup.region} />}
           {!ready && (
             <div className="paper-loading" role="status">
               <LoaderCircle className="spin" size={22} /> 正在渲染纸面
@@ -554,7 +551,7 @@ export function Review({
         </div>
         <button className="rerun" onClick={onRerun} disabled={!interact || queueActive}>
           <Sparkles size={15} />
-          查看批阅范围与裁片
+          查看待发送整页
         </button>
         {scoring && p.aid.criterionScores && (
           <details className="score-breakdown">

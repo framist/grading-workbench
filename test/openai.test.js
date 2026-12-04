@@ -1,26 +1,26 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {newBatch} from '../src/model.ts';
+import {newBatch,FULL_PAGE} from '../src/model.ts';
 import {assistedNew,suggestSetup,reviseSetup,basisFor,validateResult} from '../src/assistance.ts';
-import {gradeCrop,draftRubric,SOURCE,ENDPOINT} from '../src/responses.ts';
+import {gradePage,draftRubric,SOURCE,ENDPOINT} from '../src/responses.ts';
 import {interpretReview} from '../src/interpret.ts';
 const meta={width:595,height:842,rotate:0,printSafe:true};
 const b=reviseSetup(assistedNew(newBatch('private-pdf-id','private-file.pdf','upload',[meta])),suggestSetup({kind:'upload',title:'Practice',prompt:'Describe an experience.',maxScore:25}));
-const req={version:1,basis:basisFor(b,0,'local-attempt'),kind:'upload',setup:b.setup,maxScore:25,
+const req={version:1,basis:basisFor(b,0,'local-attempt'),kind:'upload',setup:{...b.setup,region:FULL_PAGE},maxScore:25,
   scan:{width:595,height:842,inkCoverage:.1,borderInk:.01,contrast:170,rotationHint:'none',quality:'ok',proposedRegion:null,evidence:[]}};
-const input={legible:true,transcript:'Everyone bring a book.\nI went home.',summary:'内容完整。',uncertainties:[],
+const input={taskMatch:'match',taskEvidence:'The student describes an experience.',legible:true,transcript:'Everyone bring a book.\nI went home.',summary:'内容完整。',uncertainties:[],
   breakdown:b.setup.rubric.map(c=>({id:c.id,points:c.weight,reason:'有证据。'})),
-  corrections:[{line:1,quote:'bring',substitution:'brings',certain:true,left:.25,right:.4,top:.1,bottom:.15,reason:'主谓一致。'}]};
+  corrections:[{source:'student',line:1,quote:'bring',substitution:'brings',certain:true,left:.25,right:.4,top:.1,bottom:.15,reason:'主谓一致。'}]};
 const response=value=>Response.json({status:'completed',usage:{input_tokens:456,output_tokens:123},output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
-test('Responses API sends only image crop and teacher task, fixed origin, no retries, logging or provider-controlled binding',async()=>{
+test('Responses API sends only the reviewed full page and teacher-confirmed task, fixed origin, no retries, logging or provider-controlled binding',async()=>{
   let calls=0;
-  const r=await gradeCrop('unit-only',req,'data:image/jpeg;base64,VEVTVA==',{fetcher:async(url,options)=>{
+  const r=await gradePage('unit-only',req,'data:image/jpeg;base64,VEVTVA==',{fetcher:async(url,options)=>{
     calls++;assert.equal(url,ENDPOINT);assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');
     const body=JSON.parse(options.body);assert.equal(body.model,'gpt-6.2-sol');assert.equal(body.stream,true);assert.equal(body.store,false);assert.equal(body.text.format.strict,true);
     assert.ok(!options.body.includes('private-file')&&!options.body.includes('private-pdf')&&!options.body.includes('unit-only')&&!options.body.includes('local-attempt'));
     return response(input);
   }});assert.equal(calls,1);assert.equal(r.provider,SOURCE);assert.equal(r.basis.attemptId,'local-attempt');assert.equal(r.ink[0].mark.label,'brings');assert.equal(r.scoreSpot,null);
-  assert.equal(r.grade.score,25);assert.equal(r.usage.output,123);assert.ok(Math.abs(r.ink[0].mark.x-.29)<1e-9);
+  assert.equal(r.grade.score,25);assert.equal(r.usage.output,123);assert.ok(Math.abs(r.ink[0].mark.x-.25)<1e-9);
   assert.throws(()=>validateResult({...r,provider:'offline-assistant-v1'},req));
 });
 test('ambiguous, ungrounded, out-of-range or uncertain ink withheld; illegible answer not scored',()=>{
@@ -33,9 +33,9 @@ test('ambiguous, ungrounded, out-of-range or uncertain ink withheld; illegible a
 });
 test('HTTP errors sanitized; no external retry, incomplete/refusal never adopted',async()=>{
   let calls=0;
-  await assert.rejects(gradeCrop('test',req,'data:image/jpeg;base64,QQ==',{fetcher:async()=>{calls++;return {ok:false,status:401,json(){throw Error('must not return credentials')}}}}),/401/);
+  await assert.rejects(gradePage('test',req,'data:image/jpeg;base64,QQ==',{fetcher:async()=>{calls++;return {ok:false,status:401,json(){throw Error('must not return credentials')}}}}),/401/);
   assert.equal(calls,1);
-  await assert.rejects(gradeCrop('test',req,'data:image/jpeg;base64,QQ==',{fetcher:async()=>Response.json({status:'incomplete'})}),/未完成/);
+  await assert.rejects(gradePage('test',req,'data:image/jpeg;base64,QQ==',{fetcher:async()=>Response.json({status:'incomplete'})}),/未完成/);
 });
 test('AI task draft receives text only and requires exact criterion budget',async()=>{
   const task={title:'Exam',prompt:'Describe a garden.'},draft={...task,criteria:[{label:'内容',weight:25,guidance:'论据具体。'}]};
@@ -62,21 +62,21 @@ test('metadata test uses the configured model and never falls back to a billable
   await assert.rejects(testConnection('unit-only',{model,fetcher:async()=>Response.json({id:'other'})}),/不匹配/);
   assert.equal(validModel('../another-host'),false);assert.equal(validModel('a/b'),false);
 });
-test('full-page region is rejected before transport; custom model used for crop and provenance',async()=>{
+test('partial page is rejected before transport; custom model used for the page and provenance',async()=>{
   let called=0;
   const fetcher=async(_,init)=>{
     called++;const body=JSON.parse(init.body);assert.equal(body.model,'model-for-test');
     assert.equal(body.reasoning,undefined);return response(input);
   };
   const options={model:'model-for-test',fetcher};
-  await assert.rejects(gradeCrop('unit-only',{...req,setup:{...req.setup,region:{x:0,y:0,x2:1,y2:1}}},'data:image/jpeg;base64,QQ==',options),/裁片/);
-  assert.equal(called,0);const result=await gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',options);
+  await assert.rejects(gradePage('unit-only',{...req,setup:{...req.setup,region:{x:0.1,y:0.2,x2:0.9,y2:0.7}}},'data:image/jpeg;base64,QQ==',options),/整页/);
+  assert.equal(called,0);const result=await gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',options);
   assert.equal(result.requestedModel,'model-for-test');assert.equal(result.model,'model-for-test');assert.equal(called,1);
 });
 
 test('feedback-only requests omit scoring inputs and discard even malformed returned scores', async () => {
   const unscored = { ...req, setup: { ...req.setup, scoringEnabled: false, rubric: [] } };
-  const result = await gradeCrop('unit-only', unscored, 'data:image/jpeg;base64,QQ==', {
+  const result = await gradePage('unit-only', unscored, 'data:image/jpeg;base64,QQ==', {
     fetcher: async (_, init) => {
       const body = JSON.parse(init.body);
       assert.match(body.instructions, /Do not score/);
@@ -106,7 +106,7 @@ test('Sol changes only the selected effort and returns the setting captured at d
         return response(input);
       },
     };
-    const r = await gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', settings);
+    const r = await gradePage('unit-only', req, 'data:image/jpeg;base64,QQ==', settings);
     assert.equal(r.reasoningEffort, choice ?? 'medium');
     assert.equal(r.requestedModel, 'gpt-6.2-sol');
   }
@@ -116,13 +116,13 @@ test('Sol changes only the selected effort and returns the setting captured at d
   assert.deepEqual(candidate, baseline);
 
   let count = 0;
-  await assert.rejects(gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {
+  await assert.rejects(gradePage('unit-only', req, 'data:image/jpeg;base64,QQ==', {
     reasoningEffort:'unsupported',
     fetcher:async () => { count++; return response(input); },
   }), /推理强度/);
   assert.equal(count, 0);
 
-  const custom = await gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {
+  const custom = await gradePage('unit-only', req, 'data:image/jpeg;base64,QQ==', {
     model:'custom-model', reasoningEffort:'high',
     fetcher:async (_, init) => {
       assert.ok(!Object.hasOwn(JSON.parse(init.body), 'reasoning'));
@@ -139,7 +139,7 @@ test('effort rejection and truncated high-effort output surface once and preserv
     {status:200, body:{status:'incomplete',incomplete_details:{reason:'max_output_tokens'},usage:{input_tokens:81,output_tokens:1024}}},
   ];
   for (const {status,body} of data) {
-    await assert.rejects(gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {
+    await assert.rejects(gradePage('unit-only', req, 'data:image/jpeg;base64,QQ==', {
       reasoningEffort:'high',
       fetcher:async (_,init) => {
         assert.equal(JSON.parse(init.body).reasoning.effort,'high');
@@ -166,7 +166,7 @@ test('metadata, default grading, explicit high and custom grading apply the matc
     reasoningEffort:'high', fetcher:async () => Response.json({id:'gpt-6.2-sol'}),
   });
   for (const settings of [{},{reasoningEffort:'medium'},{reasoningEffort:'high'},{model:'custom',reasoningEffort:'high'}])
-    await gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {...settings, fetcher:async () => response(input)});
+    await gradePage('unit-only', req, 'data:image/jpeg;base64,QQ==', {...settings, fetcher:async () => response(input)});
   assert.deepEqual(durations,[10000,180000,180000,475000,180000]);
 });
 
@@ -174,7 +174,7 @@ test('spent POSTs instruct the user to check usage after a timeout, even after r
   const timeout = new AbortController();
   t.mock.method(AbortSignal,'timeout', () => timeout.signal);
   let requests = 0;
-  await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+  await assert.rejects(gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{
     reasoningEffort:'high',
     fetcher:async () => {
       requests++;
@@ -185,7 +185,7 @@ test('spent POSTs instruct the user to check usage after a timeout, even after r
 });
 
 test('an unrelated parameter error never blames reasoning strength or leaks the server message', async () => {
-  await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+  await assert.rejects(gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{
     reasoningEffort:'high',
     fetcher:async () => Response.json({error:{param:'text.format',message:'untrusted message'}},{status:400}),
   }), e => /HTTP 400/.test(e.message) && !/强度|untrusted/.test(e.message));
@@ -206,7 +206,7 @@ test('metered incomplete, malformed, refused and unsuccessful replies keep the s
   ];
   let calls = 0;
   for (const [status, data] of examples) {
-    await assert.rejects(gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {
+    await assert.rejects(gradePage('unit-only', req, 'data:image/jpeg;base64,QQ==', {
       fetcher:async () => { calls++; return Response.json({...receipt, ...data}, {status}); },
     }), err => err.usage?.estimate?.nanoUSD === 24200);
   }
@@ -222,7 +222,7 @@ test('one grading or feedback POST consumes SSE and uses only the terminal outpu
     const events = [];
     const enabled = {...req, setup:{...req.setup,scoringEnabled:scoring}};
     let calls = 0;
-    const result = await gradeCrop('unit-only',enabled,'data:image/jpeg;base64,QQ==',{
+    const result = await gradePage('unit-only',enabled,'data:image/jpeg;base64,QQ==',{
       onProgress:e => events.push(e),
       fetcher:async (_,init) => {
         calls++;
@@ -249,7 +249,7 @@ test('one grading or feedback POST consumes SSE and uses only the terminal outpu
 test('SSE incomplete and failed terminals keep their receipt and never produce a grade or retry', async () => {
   for (const status of ['incomplete','failed','cancelled']) {
     let calls = 0;
-    await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+    await assert.rejects(gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{
       fetcher:async () => {
         calls++;
         const envelope = {status,model:'gpt-6.2-sol',service_tier:'default',
@@ -270,7 +270,7 @@ test('hanging SSE reads abort on cancellation and hard deadline without retry or
     t.mock.method(AbortSignal, 'timeout', () => timeout.signal);
     const started = Promise.withResolvers();
     let calls = 0, released = 0;
-    const run = gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {
+    const run = gradePage('unit-only', req, 'data:image/jpeg;base64,QQ==', {
       signal:ctl.signal,
       fetcher:async () => {
         calls++;
@@ -290,7 +290,7 @@ test('hanging SSE reads abort on cancellation and hard deadline without retry or
 
 test('unrecognized content type does not cause a second request or a JSON replay', async () => {
   let calls = 0;
-  await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+  await assert.rejects(gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{
     fetcher:async()=>{calls++; return new Response('{"status":"completed","output":[]}');},
   }),e => /事件流或 JSON/.test(e.message) && e.usage === null);
   assert.equal(calls,1);
@@ -298,7 +298,7 @@ test('unrecognized content type does not cause a second request or a JSON replay
 
 test('streaming parameter rejection explains the option without a nonstreaming retry', async () => {
   let requests = 0;
-  await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+  await assert.rejects(gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{
     fetcher:async () => {
       requests++;
       return Response.json({error:{param:'stream',message:'untrusted diagnostic'}},{status:400});
@@ -313,9 +313,100 @@ test('cancellation at a terminal chunk preserves its receipt without exposing a 
     usage:{input_tokens:2,output_tokens:1,input_tokens_details:{cached_tokens:0,cache_write_tokens:0}},output:[]}};
   const body = [{type:'response.output_text.delta',delta:'visible'},terminal]
     .map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('');
-  await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+  await assert.rejects(gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{
     signal:ctl.signal,
     onProgress:e => { if (e.phase === 'receiving') ctl.abort(); },
     fetcher:async () => new Response(body,{headers:{'Content-Type':'text/event-stream'}}),
   }), e => e.name === 'AbortError' && e.usage?.estimate?.nanoUSD === 14000);
+});
+
+test('only the confirmed batch brief and rubric reach the network; local paper metadata stays local', async () => {
+  const task = { ...req.setup.task, reviewGuidance: 'Preserve plausible endings.' };
+  const setup = {
+    ...req.setup,
+    task: { ...task, oldFilename: 'private-extra' },
+    rubric: req.setup.rubric.map(row => ({ ...row, priorSource: 'private-extra' })),
+  };
+  const page = 'data:image/jpeg;base64,V0hPTEU=';
+  await gradePage('unit-only', { ...req, setup, privacyMasks: [{ x:0,y:0,x2:.3,y2:.05 }] }, page, {
+    fetcher: async (_, init) => {
+      const body = JSON.parse(init.body);
+      assert.equal(body.input.length, 1);
+      const content = body.input[0].content;
+      assert.equal(content.length, 2);
+      assert.deepEqual(JSON.parse(content[0].text), { task, rubric:req.setup.rubric, maximum:25 });
+      assert.deepEqual(content[1], { type:'input_image', image_url:page, detail:'high' });
+      assert.doesNotMatch(init.body, /private-extra|private-file|private-pdf|local-attempt|privacyMasks|proposedRegion/);
+      return response(input);
+    },
+  });
+});
+
+test('unrelated and unverified tasks retain evidence and receipt but cannot generate adoptable work', () => {
+  const usage = { input:3, output:2 };
+  for (const scoringEnabled of [true, false]) {
+    for (const [asked, taskEvidence, expected] of [
+      ['mismatch','This is a notice, whereas the batch asks for a narrative.','mismatch'],
+      ['uncertain','The task is obscured.','uncertain'],
+      ['match','  ','uncertain'],
+      [undefined,undefined,'uncertain'],
+    ]) {
+      const result = interpretReview({ ...req, setup:{ ...req.setup, scoringEnabled } }, {
+        ...input, taskMatch:asked, taskEvidence, breakdown:[{ id:'wrong-task', points:100, reason:'Unrelated rubric.' }],
+      }, usage);
+      assert.equal(result.taskMatch, expected);
+      assert.equal(result.taskEvidence, taskEvidence?.trim() ?? '');
+      assert.equal(result.priority, 'urgent');
+      assert.equal(result.transcript, null);
+      assert.equal(result.grade, null);
+      assert.equal(result.scoreSpot, null);
+      assert.deepEqual(result.ink, []);
+      assert.deepEqual(result.usage, usage);
+    }
+  }
+});
+
+test('separated and interleaved print are withheld, with only the student suffix available for a correction', () => {
+  const printed = 'Describe an experience.';
+  for (const gap of [' ','\n']) {
+    const studentLine = gap === '\n' ? 2 : 1;
+    const result = interpretReview(req, {
+      ...input, transcript:printed + gap + input.transcript,
+      corrections:[
+        { ...input.corrections[0], line:1, source:'student', quote:'Describe', substitution:'Described' },
+        { ...input.corrections[0], line:studentLine },
+        { ...input.corrections[0], line:studentLine, source:'printed', left:.6 },
+        { ...input.corrections[0], line:studentLine, source:'uncertain', left:.7 },
+      ],
+    });
+    assert.equal(result.transcript.text, input.transcript);
+    assert.equal(result.transcript.origin, 'model-page');
+    assert.deepEqual(result.ink.map(s => s.mark.excerpt), ['bring']);
+    assert.match(result.ink[0].reason, /第 1 行/);
+    assert.equal(result.grade, null);
+  }
+  for (const transcript of [printed,'[?] … [?]']) {
+    const result = interpretReview(req, { ...input, transcript });
+    assert.equal(result.grade,null);
+    assert.deepEqual(result.ink,[]);
+  }
+});
+
+test('positions are measured in whole-page coordinates; masked, ungrounded and doubtful marks stay off paper', () => {
+  const correction = input.corrections[0];
+  const low = { ...correction,left:.05,top:.91,right:.11,bottom:.94 };
+  const result = interpretReview(req, { ...input,corrections:[low] });
+  const mark = result.ink[0].mark;
+  assert.deepEqual([mark.x,mark.x2,mark.y,mark.y2],[.05,.11,.94,.94]);
+  const mask = { x:.10,y:.92,x2:.2,y2:.99 };
+  const masked = interpretReview({ ...req,privacyMasks:[mask] }, { ...input,corrections:[low] });
+  assert.deepEqual(masked.ink,[]);
+  assert.match(masked.notes.join(''), /遮挡/);
+  for (const change of [{ top:.1,bottom:.9 }, { certain:false }, { left:NaN }]) {
+    const held = interpretReview(req,{ ...input,corrections:[{...low,...change}] });
+    assert.deepEqual(held.ink,[]);
+    assert.match(held.notes.join(''),/需人工定位.*bring/);
+  }
+  const substring = interpretReview(req,{ ...input,transcript:'I am bringing a book.' });
+  assert.deepEqual(substring.ink,[]);
 });

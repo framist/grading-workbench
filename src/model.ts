@@ -13,6 +13,7 @@ interface Proposal {
   reference?: string;
   time?: string;
 }
+export const FULL_PAGE: Readonly<Region> = Object.freeze({ x: 0, y: 0, x2: 1, y2: 1 });
 export const STORE_VERSION = 1;
 export const MIN_PAGES = 1;
 export const MAX_PAGES = 120;
@@ -42,6 +43,13 @@ export function markOk(m: Mark) {
     (m.kind !== 'note' || (m.x2 > m.x && m.y2 > m.y))
   );
 }
+export function validatePrivacyMasks(masks: unknown): asserts masks is Region[] {
+  need(Array.isArray(masks), '遮挡区域格式无效。');
+  for (const r of masks) {
+    need(r && [r.x, r.y, r.x2, r.y2].every(pointOk) && r.x2 > r.x && r.y2 > r.y, '遮挡区域须在纸面内且有正面积。');
+  }
+}
+
 export function pageId(batchId: string, index: number) {
   return `${batchId}:${index + 1}`;
 }
@@ -94,6 +102,10 @@ export function changePage<B extends SourceBatch>(
 ): B {
   const p = batch.pages[index];
   need(p && index === p.sourceIndex, '找不到对应原页。');
+  if ('privacyMasks' in patch) {
+    validatePrivacyMasks(patch.privacyMasks);
+    patch = { ...patch, privacyMasks: patch.privacyMasks.map(({ x, y, x2, y2 }) => ({ x, y, x2, y2 })) };
+  }
   const pages = batch.pages.slice();
   pages[index] = { ...p, ...patch, revision: p.revision + 1, approvedRevision: null };
   return { ...batch, pages, revision: batch.revision + 1 };
@@ -122,11 +134,29 @@ export function setMaxScore<B extends SourceBatch>(batch: B, value: number): B {
     })),
   };
 }
+export function setPrivacyMasks(batch: Batch, index: number, masks: Region[]): Batch {
+  validatePrivacyMasks(masks);
+  const p = batch.pages[index];
+  need(p && p.sourceIndex === index, '找不到对应原页。');
+  const current = p.privacyMasks ?? [];
+  if (masks.length === current.length && masks.every((r, i) => {
+    const c = current[i];
+    return r.x === c.x && r.y === c.y && r.x2 === c.x2 && r.y2 === c.y2;
+  })) return batch;
+  return changePage(batch, index, { privacyMasks: masks });
+}
+
 export function rotatePage(batch: Batch, index: number): Batch {
   const p = batch.pages[index];
   // An existing paper mark is not silently remapped to a different orientation.
   need(p.marks.length === 0 && p.scoreSpot === null, '请先移除本页纸面批注和落分位置，再调整方向。');
-  return changePage(batch, index, { angle: (p.angle + 90) % 360, checked: false });
+  return changePage(batch, index, {
+    angle: (p.angle + 90) % 360,
+    checked: false,
+    ...(p.privacyMasks && {
+      privacyMasks: p.privacyMasks.map(r => ({ x: 1 - r.y2, y: r.x, x2: 1 - r.y, y2: r.x2 })),
+    }),
+  });
 }
 
 export function correctionBounds(kind: 'score', start: Point, end: Point): Point;
@@ -204,6 +234,7 @@ export function validateBinding(batch: SourceBatch, sourceId: string, pageInfos:
     '此批次与当前 PDF 不匹配，无法处理。',
   );
   batch.pages.forEach((p, i) => {
+    if (p.privacyMasks !== undefined) validatePrivacyMasks(p.privacyMasks);
     need(
       p.id === pageId(sourceId, i) &&
         p.sourceIndex === i &&

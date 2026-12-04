@@ -8,7 +8,7 @@ export interface QueueEvent<T, R> {
   result?: R;
   error?: string;
 }
-import { CRITERIA, DEMO_REGION, DEMO_TASK, regionOk, validateResult } from './assistance.ts';
+import { CRITERIA, DEMO_TASK, validateResult } from './assistance.ts';
 const normalize = (s: string) =>
   String(s ?? '')
     .toLowerCase()
@@ -46,17 +46,12 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
         result.notes.push('合成样页方向已改变，暂不返回可能错位的内容建议。');
         return validateResult(result, req);
       }
-      const r = req.setup.region;
-      result.notes.push('内容来自合成预置证据，不是模型推理、OCR 或真实考试结论。');
-      if (
-        !regionOk(r) ||
-        r.x > DEMO_REGION.x + 0.025 ||
-        r.y > DEMO_REGION.y + 0.025 ||
-        r.x2 < DEMO_REGION.x2 - 0.025 ||
-        r.y2 < DEMO_REGION.y2 - 0.025
-      ) {
-        result.priority = 'review';
-        result.notes.push('答题框未覆盖合成文本，停用转写、分数和红笔。');
+      result.notes.push('内容来自合成预置证据。');
+      const sameTask = normalize(req.setup.task.title) === normalize(DEMO_TASK.title) &&
+        normalize(req.setup.task.prompt) === normalize(DEMO_TASK.prompt);
+      if (!sameTask) {
+        result.priority = 'urgent';
+        result.notes.push('当前批次任务与合成样页不匹配，请人工复核。');
         return validateResult(result, req);
       }
       result.transcript = {
@@ -64,15 +59,18 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
         text: f.transcript,
         review: '文字来自生成扫描时的虚构稿。对照纸面核对标点及词语。',
       };
+      if (req.setup.task.reviewGuidance?.trim() &&
+          req.setup.task.reviewGuidance.trim() !== DEMO_TASK.reviewGuidance) {
+        result.priority = 'review';
+        result.notes.push('本批批阅要求已改变，请按当前要求复核原稿。');
+        return validateResult(result, req);
+      }
       result.ink = f.marks.map((mark) => ({
         mark,
         reason: mark.note || '对照样例词句定位，结合评分标准判断。',
       }));
       if (req.setup.scoringEnabled === false) return validateResult(result, req);
       result.scoreSpot = f.scoreSpot;
-      const sameTask =
-        normalize(req.setup.task.title) === normalize(DEMO_TASK.title) &&
-        normalize(req.setup.task.prompt) === normalize(DEMO_TASK.prompt);
       const sameRubric =
         req.maxScore === 25 &&
         req.setup.rubric.length === CRITERIA.length &&
@@ -83,7 +81,7 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
             r.label === CRITERIA[i].label &&
             r.guidance === CRITERIA[i].guidance,
         );
-      if (sameTask && sameRubric) {
+      if (sameRubric) {
         result.grade = {
           score: f.score,
           review: '先对照分项证据，确认总分或按自己的判断修改。',
@@ -96,7 +94,8 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
         if (f.score <= 18 && result.priority === 'normal') result.priority = 'review';
       } else {
         result.priority = 'review';
-        result.notes.push('题目或评分细则已变，预置分数不再适用。仅保留能定位到该页的内容。');
+        result.scoreSpot = null;
+        result.notes.push('评分细则已变，请按当前批次规则人工评分。');
       }
       signal?.throwIfAborted();
       return validateResult(result, req);

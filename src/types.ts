@@ -50,6 +50,8 @@ export interface Page {
   time: string;
   meta: PageGeometry;
   angle: number;
+  /** Rectangles in the displayed page orientation, applied to outbound images only. */
+  privacyMasks?: Region[];
   checked: boolean;
   revision: number;
   approvedRevision: number | null;
@@ -77,6 +79,8 @@ export interface Run {
   setup: Setup | null;
   maximum: number | null;
   cropHash: string | null;
+  inputScope?: 'whole-page' | 'text-only';
+  maskCount?: number;
   startedAt: string | null;
   status: JobStatus;
   result: AssistanceResult | null;
@@ -113,6 +117,8 @@ export interface TemplateRun {
   angle: number;
   inputHash: string;
   cropHash: string | null;
+  inputScope?: 'whole-page' | 'text-only';
+  maskCount?: number;
   questionRegion: Region | null;
   answerRegion: Region | null;
   materials: string;
@@ -148,7 +154,7 @@ export interface Manifest {
   mode: Mode;
   pages: Page[];
 }
-export type SetupInput = Pick<Setup, 'task' | 'rubric' | 'region' | 'scoringEnabled'>;
+export type SetupInput = Pick<Setup, 'task' | 'rubric' | 'scoringEnabled'> & { region?: Region };
 export type Progress = { done: number; total: number };
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : '操作未完成，请重试。';

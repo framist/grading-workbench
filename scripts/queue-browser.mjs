@@ -116,7 +116,7 @@ async function mockServer(ctx, origin, setStreamRoute) {
 async function choose(page, indices) {
   const before = await readDemo(page);
   const scope = page.getByLabel('批阅范围');
-  await button(page,'查看批阅范围与裁片').click();
+  await button(page,'查看待发送整页').click();
   await scope.selectOption('custom');
   for (let i=0; i<before.pages.length; i++) {
     await page.getByLabel('选择第 ' + (i+1) + ' 页', {exact:true}).setChecked(indices.includes(i));
@@ -124,7 +124,7 @@ async function choose(page, indices) {
   const images = [];
   for (const index of indices) {
     if (indices.length > 1) await page.getByLabel('预览待发送页').selectOption(String(index));
-    const image = page.getByAltText('将发送的答题框裁片');
+    const image = page.getByAltText('将发送的整页 JPEG');
     await image.evaluate(el => el.decode());
     images.push(await image.getAttribute('src'));
   }
@@ -133,9 +133,9 @@ async function choose(page, indices) {
   return {images,send,context:{task:before.setup.task, rubric:before.setup.rubric, maximum:before.maxScore}};
 }
 
-function result(context) {
+function result(context, transcript = 'The work there teach me something I had') {
   return JSON.stringify({
-    legible:true, transcript:'Everyone brings a book.', summary:pendingText,
+    taskMatch:'match', taskEvidence:context.task.prompt.slice(0,100), legible:true, transcript, summary:pendingText,
     breakdown:context.rubric.map(c => ({id:c.id,points:c.weight,reason:'合成证据。'})),
     corrections:[], uncertainties:[],
   });
@@ -227,11 +227,12 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     await phase(page,'waiting');
     assert.deepEqual(mock.calls,[0,2]);
     // A completed response with missing usage still produces a usable review.
-    second.end(sse('response.completed',{response:envelope('completed',text,false)}));
+    second.end(sse('response.completed',{response:envelope('completed',result(start.context,'A volunteer helped me measure the boards, but the wet wood was too heavy.'),false)}));
     await queue(page).and(page.locator('[data-active="false"]')).waitFor();
     await page.getByText('本机工作台',{exact:true}).waitFor();
     let runs = (await readDemo(page)).runs;
     assert.deepEqual(runs.map(r=>r.status), ['ready','ready']);
+    assert.ok(runs.every(run => run.inputScope === 'whole-page' && run.maskCount === 0));
     assert.equal(runs[0].usage.input,2080);
     assert.equal(runs[0].usage.output,680);
     assert.equal(runs[0].usage.estimate.cached,400);

@@ -1,12 +1,12 @@
-import { CRITERIA, DEMO_REGION, DEMO_TASK, regionOk } from './assistance.ts';
-import { displaySize } from './model.ts';
+import { CRITERIA, DEMO_TASK } from './assistance.ts';
+import { displaySize, FULL_PAGE } from './model.ts';
 import type { Criterion, Region, ScanReport } from './provider-contract';
 import type { Batch, Kind } from './types';
 
 /** One purpose only: prepare the task, never grade the answer in this call. */
 export interface TemplateSource {
   scoringEnabled?: boolean;
-  crop: { image: string; region: Region } | null;
+  crop: { image: string; region: Region; inputKey?: string } | null;
   materials: string;
   answerRegion: Region | null;
 }
@@ -14,6 +14,7 @@ export interface TemplateSource {
 export interface TemplateDraft {
   title: string;
   prompt: string;
+  reviewGuidance?: string;
   maximum: number | null;
   maximumEvidence?: string;
   criteria: Criterion[];
@@ -22,8 +23,6 @@ export interface TemplateDraft {
 }
 
 type Sample = { index: number; scan: ScanReport };
-const earlyAnswer = { x: 0.096, y: 0.45, x2: 0.945, y2: 0.945 };
-const typicalAnswer = { x: 0.08, y: 0.45, x2: 0.92, y2: 0.93 };
 
 export function fixedTemplateDraft(kind: Kind): TemplateDraft | null {
   if (kind === 'demo')
@@ -32,7 +31,7 @@ export function fixedTemplateDraft(kind: Kind): TemplateDraft | null {
       maximum: 25,
       maximumEvidence: '合成演示固定评分模板',
       criteria: structuredClone(CRITERIA),
-      answerRegion: { ...DEMO_REGION },
+      answerRegion: { ...FULL_PAGE },
       uncertainties: [],
     };
   if (kind === 'photo')
@@ -42,7 +41,8 @@ export function fixedTemplateDraft(kind: Kind): TemplateDraft | null {
         '阅读原稿中父亲准备英语试题、女儿 Meghan 请他一起看窗外小鸟的故事，依照卷面印刷的两处段首续写。',
       maximum: null,
       criteria: [],
-      answerRegion: { ...earlyAnswer },
+      reviewGuidance: '区分给定段首和学生续写。核对与原故事的衔接，保留有文本依据的不同续写。',
+      answerRegion: { ...FULL_PAGE },
       uncertainties: ['原稿未提供可核实的满分和评分细则，请补充评分依据。'],
     };
   return null;
@@ -103,56 +103,24 @@ export function localTemplatePlan(batch: Batch, index: number, scan?: ScanReport
     Math.abs(shape(batch, index) - paperShape(batch)) >= 0.08
   )
     warnings.push(label + '与典型页方向或比例不一致，请核对页向。');
-  const upright = batch.pages[index].angle === 0;
-  const fixed = upright && fixedTemplateDraft(batch.kind);
-  const found = scan?.proposedRegion;
-  // A group of printed and handwritten lines can span the entire text body. Keep its
-  // upper part for prompt selection and use the lower portion as an editable answer hint.
-  const lower = found && { ...found, y: Math.max(found.y, 0.42) };
-  const answerRegion =
-    (fixed && fixed.answerRegion) || (lower && regionOk(lower) && !blank ? lower : { ...typicalAnswer });
-  const promptRegion = {
-    x: 0.075,
-    y: 0.12,
-    x2: 0.925,
-    y2: Math.min(0.495, Math.max(0.19, answerRegion.y - 0.018)),
-  };
-  return { answerRegion, promptRegion, blank, warnings };
+  return { blank, warnings };
 }
 
-export function isPromptCrop(region: Region | null | undefined): region is Region {
-  if (!region) return false;
-  const { x, y, x2, y2 } = region,
-    w = x2 - x,
-    h = y2 - y;
-  return (
-    [x, y, x2, y2].every((n) => Number.isFinite(n) && n >= 0 && n <= 1) &&
-    w >= 0.08 &&
-    h >= 0.03 &&
-    w * h <= 0.45
-  );
+export function wholePage(region: Region | null | undefined): boolean {
+  return region?.x === 0 && region.y === 0 && region.x2 === 1 && region.y2 === 1;
 }
-
+export function validPageImage(image: unknown): image is string {
+  return typeof image === 'string' && image.length <= 24 * 1024 * 1024 &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
+}
 export function validateTemplateSource(source: TemplateSource): void {
   if (!source || typeof source.materials !== 'string' || source.materials.length > 12000)
     throw new Error('教师资料需为不超过 12000 字的文字。');
-  if (!source.crop && !source.materials.trim()) throw new Error('请选取题干裁片或填入教师资料。');
-  if (
-    source.crop &&
-    (!isPromptCrop(source.crop.region) ||
-      typeof source.crop.image !== 'string' ||
-      !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(source.crop.image))
-  )
-    throw new Error('请缩小题干框并重新预览裁片。');
-  if (
-    source.answerRegion &&
-    (!regionOk(source.answerRegion) ||
-      (source.answerRegion.x === 0 &&
-        source.answerRegion.y === 0 &&
-        source.answerRegion.x2 === 1 &&
-        source.answerRegion.y2 === 1))
-  )
-    throw new Error('请核对答题框，避免包含整页。');
+  if (!source.crop && !source.materials.trim()) throw new Error('请预览一张完整卷页或填入教师资料。');
+  if (source.crop && (!wholePage(source.crop.region) || !validPageImage(source.crop.image)))
+    throw new Error('请重新预览准备发送的整页图像。');
+  if (source.answerRegion && !wholePage(source.answerRegion))
+    throw new Error('整页起草无需局部答题坐标，请重新预览。');
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -214,6 +182,7 @@ export function parseTemplateDraft(value: unknown, source: TemplateSource): Temp
     ? { ...raw, maximum: null, maximumEvidence: '', criteria: [] }
     : raw;
   const title = textField(data.title, 120);
+  const reviewGuidance = textField(data.reviewGuidance, 1500);
   let prompt = textField(data.prompt, 4000);
   const evidence = textField(data.maximumEvidence, 250);
   if (
@@ -253,21 +222,14 @@ export function parseTemplateDraft(value: unknown, source: TemplateSource): Temp
       throw new Error('分项权重合计与满分不一致，请重试或手工调整。');
     if (!criteria.length) warnings.push('评分细则待补。');
   }
-  if (
-    data.answerRegionCandidate !== null &&
-    (data.answerRegionCandidate !== 'local' || !source.answerRegion || !regionOk(source.answerRegion))
-  )
-    throw new Error('答题区域候选无法对应预览中的纸面坐标，请重新选择。');
-  const answerRegion =
-    data.answerRegionCandidate === 'local' && source.answerRegion ? { ...source.answerRegion } : null;
-  if (!answerRegion) warnings.push('答题区域请在原卷上核对。');
   return {
     title,
     prompt,
+    reviewGuidance: prompt ? reviewGuidance : '',
     maximum,
     maximumEvidence: maximum === null ? '' : evidence,
     criteria,
-    answerRegion,
+    answerRegion: { ...FULL_PAGE },
     uncertainties: [...new Set(warnings)],
   };
 }

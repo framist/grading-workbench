@@ -41,11 +41,12 @@ import {
   pageApproval,
   rotatePage,
   sourceTitle,
+  setPrivacyMasks,
 } from './model.ts';
 import { batchReviewSummary, decide, gateMessage, jobDisplay, markedChange } from './assistance.ts';
 import { buildPDF, calibrationPDF, download } from './pdf.ts';
 import { getSource } from './store';
-import type { Mark } from './provider-contract';
+import type { Mark, Region } from './provider-contract';
 import { messageOf, type Page, type Tool, type Mode, type SetupInput } from './types';
 import './style.css';
 import './assist.css';
@@ -81,8 +82,7 @@ function App() {
     [zoom, setZoom] = useState(1);
   const [paperToolsOpen, setPaperToolsOpen] = useState(false);
   const [selection, setSelection] = useState<string | null>(null),
-    [pageReady, setPageReady] = useState(false),
-    [showRegion, setShowRegion] = useState(false);
+    [pageReady, setPageReady] = useState(false);
   const [physical, setPhysical] = useState(false),
     [testPrint, setTestPrint] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -99,7 +99,6 @@ function App() {
     setZoom(1);
     setScreen('paper');
     setModal(null);
-    setShowRegion(false);
   }, [doc, batch?.instance]);
   function choose(i: number) {
     if (i !== index && batch && i >= 0 && i < batch.pages.length) {
@@ -169,12 +168,15 @@ function App() {
     if (commit(() => adopted)) {
       ai.stop();
       if (v.scoringEnabled === false && tool === 'score') setTool('select');
-      setShowRegion(true);
       if (afterSetup && !ai.connected) {
         setAfterConnect('grade');
         setModal('connect');
       } else setModal(afterSetup ? 'review-pages' : null);
     } else throw new Error('本机保存未完成，请关闭面板查看保存状态。');
+  }
+  function changeMasks(pageIndex: number, masks: Region[]) {
+    if (!batch || desk.live.current?.doc !== doc || desk.live.current?.batch.instance !== batch.instance) return false;
+    return commit((current) => setPrivacyMasks(current, pageIndex, masks));
   }
   function beginReview() {
     if (!batch?.setup.confirmed) settings(true);
@@ -216,6 +218,13 @@ function App() {
       (!job || p.aid.decision.attemptId === job.basis.attemptId || job.status === 'stale')
     )
       return { status: `第 ${index + 1} 页待教师确认`, label: '核对本页记录', act: openReviewForm };
+    if (job?.status === 'ready' && job.result?.taskMatch && job.result.taskMatch !== 'match') {
+      return {
+        status: job.result.taskMatch === 'mismatch' ? `第 ${index + 1} 页与批次任务不匹配` : `第 ${index + 1} 页的题目待核对`,
+        label: '核对本页与批次任务',
+        act: () => setModal('assist'),
+      };
+    }
     if (job?.status === 'ready' || job?.status === 'failed')
       return {
         status: job.status === 'ready' ? `第 ${index + 1} 页建议已就绪` : '本页批阅未完成',
@@ -244,10 +253,11 @@ function App() {
       doc={doc}
       index={index}
       onSetup={() => settings(true)}
-      onStart={(crops) => {
-        if (!crops.some((crop) => crop.index === index) && crops.length) choose(crops[0].index);
+      onChangeMasks={changeMasks}
+      onStart={(pages) => {
+        if (!pages.some((page) => page.index === index) && pages.length) choose(pages[0].index);
         setModal('assist');
-        void ai.run(false, crops);
+        void ai.run(false, pages);
       }}
     />
   );
@@ -484,20 +494,11 @@ function App() {
                 onReady={setPageReady}
                 onError={(m) => notify(m, true)}
                 disabled={!interact}
-                showRegion={showRegion}
               />
               <div className="stage-foot">
                 <span>
                   <span className="status-dot" /> 原始页序 · 第 {index + 1} 页
                 </span>
-                <button
-                  type="button"
-                  className="template-toggle"
-                  onClick={() => setShowRegion((x) => !x)}
-                  aria-pressed={showRegion}
-                >
-                  {showRegion ? '隐藏答题框' : '显示答题框'}
-                </button>
                 <span>
                   {batch.kind === 'photo'
                     ? '照片比例 · 未标定纸张尺寸'
@@ -528,7 +529,7 @@ function App() {
                     <h2>AI 助手</h2>
                   </div>
                   <span role="status">{step.status}</span>
-                  {step.act === beginReview && reviewRequest && !modal && interact ? reviewRequest : step.act !== openReviewForm && (
+                  {step.act !== openReviewForm && (
                     <button
                       type="button"
                       className="primary next-step"
@@ -707,6 +708,7 @@ function App() {
               setAfterConnect('template');
               setModal('connect');
             }}
+            onChangeMasks={changeMasks}
             onGenerate={(source, i, signal) => {
               if (ai.progress) throw new Error('当前批阅仍在进行，请等候完成或在 AI 助手中停止本轮。');
               return ai.templates.generate(source, i, signal);
@@ -751,7 +753,7 @@ function App() {
               onClick={beginReview}
             >
               <Sparkles size={15} />
-              查看批阅范围与裁片
+              查看待发送整页
             </button>}
             <SuggestionPanel
               hasOnlineQueue={!!ai.queue}

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, KeyRound, ScanLine } from 'lucide-react';
 import { approved } from './model.ts';
-import { renderCrop } from './pdf.ts';
+import { PageMaskPreview } from './PageMaskPreview';
+import { pageInputKey, type PageInputPreview } from './pageInput';
+import type { Region } from './provider-contract';
 import {
-  DEFAULT_MODEL, effortLabel, isCrop, requestEffort, testConnection, validEffort, validModel,
+  DEFAULT_MODEL, effortLabel, requestEffort, testConnection, validEffort, validModel,
   type ReasoningEffort,
 } from './responses.ts';
 import { messageOf, type Batch, type DocumentView } from './types';
@@ -177,14 +179,10 @@ export function ConnectionPanel({
   );
 }
 
-export interface AuthorizedCrop {
-  index: number;
-  image: string;
-  pageRevision: number;
-  setupRevision: number;
-}
+export type AuthorizedCrop = PageInputPreview;
 
 interface ReviewRequestProps {
+  onChangeMasks(index: number, masks: Region[]): boolean;
   batch: Batch;
   doc: DocumentView;
   index: number;
@@ -196,24 +194,25 @@ interface ReviewRequestProps {
 
 export function ReviewRequestPanel(props: ReviewRequestProps) {
   const { batch, doc, index, onSetup } = props;
-  if (!batch.setup.confirmed || !isCrop(batch.setup.region)) {
+  if (!batch.setup.confirmed) {
     return (
       <>
-        <p>先确认本批次的任务与答题框，再选择批阅页。</p>
+        <p>先确认本批次的任务与批阅规则，再选择批阅页。</p>
         <button className="primary" onClick={onSetup}>
           打开任务与模板
         </button>
       </>
     );
   }
-  const revision = [doc.id, batch.id, batch.instance, batch.revision, batch.setup.revision, index];
+  const revision = [doc.id, batch.id, batch.instance, batch.setup.revision, index];
   return <AnswerSelection key={JSON.stringify(revision)} {...props} />;
 }
 
 type Scope = 'one' | 'all' | 'custom';
 
-function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, onStart }: ReviewRequestProps) {
+function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, onStart, onChangeMasks }: ReviewRequestProps) {
   const [scope, setScope] = useState<Scope>('one');
+  const [editingMask, setEditingMask] = useState(false);
   const [custom, setCustom] = useState<number[]>([index]);
   const pending = batch.pages
     .filter((page) => !approved(page, batch) && !page.aid.decision)
@@ -233,7 +232,7 @@ function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, o
       {batch.kind !== 'photo' && (
         <label className="reason-label">
           批阅范围
-          <select value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
+          <select value={scope} disabled={editingMask} onChange={(e) => setScope(e.target.value as Scope)}>
             <option value="one">当前页</option>
             <option value="all">全部待处理页（{pending.length}）</option>
             <option value="custom">手动选择页</option>
@@ -241,7 +240,7 @@ function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, o
         </label>
       )}
       {scope === 'custom' && (
-        <fieldset className="answer-page-picker">
+        <fieldset className="answer-page-picker" disabled={editingMask}>
           <legend>选择批阅页</legend>
           <div className="answer-page-grid">
             {batch.pages.map((page) => (
@@ -259,7 +258,7 @@ function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, o
         </fieldset>
       )}
       {indices.length ? (
-        <CropReview
+        <PageReview
           key={`${scope}:${indices.join(',')}`}
           batch={batch}
           doc={doc}
@@ -267,6 +266,9 @@ function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, o
           model={model}
           reasoningEffort={reasoningEffort}
           onSetup={onSetup}
+          editingMask={editingMask}
+          onEditingMask={setEditingMask}
+          onChangeMasks={onChangeMasks}
           onStart={onStart}
         />
       ) : (
@@ -278,152 +280,91 @@ function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, o
   );
 }
 
-function CropReview({
-  batch,
-  doc,
-  indices,
-  model,
-  reasoningEffort,
-  onSetup,
-  onStart,
-}: Omit<ReviewRequestProps, 'index'> & { indices: number[] }) {
+function PageReview({
+  batch, doc, indices, model, reasoningEffort, onSetup, onStart, onChangeMasks, editingMask, onEditingMask,
+}: Omit<ReviewRequestProps, 'index'> & { indices: number[]; editingMask: boolean; onEditingMask(value: boolean): void }) {
   const [index, setIndex] = useState(indices[0]);
-  const [attempt, setAttempt] = useState(0);
-  const [crop, setCrop] = useState<AuthorizedCrop | null>(null);
-  const [error, setError] = useState('');
-  const [viewed, setViewed] = useState<number[]>([]);
+  const [previews, setPreviews] = useState(() => new Map<number, PageInputPreview>());
   const sending = useRef(false);
-  const cache = useRef(new Map<number, AuthorizedCrop>());
-  const page = batch.pages[index];
-  const { region, revision: setupRevision } = batch.setup;
-  useEffect(() => {
-    const ctl = new AbortController();
-    setError('');
-    const cached = cache.current.get(index);
-    setCrop(cached ?? null);
-    if (!cached) {
-      renderCrop(doc.pdf, page, region, ctl.signal)
-        .then((image) => {
-          if (ctl.signal.aborted) return;
-          const next = { index, image, pageRevision: page.revision, setupRevision };
-          cache.current.set(index, next);
-          setCrop(next);
-        })
-        .catch((cause: unknown) => {
-          if (!ctl.signal.aborted) setError(messageOf(cause));
-        });
-    }
-    return () => ctl.abort();
-  }, [attempt, doc.pdf, index, page, region, setupRevision]);
-
-  function preview(next: number) {
-    if (next === index) return;
-    setCrop(null);
-    setError('');
-    setIndex(next);
+  function currentPreview(i: number) {
+    const item = previews.get(i);
+    return item?.inputKey === pageInputKey(batch, i) ? item : undefined;
   }
-
-  function recordPreview() {
-    setViewed((seen) => (seen.includes(index) ? seen : [...seen, index]));
-  }
-
-  function handleImageError() {
-    cache.current.delete(index);
-    setViewed((seen) => seen.filter((i) => i !== index));
-    setCrop(null);
-    setError('裁片无法显示。');
-  }
-
-  const nextUnseen = indices.find((i) => i !== index && !viewed.includes(i));
-  const ready = viewed.length === indices.length && !error;
-  const current = crop?.index === index ? crop : null;
+  const viewed = indices.filter(i => currentPreview(i));
+  const nextUnseen = indices.find(i => i !== index && !viewed.includes(i));
+  const ready = !editingMask && viewed.length === indices.length;
   function send() {
     if (!ready || sending.current) return;
-    const authorized = indices.flatMap((i) => cache.current.get(i) ?? []);
+    const authorized = indices.flatMap(i => currentPreview(i) ?? []);
     if (authorized.length !== indices.length) return;
     sending.current = true;
     onStart(authorized);
   }
-
   return (
     <>
-      {indices.length === 1 ? (
-        <p className="crop-count">第 {index + 1} 页 · 作答裁片</p>
-      ) : (
-        <div className="crop-page-nav">
+      <p className="send-page-count">发送整页 · 第 {index + 1} 页</p>
+      {indices.length > 1 && (
+        <div className="send-page-nav">
           <label className="reason-label">
             预览待发送页
-            <select value={index} onChange={(e) => preview(Number(e.target.value))}>
-              {indices.map((i) => (
-                <option key={i} value={i}>
-                  第 {i + 1} 页
-                </option>
-              ))}
+            <select value={index} disabled={editingMask} onChange={e => setIndex(Number(e.target.value))}>
+              {indices.map(i => <option key={i} value={i}>第 {i + 1} 页</option>)}
             </select>
           </label>
           {nextUnseen !== undefined && (
-            <button
-              className="outline"
-              disabled={!viewed.includes(index)}
-              onClick={() => preview(nextUnseen)}
-            >
-              下一张裁片 <ChevronRight size={15} aria-hidden="true" />
+            <button type="button" className="outline" disabled={editingMask || !viewed.includes(index)}
+              onClick={() => setIndex(nextUnseen)}>
+              下一页预览 <ChevronRight size={15} aria-hidden="true" />
             </button>
           )}
         </div>
       )}
-      {current && (
-        <img
-          className="api-crop"
-          src={current.image}
-          alt="将发送的答题框裁片"
-          onLoad={recordPreview}
-          onError={handleImageError}
-        />
-      )}
-      {error ? (
-        <p role="alert">
-          第 {index + 1} 页 · {error}{' '}
-          <button className="outline" onClick={() => setAttempt((n) => n + 1)}>
-            重试裁片
-          </button>
-        </p>
-      ) : (
-        !current && <p role="status">正在提取第 {index + 1} 页裁片…</p>
-      )}
-      {indices.length > 1 && (
-        <p className="crop-count" role="status">
-          已预览 {viewed.length} / {indices.length} 页
-        </p>
-      )}
-      <details className="run-history">
-        <summary>{batch.setup.scoringEnabled === false ? '查看将发送的题干' : '查看将发送的题干与细则'}</summary>
-        <strong>
-          {batch.setup.task.title}{batch.setup.scoringEnabled !== false && ' · 满分 ' + batch.maxScore}
-        </strong>
-        <pre>{batch.setup.task.prompt}</pre>
-        <ul>
-          {batch.setup.scoringEnabled !== false && batch.setup.rubric.map((criterion) => (
-            <li key={criterion.id}>
-              {criterion.label} · {criterion.weight} 分 · {criterion.guidance}
-            </li>
-          ))}
-        </ul>
-        <p>
-          请求使用 <code>store: false</code>。
-        </p>
-      </details>
-      <p>模型 {model} · 推理强度 {effortLabel(requestEffort(model, reasoningEffort))}</p>
-      <p>仅发送所选裁片和题干{batch.setup.scoringEnabled !== false && '、细则'}至 OpenAI，按用量计费。请先遮去身份信息。</p>
-      <footer className="assist-actions">
-        <button className="outline" onClick={onSetup}>
-          调整题干或裁剪框
-        </button>
-        <button className="primary" disabled={!ready} onClick={send}>
-          <ScanLine size={16} aria-hidden="true" />
-          批阅 {indices.length} 页
-        </button>
-      </footer>
+      <div className="send-page-layout">
+        <div>
+          <PageMaskPreview key={index} doc={doc} batch={batch} index={index} cached={currentPreview(index)}
+            onReady={input => setPreviews(old => old.get(index) === input ? old : new Map(old).set(index, input))}
+            onUnavailable={() => setPreviews(old => {
+              const next = new Map(old);
+              next.delete(index);
+              return next;
+            })}
+            onEditing={onEditingMask} onChangeMasks={onChangeMasks} />
+          {indices.length > 1 && (
+            <p className="send-page-count" role="status">已预览 {viewed.length} / {indices.length} 页</p>
+          )}
+        </div>
+        <div className="send-page-options">
+          <details className="run-history">
+            <summary>{batch.setup.scoringEnabled === false ? '查看将发送的题干' : '查看将发送的题干与细则'}</summary>
+            <strong>
+              {batch.setup.task.title}{batch.setup.scoringEnabled !== false && ' · 满分 ' + batch.maxScore}
+            </strong>
+            <pre>{batch.setup.task.prompt}</pre>
+            {batch.setup.task.reviewGuidance && <p>批阅重点与例外 · {batch.setup.task.reviewGuidance}</p>}
+            <ul>
+              {batch.setup.scoringEnabled !== false && batch.setup.rubric.map((criterion) => (
+                <li key={criterion.id}>
+                  {criterion.label} · {criterion.weight} 分 · {criterion.guidance}
+                </li>
+              ))}
+            </ul>
+            <p>
+              请求使用 <code>store: false</code>。
+            </p>
+          </details>
+          <p>模型 {model} · 推理强度 {effortLabel(requestEffort(model, reasoningEffort))}</p>
+          <p>将所选 {indices.length} 张整页 JPEG 与已确认的批次任务发送至 OpenAI，按用量计费。</p>
+          <footer className="assist-actions">
+            <button className="outline" onClick={onSetup}>
+              调整批次任务
+            </button>
+            <button className="primary" disabled={!ready} onClick={send}>
+              <ScanLine size={16} aria-hidden="true" />
+              批阅 {indices.length} 页
+            </button>
+          </footer>
+        </div>
+      </div>
     </>
   );
 }

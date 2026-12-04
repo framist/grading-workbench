@@ -30,7 +30,9 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
             <dd>{new Date(run.startedAt).toLocaleString('zh-CN')}</dd>
             <dt>输入</dt>
             <dd>
-              {run.cropHash ? '第 ' + (run.pageIndex + 1) + ' 页题干裁片' : '仅教师资料'} · 模板 v
+              {run.inputScope === 'whole-page'
+                ? `第 ${run.pageIndex + 1} 页整页${run.maskCount ? ' · 遮挡 ' + run.maskCount + ' 处' : ''}`
+                : run.cropHash ? `第 ${run.pageIndex + 1} 页题干裁片` : '仅教师资料'} · 模板 v
               {run.setupRevision} · {run.promptVersion}
             </dd>
             <dt>用量</dt>
@@ -54,6 +56,7 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
                 {run.adoptedSetup.value.task.title}{scoring && run.adoptedSetup.value.scoringEnabled !== false && ' · ' + run.adoptedSetup.maximum + ' 分'}
               </strong>
               <pre>{run.adoptedSetup.value.task.prompt}</pre>
+              {run.adoptedSetup.value.task.reviewGuidance && <p>批阅要求 · {run.adoptedSetup.value.task.reviewGuidance}</p>}
               <ul>
                 {scoring && run.adoptedSetup.value.scoringEnabled !== false && run.adoptedSetup.value.rubric.map((c) => (
                   <li key={c.id}>
@@ -69,6 +72,7 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
               <summary>模型当次草案</summary>
               <strong>{run.draft.title || '题名待补'}</strong>
               <pre>{run.draft.prompt || '题干待补'}</pre>
+              {run.draft.reviewGuidance && <p>批阅要求 · {run.draft.reviewGuidance}</p>}
               <ul>
                 {scoring && run.draft.criteria.map((c) => (
                   <li key={c.id}>
@@ -92,10 +96,12 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
                   batchRevision: run.batchRevision,
                   pageRevision: run.pageRevision,
                   angle: run.angle,
-                  promptRegion: run.questionRegion,
-                  answerRegion: run.answerRegion,
+                  ...(run.inputScope ? { inputScope: run.inputScope, maskCount: run.maskCount } : {
+                    promptRegion: run.questionRegion,
+                    answerRegion: run.answerRegion,
+                  }),
                   inputHash: run.inputHash,
-                  cropHash: run.cropHash,
+                  ...(run.inputScope === 'whole-page' ? { pageImageHash: run.cropHash } : { cropHash: run.cropHash }),
                   materials: run.materials,
                 },
                 null,

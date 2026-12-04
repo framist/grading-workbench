@@ -71,3 +71,75 @@ export async function inspectDesk(page, mobile) {
   }
   return {width, height, sheet, paperColumn, library, review};
 }
+
+// Compare the JPEG with the independently displayed original at page scale. The
+// two render at different resolutions, so compare averaged luminance as well as aspect.
+export async function verifyWholePagePreview(page) {
+  const sample = await page.getByAltText('将发送的整页 JPEG').evaluate(async image => {
+    await image.decode();
+    const paper = document.querySelector('canvas.paper-image');
+    function samples(source) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 36; canvas.height = 48;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+      return Array.from(ctx.getImageData(0,0,36,48).data).filter((_,i) => i%4 === 1);
+    }
+    const original = samples(paper), preview = samples(image);
+    const mean = values => values.reduce((a,b) => a+b,0)/values.length;
+    return {
+      originalRatio:paper.width/paper.height, previewRatio:image.naturalWidth/image.naturalHeight,
+      error:mean(original.map((p,i) => Math.abs(p - preview[i]))),
+      contrast:mean(original.map(p => 255-p)),
+    };
+  });
+  assert.ok(Math.abs(sample.originalRatio - sample.previewRatio) < .004, 'The full paper aspect must survive rendering');
+  assert.ok(sample.contrast > 3 && sample.error < 2 + .2*sample.contrast, 'Whole-page contents differ from displayed original: '+JSON.stringify(sample));
+}
+
+export async function verifyOptionalMask(page, image) {
+  const original = await image.getAttribute('src');
+  const send = button(page,'批阅 1 页');
+  await page.getByText('遮挡身份信息（可选）',{exact:true}).click();
+  async function add() {
+    for (const [edge,value] of [['左',10],['上',5],['右',60],['下',15]]) {
+      await page.getByLabel('遮挡'+edge+'边界 (%)',{exact:true}).fill(String(value));
+    }
+    assert.equal(await send.isDisabled(),true,'Uncommitted redaction must block sending');
+    await button(page,'添加遮挡').click();
+    await page.waitForFunction(data => {
+      const img = document.querySelector('.page-mask-surface img');
+      return img?.complete && img.naturalWidth > 0 && img.src !== data;
+    }, original);
+    return image.getAttribute('src');
+  }
+  const masked = await add();
+  const stats = await image.evaluate(async (img,data) => {
+    const original = new Image();
+    original.src = data;
+    await Promise.all([original.decode(),img.decode()]);
+    function luminance(source) {
+      const s = document.createElement('canvas'); s.width=100;s.height=100;
+      const c=s.getContext('2d'); c.imageSmoothingQuality='high'; c.drawImage(source,0,0,100,100);
+      return c.getImageData(0,0,100,100).data.filter((_,i) => i%4 === 1);
+    }
+    const raw=luminance(original), redacted=luminance(img);
+    let insideMax=0, sourceMax=0, outsideDiff=0, pixels=0;
+    for(let y=0;y<100;y++) for(let x=0;x<100;x++) {
+      const i=y*100+x;
+      if(x>=12 && x<58 && y>=7 && y<13) {
+        insideMax=Math.max(insideMax,redacted[i]); sourceMax=Math.max(sourceMax,raw[i]);
+      } else if(x<8 || x>62 || y<3 || y>17) {
+        outsideDiff+=Math.abs(raw[i]-redacted[i]); pixels++;
+      }
+    }
+    return {insideMax,sourceMax, outsideMean:outsideDiff/pixels};
+  },original);
+  assert.ok(stats.insideMax < 8 && stats.sourceMax > 128 && stats.outsideMean < 1,
+    'Redaction must burn opaque black into just the selected image area: '+JSON.stringify(stats));
+  await button(page,'撤销上一个遮挡').click();
+  await page.waitForFunction(data => document.querySelector('.page-mask-surface img')?.src === data,original);
+  assert.ok(await add() === masked,'Reapplying the same rectangle must reproduce the same preview');
+  await send.click({trial:true});
+}

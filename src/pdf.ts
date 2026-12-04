@@ -1,10 +1,9 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
-import type { Region } from './provider-contract';
 import type { DocumentView, Manifest, Page } from './types';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
-import { displayAngle, displaySize, MAX_MB, MAX_PAGES } from './model.ts';
+import { displayAngle, displaySize, MAX_MB, MAX_PAGES, validatePrivacyMasks } from './model.ts';
 import { drawInk } from './ink.ts';
 
 GlobalWorkerOptions.workerSrc = worker;
@@ -223,39 +222,40 @@ export async function calibrationPDF(width: number, height: number) {
   return new Blob([new Uint8Array(await pdf.save()).buffer], { type: 'application/pdf' });
 }
 
-// PNG/JPEG encoding a NEW cropped canvas drops PDF text, headers, filename and metadata.
-export async function renderCrop(pdf: PDFDocumentProxy, p: Page, region: Region, signal?: AbortSignal) {
-  if (
-    !region ||
-    ![region.x, region.y, region.x2, region.y2].every((v) => Number.isFinite(v) && v >= 0 && v <= 1) ||
-    region.x2 <= region.x ||
-    region.y2 <= region.y
-  )
-    throw new Error('答题框无效。');
+/** Rasterize the visible CropBox in the same orientation as the paper and its ink.
+ * Outbound JPEGs contain only these pixels, with masks painted before encoding.
+ */
+export async function renderReviewPage(pdf: PDFDocumentProxy, page: Page, signal?: AbortSignal) {
+  const masks = page.privacyMasks === undefined ? [] : page.privacyMasks;
+  validatePrivacyMasks(masks);
   signal?.throwIfAborted();
-  const src = await pdf.getPage(p.sourceIndex + 1),
-    { width, height } = displaySize(p);
-  const canvas = document.createElement('canvas'),
-    out = document.createElement('canvas');
-  const task = makeRender(src, canvas, p, Math.min(3, 2050 / Math.max(width, height)));
+  const source = await pdf.getPage(page.sourceIndex + 1);
+  signal?.throwIfAborted();
+  const { width, height } = displaySize(page);
+  const canvas = document.createElement('canvas');
+  const task = makeRender(source, canvas, page, Math.min(3, 2050 / Math.max(width, height)));
   const stop = () => task.cancel();
   signal?.addEventListener('abort', stop, { once: true });
   try {
-    if (signal?.aborted) stop();
     await task.promise;
     signal?.throwIfAborted();
-    const x = Math.ceil(region.x * canvas.width),
-      y = Math.ceil(region.y * canvas.height);
-    out.width = Math.floor(region.x2 * canvas.width) - x;
-    out.height = Math.floor(region.y2 * canvas.height) - y;
-    if (out.width < 1 || out.height < 1) throw new Error('答题框太小。');
-    out.getContext('2d')!.drawImage(canvas, x, y, out.width, out.height, 0, 0, out.width, out.height);
-    return out.toDataURL('image/jpeg', 0.91);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('浏览器无法生成整页图像。');
+    ctx.fillStyle = '#000';
+    for (const r of masks) {
+      // Cover every touched pixel, including edges of sub-pixel or rotated masks.
+      const left = Math.floor(r.x * canvas.width);
+      const top = Math.floor(r.y * canvas.height);
+      const right = Math.ceil(r.x2 * canvas.width);
+      const bottom = Math.ceil(r.y2 * canvas.height);
+      ctx.fillRect(left, top, right - left, bottom - top);
+    }
+    const image = canvas.toDataURL('image/jpeg', 0.91);
+    if (!image.startsWith('data:image/jpeg;base64,')) throw new Error('浏览器无法编码整页图像。');
+    return image;
   } finally {
     signal?.removeEventListener('abort', stop);
     canvas.width = 0;
     canvas.height = 0;
-    out.width = 0;
-    out.height = 0;
   }
 }

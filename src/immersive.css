@@ -384,7 +384,6 @@
     background: var(--desk-board);
     font-size: 12px;
   }
-  .immersive-desk .stage-foot .template-toggle { color: var(--desk-teal); }
 }
 
 @media (min-width: 781px) and (max-width: 1070px) {

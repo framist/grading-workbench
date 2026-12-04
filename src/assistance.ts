@@ -21,15 +21,14 @@ import type {
 } from './types';
 import type { SourceBatch } from './model.ts';
 type ValidationRequest = Pick<AssistanceRequest, 'basis' | 'kind' | 'setup' | 'maxScore'>;
-import { approved, changePage, displayAngle, displaySize, markOk, scoreOk } from './model.ts';
+import { approved, changePage, displayAngle, displaySize, FULL_PAGE, markOk, scoreOk } from './model.ts';
 
 export const DEMO_TASK = {
   title: 'A Place to Learn',
+  reviewGuidance: '核对续写是否承接给定故事及段首。保留合理的不同情节，只订正有原文依据的错误。',
   prompt:
     'Read the garden passage, then continue the story in about 150 words. Begin the first paragraph with “On Friday, the rain finally stopped.” and the second with “When I came back on Monday, the small things looked different.” Keep the narrator’s perspective and build on the events in the passage.\n\nThe school garden was no bigger than our classroom. From the gate I could see two wooden beds, a row of metal pails and a crooked sign. I had walked past the sign almost every day. Until that term, I had never thought to open the gate.\n\nOne afternoon someone taped a list of small jobs to the library door. I always did projects that had clear instructions, and I hoped looking after plants would be the same. I took the last pencil on the ledge and wrote my initials beside the garden.\n\nThe first week, I filled a notebook with neat measurements. On Monday I counted six leaves on a bean plant. On Wednesday there were still six. I put a little star beside the number because I was sure the next count would be different.\n\nThen it rained for three days. The path disappeared under a shallow brown puddle. I wanted to start again with new seeds, but the caretaker shook his head. “Before you change anything,” he said, “look closely at what you already have.”\n\nI slid my notebook into a pocket. Along the edge of the nearest bed I saw signs of several people’s work: a wooden label, a dry patch under a leaf and half a row of shallow holes. I wondered what the other volunteers had noticed, and whether they had written it down.',
 };
-export const DEMO_REGION = { x: 0.073, y: 0.42, x2: 0.931, y2: 0.917 };
-export const DEFAULT_REGION = { x: 0.08, y: 0.2, x2: 0.92, y2: 0.85 };
 export const CRITERIA = [
   {
     id: 'task',
@@ -131,14 +130,12 @@ export function suggestSetup({
   maxScore,
   title = '',
   prompt = '',
-  localRegion = null,
 }: {
   kind: Kind;
   maxScore: number;
   title?: string;
   prompt?: string;
-  localRegion?: Region | null;
-}): SetupInput {
+}): SetupInput & { region: Region } {
   const demoTask = kind === 'demo' && !trimmed(title) && !trimmed(prompt);
   const task = demoTask
     ? snap(DEMO_TASK)
@@ -151,7 +148,7 @@ export function suggestSetup({
     rubric: demoTask
       ? suggestedRubric(maxScore, 'story')
       : suggestedRubric(maxScore, task.title, task.prompt),
-    region: snap(regionOk(localRegion) ? localRegion : kind === 'demo' ? DEMO_REGION : DEFAULT_REGION),
+    region: { ...FULL_PAGE },
   };
 }
 
@@ -179,6 +176,8 @@ export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { d
     value && value.task && validText(value.task.title, 120) && validText(value.task.prompt, 4000),
     '题名或题干过长。',
   );
+  need(value.task.reviewGuidance === undefined || validText(value.task.reviewGuidance, 1500),
+    '批阅要求须在 1500 字以内。');
   if (!draft)
     need(
       trimmed(value.task.title) &&
@@ -187,7 +186,6 @@ export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { d
       '请提供真实题名和完整题干，不能把占位提示当题目确认。',
     );
   need(value.scoringEnabled === undefined || typeof value.scoringEnabled === 'boolean', '批次评分设置无效。');
-  need(regionOk(value.region), '答题框须在纸面内，宽和高至少各占 20%。');
   if (value.scoringEnabled === false && Array.isArray(value.rubric) && !value.rubric.length) return value;
   need(
     Array.isArray(value.rubric) &&
@@ -216,9 +214,10 @@ export function reviseSetup(b: Batch, value: SetupInput, maxScore = b.maxScore):
   need(Number.isInteger(maxScore) && maxScore >= 1 && maxScore <= 150, '满分须为 1–150 的整数。');
   const scoringEnabled = value.scoringEnabled ?? b.setup.scoringEnabled ?? true;
   checkSetup({ ...value, scoringEnabled }, maxScore);
-  const previous = { task: b.setup.task, rubric: b.setup.rubric, region: b.setup.region };
-  const next = { task: value.task, rubric: value.rubric, region: value.region };
-  const sameSetup = maxScore === b.maxScore && JSON.stringify(previous) === JSON.stringify(next);
+  const sameSetup = maxScore === b.maxScore &&
+    b.setup.task.title === value.task.title && b.setup.task.prompt === value.task.prompt &&
+    (b.setup.task.reviewGuidance ?? '') === (value.task.reviewGuidance ?? '') &&
+    JSON.stringify(b.setup.rubric) === JSON.stringify(value.rubric);
   const sameMode = (b.setup.scoringEnabled !== false) === scoringEnabled;
   if (b.setup.confirmed && sameMode && sameSetup) return b;
   return {
@@ -229,7 +228,7 @@ export function reviseSetup(b: Batch, value: SetupInput, maxScore = b.maxScore):
       scoringEnabled,
       task: snap(value.task),
       rubric: snap(value.rubric),
-      region: snap(value.region),
+      region: { ...FULL_PAGE },
       confirmed: true,
       legacy: false,
       revision: b.setup.revision + 1,
@@ -352,7 +351,7 @@ function contextDecision(b: Batch, p: Page) {
 }
 export function gateMessage(b: Batch, p: Page, queueActive = false) {
   if (b.setup?.legacy && !b.setup.confirmed) return '';
-  if (!b.setup?.confirmed) return '先在「任务与模板」确认任务与答题框。';
+  if (!b.setup?.confirmed) return '先在「任务与模板」确认本批任务。';
   const j = jobDisplay(b, p.sourceIndex);
   if (!contextDecision(b, p))
     return queueActive && ['queued', 'running'].includes(j?.status ?? '')
@@ -498,6 +497,14 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
       basisEqual(result.basis, request?.basis),
     '助手结果与任务、来源页或修订版本不符。',
   );
+  if (result.taskMatch !== undefined) {
+    need(remote && ['match', 'mismatch', 'uncertain'].includes(result.taskMatch)
+      && validText(result.taskEvidence, 250), '任务匹配信息无效。');
+    if (result.taskMatch !== 'match') {
+      need(result.grade === null && result.scoreSpot === null && result.transcript === null
+        && Array.isArray(result.ink) && !result.ink.length, '题目不匹配或待核实，请教师核对原页。');
+    }
+  }
   if (request.setup.scoringEnabled === false && (result.grade !== null || result.scoreSpot !== null))
     result = { ...result, grade: null, scoreSpot: null };
   const sc = result.scan;
@@ -532,7 +539,7 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
   );
   need(
     result.transcript === null ||
-      (((remote && result.transcript?.origin === 'model-crop') ||
+      (((remote && (result.transcript?.origin === 'model-crop' || result.transcript?.origin === 'model-page')) ||
         (!remote && request.kind === 'demo' && result.transcript?.origin === 'synthetic-fixture')) &&
         validText(result.transcript.text, 8000) &&
         validText(result.transcript.review, 350)),

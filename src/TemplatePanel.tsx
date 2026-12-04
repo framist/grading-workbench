@@ -1,23 +1,15 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type FormEvent,
-  type PointerEvent,
-} from 'react';
-import type { RenderTask } from 'pdfjs-dist';
-import { Check, Crop, FileText, Plus, ScanLine, Sparkles, Trash2 } from 'lucide-react';
-import { checkSetup, regionOk, suggestedRubric } from './assistance';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Check, FileText, Plus, ScanLine, Sparkles, Trash2 } from 'lucide-react';
+import { checkSetup, suggestedRubric } from './assistance';
 import { displaySize } from './model';
-import { makeRender, renderCrop, sampleScan } from './pdf';
+import { sampleScan } from './pdf';
 import { analyzeScan } from './scan';
-import { isCrop } from './responses';
+import { FULL_PAGE, pageInputKey, type PageInputPreview } from './pageInput';
+import { PageMaskPreview } from './PageMaskPreview';
 import type { Criterion, Region, ScanReport } from './provider-contract';
 import {
   chooseTemplatePage,
   fixedTemplateDraft,
-  isPromptCrop,
   localTemplatePlan,
   representativePageIndices,
   validateTemplateSource,
@@ -28,7 +20,6 @@ import {
   messageOf,
   type Batch,
   type DocumentView,
-  type Page,
   type SetupInput,
   type Usage,
 } from './types';
@@ -49,137 +40,14 @@ export interface TemplatePanelProps {
   reasoningEffort: ReasoningEffort;
   connected: boolean;
   connectionVersion: number;
+  onChangeMasks(index: number, masks: Region[]): boolean;
   onConnect(): void;
   onClose(): void;
   onGenerate(source: TemplateSource, index: number, signal: AbortSignal): Promise<GeneratedTemplate>;
   onConfirm(setup: SetupInput, max: number, requestId?: string): void;
 }
 
-const edgeLabels = { x: '左', y: '上', x2: '右', y2: '下' };
-const edges = Object.keys(edgeLabels) as (keyof Region)[];
-type Area = 'prompt' | 'answer';
 type DraftOrigin = 'teacher' | 'fixed' | 'manual' | 'model';
-type Anchor = { x: number; y: number };
-const round = (n: number) => Math.round(n * 10000) / 10000;
-const areaName = (area: Area) => (area === 'prompt' ? '题干区' : '答题区');
-
-function rectangle(a: Anchor, b: Anchor): Region {
-  return {
-    x: Math.min(a.x, b.x),
-    y: Math.min(a.y, b.y),
-    x2: Math.max(a.x, b.x),
-    y2: Math.max(a.y, b.y),
-  };
-}
-function boxStyle(r: Region): CSSProperties {
-  return {
-    left: r.x * 100 + '%',
-    top: r.y * 100 + '%',
-    width: (r.x2 - r.x) * 100 + '%',
-    height: (r.y2 - r.y) * 100 + '%',
-  };
-}
-function PaperSelector({
-  doc,
-  page,
-  prompt,
-  answer,
-  active,
-  onChange,
-}: {
-  doc: DocumentView;
-  page: Page;
-  prompt: Region;
-  answer: Region;
-  active: Area;
-  onChange(r: Region): void;
-}) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const anchor = useRef<Anchor | null>(null);
-  const [drag, setDrag] = useState<Region | null>(null);
-  const [status, setStatus] = useState('加载原稿…');
-  const { width, height } = displaySize(page);
-  useEffect(() => {
-    let live = true;
-    let task: RenderTask | undefined;
-    setStatus('加载原稿…');
-    anchor.current = null;
-    setDrag(null);
-    void (async () => {
-      const pdfPage = await doc.pdf.getPage(page.sourceIndex + 1);
-      if (!live || !canvas.current) return;
-      task = makeRender(pdfPage, canvas.current, page, Math.min(1.6, 800 / width));
-      await task.promise;
-      if (live) setStatus('');
-    })().catch(() => {
-      if (live) setStatus('原稿显示失败，请重新选择来源页。');
-    });
-    return () => {
-      live = false;
-      task?.cancel();
-    };
-  }, [doc, page.sourceIndex, page.angle, width]);
-  const position = (e: PointerEvent<HTMLDivElement>) => {
-    const bounds = e.currentTarget.getBoundingClientRect();
-    const percent = (n: number) => round(Math.min(1, Math.max(0, n)));
-    return {
-      x: percent((e.clientX - bounds.left) / bounds.width),
-      y: percent((e.clientY - bounds.top) / bounds.height),
-    };
-  };
-  return (
-    <div
-      className="tpl-paper"
-      style={{ aspectRatio: width + ' / ' + height }}
-      onPointerDown={(e) => {
-        if (status || !e.isPrimary || e.button !== 0) return;
-        anchor.current = position(e);
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => {
-        if (e.isPrimary && anchor.current) setDrag(rectangle(anchor.current, position(e)));
-      }}
-      onPointerUp={(e) => {
-        if (!e.isPrimary || !anchor.current) return;
-        const r = rectangle(anchor.current, position(e));
-        anchor.current = null;
-        setDrag(null);
-        if (r.x2 - r.x > 0.006 && r.y2 - r.y > 0.006) onChange(r);
-      }}
-      onLostPointerCapture={() => {
-        anchor.current = null;
-        setDrag(null);
-      }}
-      onPointerCancel={() => {
-        anchor.current = null;
-        setDrag(null);
-      }}
-    >
-      <canvas ref={canvas} aria-label={'来源原稿第 ' + (page.sourceIndex + 1) + ' 页'} />
-      {(['answer', 'prompt'] as const).map((area) => {
-        const r = active === area && drag ? drag : area === 'prompt' ? prompt : answer;
-        return (
-          r.x < r.x2 &&
-          r.y < r.y2 && (
-            <div
-              key={area}
-              aria-hidden="true"
-              className={'tpl-box tpl-box-' + area + (area === active ? ' tpl-active' : '')}
-              style={boxStyle(r)}
-            >
-              <span>{areaName(area)}</span>
-            </div>
-          )
-        );
-      })}
-      {status && (
-        <span role="status" className="tpl-paper-status">
-          {status}
-        </span>
-      )}
-    </div>
-  );
-}
 
 function storedDraft(batch: Batch): TemplateDraft | null {
   const { setup } = batch;
@@ -193,9 +61,10 @@ function storedDraft(batch: Batch): TemplateDraft | null {
   return {
     title: setup.task.title,
     prompt: setup.task.prompt,
+    reviewGuidance: setup.task.reviewGuidance,
     maximum: setup.rubric.length ? batch.maxScore : null,
     criteria: structuredClone(setup.rubric),
-    answerRegion: { ...setup.region },
+    answerRegion: { ...FULL_PAGE },
     uncertainties: [],
   };
 }
@@ -214,6 +83,7 @@ function TemplateEditor({
   reasoningEffort,
   connected,
   connectionVersion,
+  onChangeMasks,
   onConnect,
   onClose,
   onConfirm,
@@ -222,7 +92,6 @@ function TemplateEditor({
   const [scoring, setScoring] = useState(batch.setup.scoringEnabled !== false);
   const [existing] = useState(() => storedDraft(batch));
   const [fixed] = useState(() => fixedTemplateDraft(batch.kind));
-  const [initialPlan] = useState(() => localTemplatePlan(batch, index));
   const [draft, setDraft] = useState<TemplateDraft>(
     () =>
       existing ??
@@ -231,47 +100,40 @@ function TemplateEditor({
         prompt: '',
         maximum: null,
         criteria: [],
-        answerRegion: initialPlan.answerRegion,
+        answerRegion: { ...FULL_PAGE },
         uncertainties: [],
       },
   );
   const [origin, setOrigin] = useState<DraftOrigin>(existing ? 'teacher' : fixed ? 'fixed' : 'manual');
   const [adoptedRequest, setAdoptedRequest] = useState<string>();
-  const beforeProposal = useRef<{ draft: TemplateDraft; answer: Region; origin: DraftOrigin } | null>(
+  const beforeProposal = useRef<{ draft: TemplateDraft; origin: DraftOrigin } | null>(
     null,
   );
   const [sourceIndex, setSourceIndex] = useState(index);
-  const [area, setArea] = useState<Area>('prompt');
-  const [promptRegion, setPromptRegion] = useState(initialPlan.promptRegion);
-  const [answerRegion, setAnswerRegion] = useState(draft.answerRegion ?? initialPlan.answerRegion);
   const [scans, setScans] = useState<Record<number, ScanReport>>({});
   const [choosingPage, setChoosingPage] = useState(true);
   const [scanError, setScanError] = useState('');
   const [aiOpen, setAiOpen] = useState(true);
   const [materials, setMaterials] = useState('');
-  const [includeCrop, setIncludeCrop] = useState(true);
-  const [crop, setCrop] = useState<{ key: string; image: string } | null>(null);
-  const [cropError, setCropError] = useState('');
-  const [visibleCropKey, setVisibleCropKey] = useState('');
+  const [includePage, setIncludePage] = useState(true);
+  const [preview, setPreview] = useState<PageInputPreview | null>(null);
+  const [editingMask, setEditingMask] = useState(false);
   const [pending, setPending] = useState(false);
   const [proposal, setProposal] = useState<GeneratedTemplate | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const requested = useRef<AbortController | null>(null);
   const sourceTouched = useRef(false);
-  const promptTouched = useRef(false);
-  const answerTouched = useRef(Boolean(draft.answerRegion && (existing || fixed)));
   const review = useRef<HTMLElement>(null);
   const resultBox = useRef<HTMLElement>(null);
   const page = batch.pages[sourceIndex];
   const plan = localTemplatePlan(batch, sourceIndex, scans[sourceIndex]);
-  const cropKey = JSON.stringify([doc.id, sourceIndex, page.revision, page.angle, promptRegion]);
-  const preview = crop?.key === cropKey ? crop.image : '';
-  const validPrompt = isPromptCrop(promptRegion);
+  const inputKey = pageInputKey(batch, sourceIndex);
+  const input = preview?.inputKey === inputKey ? preview : null;
 
   useEffect(() => {
     const ctl = new AbortController();
-    // Probe a bounded sample locally. An explicit source/region choice always wins.
+    // Find a representative reference page unless the teacher already chose one.
     void (async () => {
       const sampled: { index: number; scan: ScanReport }[] = [];
       for (const i of representativePageIndices(batch, index)) {
@@ -281,10 +143,7 @@ function TemplateEditor({
       setScans((prev) => ({ ...prev, ...Object.fromEntries(sampled.map((s) => [s.index, s.scan])) }));
       if (sourceTouched.current) return;
       const best = chooseTemplatePage(batch, sampled);
-      const chosen = localTemplatePlan(batch, best, sampled.find((s) => s.index === best)?.scan);
       setSourceIndex(best);
-      if (!promptTouched.current) setPromptRegion(chosen.promptRegion);
-      if (!answerTouched.current) setAnswerRegion(chosen.answerRegion);
     })()
       .catch(() => {
         if (!ctl.signal.aborted) setScanError('纸面检查失败，可换页或使用教师资料。');
@@ -311,9 +170,6 @@ function TemplateEditor({
       .then((report) => {
         if (ctl.signal.aborted) return;
         setScans((prev) => ({ ...prev, [sourceIndex]: report }));
-        const proposed = localTemplatePlan(batch, sourceIndex, report);
-        if (!promptTouched.current) setPromptRegion(proposed.promptRegion);
-        if (!answerTouched.current) setAnswerRegion(proposed.answerRegion);
       })
       .catch(() => {
         if (!ctl.signal.aborted) setScanError('此页检查失败，可换页或使用教师资料。');
@@ -322,25 +178,10 @@ function TemplateEditor({
   }, [sourceIndex, page.angle, doc]);
 
   useEffect(() => {
-    setCropError('');
-    setCrop(null);
-    setVisibleCropKey('');
-    if (!aiOpen || !includeCrop || !validPrompt || plan.blank) return;
-    const ctl = new AbortController();
-    void renderCrop(doc.pdf, page, promptRegion, ctl.signal)
-      .then((image) => {
-        if (!ctl.signal.aborted) setCrop({ key: cropKey, image });
-      })
-      .catch(() => {
-        if (!ctl.signal.aborted) setCropError('裁片未生成，请调整题干区或换页。');
-      });
-    return () => ctl.abort();
-  }, [aiOpen, includeCrop, cropKey, validPrompt, plan.blank, doc]);
-  useEffect(() => {
     invalidate();
     restorePriorDraft();
     return () => requested.current?.abort();
-  }, [model, connected, connectionVersion, sourceIndex, page.revision, page.angle]);
+  }, [model, connected, connectionVersion, inputKey]);
   useEffect(() => {
     if (proposal) resultBox.current?.focus();
   }, [proposal]);
@@ -350,7 +191,6 @@ function TemplateEditor({
     if (!prior) return;
     beforeProposal.current = null;
     setDraft(prior.draft);
-    setAnswerRegion(prior.answer);
     setOrigin(prior.origin);
     setAdoptedRequest(undefined);
     setStatus('上次 AI 草案已撤回，已恢复此前的审阅内容。');
@@ -366,23 +206,10 @@ function TemplateEditor({
   function changeSource(i: number) {
     invalidate();
     sourceTouched.current = true;
-    promptTouched.current = false;
     setSourceIndex(i);
+    setEditingMask(false);
+    setPreview(null);
     setScanError('');
-    const local = localTemplatePlan(batch, i, scans[i]);
-    setPromptRegion(local.promptRegion);
-    if (!answerTouched.current) setAnswerRegion(local.answerRegion);
-  }
-  function editRegion(r: Region) {
-    invalidate();
-    sourceTouched.current = true;
-    if (area === 'prompt') {
-      promptTouched.current = true;
-      setPromptRegion(r);
-    } else {
-      answerTouched.current = true;
-      setAnswerRegion(r);
-    }
   }
   function changeDraft(patch: Partial<TemplateDraft>) {
     if (pending || proposal) invalidate();
@@ -392,22 +219,17 @@ function TemplateEditor({
   function changeCriterion(i: number, patch: Partial<Criterion>) {
     changeDraft({ criteria: draft.criteria.map((c, j) => (i === j ? { ...c, ...patch } : c)) });
   }
-  const canSend =
-    connected &&
-    !choosingPage &&
-    (!includeCrop || (Boolean(preview) && visibleCropKey === cropKey && Boolean(scans[sourceIndex]) && !plan.blank)) &&
-    (includeCrop || Boolean(materials.trim())) &&
-    isCrop(answerRegion);
+  const canSend = connected && (includePage
+    ? Boolean(input) && !editingMask && !choosingPage && Boolean(scans[sourceIndex]) && !plan.blank
+    : Boolean(materials.trim()));
   async function generate() {
     if (!canSend || requested.current) return;
     sourceTouched.current = true;
-    promptTouched.current = true;
-    answerTouched.current = true;
     const source: TemplateSource = {
       scoringEnabled: scoring,
-      crop: includeCrop ? { image: preview, region: { ...promptRegion } } : null,
+      crop: includePage && input ? { image: input.image, region: { ...FULL_PAGE }, inputKey: input.inputKey } : null,
       materials: materials.trim(),
-      answerRegion: { ...answerRegion },
+      answerRegion: null,
     };
     restorePriorDraft();
     const ctl = new AbortController();
@@ -434,12 +256,8 @@ function TemplateEditor({
   function acceptProposal() {
     if (!proposal) return;
     const candidate = proposal.draft;
-    beforeProposal.current = { draft, answer: answerRegion, origin };
+    beforeProposal.current = { draft, origin };
     setDraft(structuredClone(candidate));
-    if (candidate.answerRegion) {
-      setAnswerRegion({ ...candidate.answerRegion });
-      answerTouched.current = true;
-    }
     setOrigin('model');
     setAdoptedRequest(proposal.requestId);
     setProposal(null);
@@ -458,20 +276,18 @@ function TemplateEditor({
         throw new Error('满分待核，请填写 1 至 150 的整数。');
       if (scoring && !draft.criteria.length) throw new Error('请补充分项细则，或选择练习用细则。');
       const setup: SetupInput = {
-        task: { title: draft.title.trim(), prompt: draft.prompt.trim() },
+        task: { title: draft.title.trim(), prompt: draft.prompt.trim(), reviewGuidance: draft.reviewGuidance?.trim() || undefined },
         scoringEnabled: scoring,
         rubric: scoring ? draft.criteria : batch.setup.confirmed ? batch.setup.rubric : [],
-        region: answerRegion,
+        region: { ...FULL_PAGE },
       };
       checkSetup(setup, maximum);
-      if (!isCrop(answerRegion)) throw new Error('请只框作答区，不能使用整页。');
       onConfirm(setup, maximum, adoptedRequest);
     } catch (err) {
       setError(messageOf(err));
     }
   }
 
-  const currentRegion = area === 'prompt' ? promptRegion : answerRegion;
   const total = draft.criteria.reduce((sum, c) => sum + c.weight, 0);
   const statusTag = {
     teacher: '已保存任务',
@@ -521,6 +337,7 @@ function TemplateEditor({
           <span className="tpl-tag">AI 助手草案 · 待审阅</span>
           <h3>{proposal.draft.title || '题名待补'}</h3>
           <p className="tpl-prompt">{proposal.draft.prompt || '题干待补'}</p>
+          {proposal.draft.reviewGuidance && <p>批阅重点与例外 · {proposal.draft.reviewGuidance}</p>}
           {scoring && (
             <p>
               {proposal.draft.maximum === null ? '满分待核' : '满分 ' + proposal.draft.maximum + ' 分'} ·{' '}
@@ -572,12 +389,13 @@ function TemplateEditor({
         <section className="tpl-source" aria-label="模板来源">
           <div className="tpl-section-head">
             <h3>
-              <ScanLine size={16} /> 原稿选区
+              <ScanLine size={16} /> 参考页
             </h3>
             <label>
               来源页{' '}
               <select
                 aria-label="来源页"
+                disabled={editingMask || !includePage}
                 value={sourceIndex}
                 onChange={(e) => changeSource(Number(e.target.value))}
               >
@@ -589,59 +407,21 @@ function TemplateEditor({
               </select>
             </label>
           </div>
-          <div className="tpl-switch" aria-label="调整区域">
-            {(['prompt', 'answer'] as const).map((a) => (
-              <button key={a} type="button" aria-pressed={area === a} onClick={() => setArea(a)}>
-                调整{areaName(a)}
-              </button>
-            ))}
-          </div>
-          <PaperSelector
-            doc={doc}
-            page={page}
-            prompt={promptRegion}
-            answer={answerRegion}
-            active={area}
-            onChange={editRegion}
-          />
-          <p className="tpl-caption">
-            {choosingPage ? '正在本机寻找典型页。' : sourceTouched.current ? '' : '本机建议选区。'}
-            拖动重画{areaName(area)}。
-            {area === 'prompt' ? '只框题目，避开姓名和作答。' : '确认后用于同批次待批页。'}
-          </p>
-          <details className="tpl-coordinates">
-            <summary>精确坐标</summary>
-            <div className="tpl-edge-grid">
-              {edges.map((k) => (
-                <label key={k}>
-                  {edgeLabels[k]} (%)
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    aria-label={areaName(area) + edgeLabels[k] + '边界 (%)'}
-                    value={Math.round(currentRegion[k] * 1000) / 10}
-                    onChange={(e) => {
-                      if (e.target.value !== '' && Number.isFinite(e.target.valueAsNumber))
-                        editRegion({
-                          ...currentRegion,
-                          [k]: round(Math.min(100, Math.max(0, e.target.valueAsNumber)) / 100),
-                        });
-                    }}
-                  />
-                </label>
-              ))}
-            </div>
-          </details>
-          {!validPrompt && <p className="tpl-warning">请重画题干区，只框清晰可辨的题目文字。</p>}
-          {!isCrop(answerRegion) && (
-            <p className="tpl-warning">
-              {regionOk(answerRegion)
-                ? '请只框作答区，不能使用整页。'
-                : '请重画答题区，宽和高需各占纸面至少 20%。'}
-            </p>
-          )}
+          {includePage ? (
+            <>
+              <p className="tpl-caption">发送整页 · 第 {sourceIndex + 1} 页</p>
+              <PageMaskPreview key={sourceIndex} doc={doc} batch={batch} index={sourceIndex} cached={input}
+                onReady={setPreview} onUnavailable={() => setPreview(null)} onEditing={editing => {
+                  if (editing) sourceTouched.current = true;
+                  setEditingMask(editing);
+                }}
+                onChangeMasks={(i, masks) => {
+                  invalidate();
+                  sourceTouched.current = true;
+                  return onChangeMasks(i, masks);
+                }} />
+            </>
+          ) : <p className="tpl-caption">此次起草仅使用教师资料。</p>}
           {plan.blank ? (
             <p className="tpl-warning" role="status">
               第 {sourceIndex + 1} 页疑似空白，请换页或仅用教师资料。
@@ -659,7 +439,7 @@ function TemplateEditor({
           {aiOpen && (
             <section className="tpl-send" aria-label="起草材料预览">
               <h3>
-                <Crop size={16} /> 起草材料
+                <FileText size={16} /> 起草材料
               </h3>
               {connected && (
                 <p>模型 {model} · 推理强度 {effortLabel(requestEffort(model, reasoningEffort))} · OpenAI 按用量计费
@@ -668,40 +448,16 @@ function TemplateEditor({
               <label className="tpl-check">
                 <input
                   type="checkbox"
-                  checked={includeCrop}
+                  checked={includePage}
                   onChange={(e) => {
                     invalidate();
-                    setIncludeCrop(e.target.checked);
+                    setIncludePage(e.target.checked);
+                    setEditingMask(false);
+                    setPreview(null);
                   }}
                 />
-                附上题干裁片
+                附上参考页整图
               </label>
-              {includeCrop &&
-                (preview ? (
-                  <figure>
-                    <img
-                      key={cropKey}
-                      src={preview}
-                      alt="将发送的题干裁片"
-                      onLoad={() => setVisibleCropKey(cropKey)}
-                      onError={() => {
-                        setCrop(null);
-                        setVisibleCropKey('');
-                        setCropError('裁片无法显示，请调整题干区或仅用教师资料。');
-                      }}
-                    />
-                    <figcaption>第 {sourceIndex + 1} 页 · 题干区</figcaption>
-                  </figure>
-                ) : (
-                  <p role="status">
-                    {cropError ||
-                      (plan.blank
-                        ? '此页疑似空白，请换一页或取消勾选。'
-                        : validPrompt
-                          ? '正在准备裁片…'
-                          : '请调整题干区。')}
-                  </p>
-                ))}
               <label>
                 教师资料{' '}
                 <textarea
@@ -717,8 +473,8 @@ function TemplateEditor({
                 />
               </label>
               <p className="tpl-send-summary">
-                发送范围 · {includeCrop ? '1 张题干裁片' : '无图像'}
-                {materials.trim() ? '、教师资料' : ''}及答题区坐标，请先遮去身份信息。
+                发送范围 · {includePage ? '1 张整页 JPEG' : '仅教师资料'}
+                {includePage && materials.trim() && '、教师资料'}
               </p>
               {!connected ? (
                 <button
@@ -784,7 +540,7 @@ function TemplateEditor({
               </ul>
             )}
             {draft.uncertainties.length > 0 && (
-              <p className="tpl-caption">请对照左侧原页核对待补事项，在下方补齐批阅所需的题干后确认。</p>
+              <p className="tpl-caption">请对照原题核对待补事项，补齐批阅所需的题干后确认。</p>
             )}
             <div className="tpl-title-grid">
               <label>
@@ -827,6 +583,13 @@ function TemplateEditor({
                 placeholder="题干待补"
                 onChange={(e) => changeDraft({ prompt: e.target.value })}
               />
+            </label>
+            <label>
+              批阅重点与例外
+              <textarea aria-label="批阅重点与例外" rows={2} maxLength={1500}
+                value={draft.reviewGuidance ?? ''}
+                placeholder="例如保留印刷原句，侧重论证与例证"
+                onChange={e => changeDraft({ reviewGuidance: e.target.value })} />
             </label>
             {scoring && (
               <>
@@ -930,7 +693,7 @@ function TemplateEditor({
         <button type="button" className="outline" onClick={onClose}>
           关闭草案
         </button>
-        <button type="submit" className="primary" disabled={pending || Boolean(proposal)}>
+        <button type="submit" className="primary" disabled={pending || Boolean(proposal) || editingMask}>
           <Check size={16} />
           {scoring ? '确认任务、细则与模板' : '确认任务与模板'}
         </button>

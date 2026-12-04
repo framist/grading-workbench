@@ -24,6 +24,7 @@ export interface Basis {
 export interface Task {
   title: string;
   prompt: string;
+  reviewGuidance?: string;
 }
 export interface Criterion {
   id: string;
@@ -67,7 +68,7 @@ export interface Mark extends Region {
 }
 export interface Transcript {
   text: string;
-  origin: 'synthetic-fixture' | 'model-crop';
+  origin: 'synthetic-fixture' | 'model-crop' | 'model-page';
   review: string;
 }
 export interface CriterionSuggestion {
@@ -88,6 +89,8 @@ export interface AssistanceRequest {
   version: 1;
   basis: Basis;
   kind: 'demo' | 'photo' | 'upload';
+  /** Local-only mask geometry for rejecting unsupported paper marks. */
+  privacyMasks?: readonly Region[];
   setup: Setup;
   maxScore: number;
   scan: ScanReport;
@@ -98,6 +101,9 @@ export interface AssistanceResult {
   provider: 'offline-assistant-v1' | 'openai-sol-v1' | 'openai-responses-v2';
   model?: string;
   requestedModel?: string;
+  /** Present on new whole-page reviews. Older receipts predate task matching. */
+  taskMatch?: 'match' | 'mismatch' | 'uncertain';
+  taskEvidence?: string;
   usage?: import('./billing').Usage | null;
   scan: ScanReport;
   priority: 'normal' | 'review' | 'urgent';

@@ -38,7 +38,7 @@ async function inspectPhoto(blob: Blob) {
   const bytes = await blob.arrayBuffer();
   const id = await digest(bytes);
   if (id !== builtins[1].hash) throw new Error('照片与已发布的脱敏原稿不一致。');
-  // A screen-coordinate PDF allows the same crop, ink and review pipeline.
+  // A screen-coordinate PDF allows the same page rendering, ink and review pipeline.
   // The image aspect ratio is exact. This canvas has no physical calibration.
   const pdf = await PDFDocument.create();
   const image = await pdf.embedJpg(bytes);

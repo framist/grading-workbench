@@ -166,7 +166,6 @@
     align-items: center;
     flex-wrap: wrap;
   }
-  .desk-paper .stage-foot .template-toggle { min-height: 34px; }
   .desk-paper .paper-next {
     display: inline-flex;
     align-items: center;

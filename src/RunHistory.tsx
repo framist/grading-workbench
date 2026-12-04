@@ -4,7 +4,8 @@ import { effortLabel } from './responses';
 import type { Batch, Run } from './types';
 const decisionLabels = { adopted: '已采用', rejected: '已退回', manual: '人工处理' };
 function regionText(run: Run) {
-  if (!run.setup) return '旧版未记录';
+  if (run.inputScope === 'whole-page') return run.maskCount ? `整页 · 遮挡 ${run.maskCount} 处` : '整页';
+  if (!run.setup?.region) return '旧版未记录';
   const { x, y, x2, y2 } = run.setup.region;
   const percent = (n: number) => Math.round(n * 1000) / 10 + '%';
   return '左 ' + percent(x) + ' · 上 ' + percent(y) + ' · 右 ' + percent(x2) + ' · 下 ' + percent(y2);
@@ -62,18 +63,18 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
             <RequestCost usage={r.usage ?? r.result?.usage} />
           </dl>
           <details>
-            <summary>任务版本与裁片记录</summary>
+            <summary>任务版本与发送记录</summary>
             <dl>
               <dt>任务</dt>
               <dd>
                 {r.questionType} · 模板 v{r.basis.contextRevision} · 纸面 v{r.basis.pageRevision} ·{' '}
                 {r.promptVersion}
               </dd>
-              <dt>裁片</dt>
+              <dt>{r.inputScope === 'whole-page' ? '发送范围' : '原答题裁片'}</dt>
               <dd>
                 {regionText(r)} · {r.basis.angle}°
               </dd>
-              <dt>裁片 SHA-256</dt>
+              <dt>图像 SHA-256</dt>
               <dd>{r.cropHash ?? '旧版未记录'}</dd>
               <dt>请求推理强度</dt><dd>{effortLabel(r.reasoningEffort)}</dd>
               <dt>轮次 ID</dt>
@@ -91,6 +92,7 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
               <summary>当次题干与评分标准</summary>
               <p>{r.setup.task.title}</p>
               <pre>{r.setup.task.prompt}</pre>
+              {r.setup.task.reviewGuidance && <p>批阅要求 · {r.setup.task.reviewGuidance}</p>}
               <ul>
                 {scoring && r.setup.scoringEnabled !== false && r.setup.rubric.map((c) => (
                   <li key={c.id}>

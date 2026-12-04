@@ -6,16 +6,12 @@ import type { TemplateSource } from './templateDraft';
 import { draftTemplate, requestEffort, ReviewResponseError } from './responses';
 import { templateInstructions, taskOnlyInstructions, TEMPLATE_PROMPT_VERSION } from './protocol';
 import { digest } from './catalog';
+import { FULL_PAGE, pageImageHash, pageInputKey } from './pageInput';
 import { displayAngle } from './model';
 import { reviseSetup } from './assistance';
 
 const changed = () => new Error('批次、模板或 API 配置已改变，请重新预览并起草。');
 const hashText = (s: string) => digest(new TextEncoder().encode(s).buffer);
-function cropDigest(url: string) {
-  const bytes = Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0));
-  return digest(bytes.buffer);
-}
-
 export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) {
   const pending = useRef<AbortController | null>(null);
   const adoptable = useRef<{ id: string; batch: Batch; config: ApiConfig } | null>(null);
@@ -31,7 +27,8 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
     if (!current || !credentials.key || desk.busy || desk.blocked) throw changed();
     const { batch, doc } = current;
     const page = batch.pages[index];
-    if (!page || panelSignal.aborted) throw changed();
+    if (!page || panelSignal.aborted || (source.crop && source.crop.inputKey !== pageInputKey(batch, index)))
+      throw changed();
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, panelSignal]);
     pending.current = controller;
@@ -65,13 +62,14 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
     };
     signal.addEventListener('abort', onAbort, { once: true });
     try {
-      const cropHash = source.crop ? await cropDigest(source.crop.image) : null;
+      const cropHash = source.crop ? await pageImageHash(source.crop.image) : null;
       const reasoningEffort = requestEffort(credentials.model, credentials.reasoningEffort);
       const inputHash = await hashText(
         JSON.stringify({
           cropHash,
           scoringEnabled: source.scoringEnabled !== false,
-          questionRegion: source.crop?.region ?? null,
+          inputScope: source.crop ? 'whole-page' : 'text-only',
+          questionRegion: source.crop ? { ...FULL_PAGE } : null,
           materials: source.materials,
           answerRegion: source.answerRegion,
           model: credentials.model,
@@ -95,7 +93,9 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
         pageRevision: page.revision,
         setupRevision: batch.setup.revision,
         angle: displayAngle(page),
-        questionRegion: source.crop?.region ?? null,
+        inputScope: source.crop ? 'whole-page' : 'text-only',
+        maskCount: source.crop ? (page.privacyMasks?.length ?? 0) : 0,
+        questionRegion: source.crop ? { ...FULL_PAGE } : null,
         answerRegion: source.answerRegion,
         materials: source.materials,
         cropHash,

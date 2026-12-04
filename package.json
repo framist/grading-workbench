@@ -9,6 +9,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test",
     "test:browser": "node scripts/browser-check.mjs",
+    "test:geometry": "node scripts/stage-pdfjs.mjs && node scripts/page-geometry.mjs",
     "typecheck": "tsc --noEmit"
   },
   "engines": {

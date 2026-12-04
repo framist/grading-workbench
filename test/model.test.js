@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newBatch, changePage, pageApproval, approved, applyProposal, setMaxScore, rotatePage,
-  correctionBounds, exportManifest, validateBinding, displaySize, displayAngle
+  correctionBounds, exportManifest, validateBinding, displaySize, displayAngle, setPrivacyMasks
 } from '../src/model.ts';
 
 const a4={width:595.2756,height:841.8898,rotate:0,printSafe:true};
@@ -112,4 +112,29 @@ test('feedback pages require a teacher decision, support direct confirmation and
   assert.throws(() => exportManifest({ ...scored, kind:'photo' }, pdfId, [a4], 'red'), /标定/);
   const unsafe = pageApproval({ ...batch([cropped]), setup: off.setup }, 0);
   assert.throws(() => exportManifest(unsafe, pdfId, [cropped], 'red'), /完整标准纸面/);
+});
+
+test('privacy masks are page-local, included in revision checks, copied and rotated with the displayed paper', () => {
+  const base = verified(batch([a4,preRotated]),1,17);
+  const first = {x:.125,y:.25,x2:.375,y2:.75};
+  const masks = [first];
+  const withMask = setPrivacyMasks(base,1,masks);
+  assert.equal(base.pages[1].privacyMasks,undefined);
+  assert.equal(withMask.pages[0],base.pages[0]);
+  assert.ok(withMask.pages[1].revision > base.pages[1].revision);
+  assert.equal(approved(withMask.pages[1],withMask),false);
+  assert.equal(setPrivacyMasks(withMask,1,[{...first}]),withMask);
+  assert.notEqual(withMask.pages[1].privacyMasks[0],first);
+  const once = rotatePage(withMask,1);
+  assert.deepEqual(once.pages[1].privacyMasks,[{x:.25,y:.125,x2:.75,y2:.375}]);
+  const fullTurn = rotatePage(rotatePage(rotatePage(once,1),1),1);
+  assert.deepEqual(fullTurn.pages[1].privacyMasks,[first]);
+  assert.doesNotThrow(()=>validateBinding(once,pdfId,[a4,preRotated]));
+  assert.deepEqual(setPrivacyMasks(once,1,[]).pages[1].privacyMasks,[]);
+  for (const invalid of [null,[null],[{...first,x:-.01}],[{...first,y2:NaN}],[{...first,x2:first.x}]]) {
+    assert.throws(()=>setPrivacyMasks(base,1,invalid),/遮挡/);
+    assert.throws(()=>changePage(base,1,{privacyMasks:invalid}),/遮挡/);
+    const damaged={...base,pages:[base.pages[0],{...base.pages[1],privacyMasks:invalid}]};
+    assert.throws(()=>validateBinding(damaged,pdfId,[a4,preRotated]),/遮挡/);
+  }
 });

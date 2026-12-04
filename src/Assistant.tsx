@@ -12,14 +12,14 @@ import type {
   ReviewOptions,
   Tool,
 } from './types';
-import { batchReviewSummary, jobDisplay, regionOk } from './assistance.ts';
+import { batchReviewSummary, jobDisplay } from './assistance.ts';
 import { approved, displayAngle, displaySize, MARK_KINDS, scoreOk } from './model.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
 
 type Placement = Region & { kind: Exclude<Tool, 'select'>; label: string };
 
-export const PRIORITY_LABEL = { normal: '正常顺序', review: '建议优先复核', urgent: '优先检查扫描' };
+export const PRIORITY_LABEL = { normal: '正常顺序', review: '建议优先复核', urgent: '优先核对原页' };
 export const QUALITY_LABEL = { ok: '未见明显扫描异常', check: '建议人工检查', poor: '疑似异常' };
 export const JOB_LABEL = {
   queued: '排队中',
@@ -30,71 +30,7 @@ export const JOB_LABEL = {
   cancelled: '已取消',
 };
 export const ACTION_LABEL = { adopted: '已采用', rejected: '已退回', manual: '人工处理' };
-const pct = (n: number) => Math.round(n * 1000) / 10;
 const edges = ['x', 'y', 'x2', 'y2'] as const;
-
-export function RegionOutline({ region, label = '答题框' }: { region: Region; label?: string }) {
-  if (!regionOk(region)) return null;
-  return (
-    <div
-      className="region-outline"
-      aria-label={label}
-      style={{
-        left: `${pct(region.x)}%`,
-        top: `${pct(region.y)}%`,
-        width: `${pct(region.x2 - region.x)}%`,
-        height: `${pct(region.y2 - region.y)}%`,
-      }}
-    >
-      <span>{label}</span>
-    </div>
-  );
-}
-
-export function RegionPreview({
-  doc,
-  p,
-  region,
-  label,
-}: {
-  doc: DocumentView;
-  p: Page;
-  region: Region;
-  label?: string;
-}) {
-  const canvas = useRef<HTMLCanvasElement>(null),
-    [status, setStatus] = useState('加载纸面…');
-  const { width, height } = displaySize(p);
-  useEffect(() => {
-    let running = true,
-      task: RenderTask | undefined;
-    (async () => {
-      try {
-        const source = await doc.pdf.getPage(p.sourceIndex + 1);
-        if (!running || !canvas.current) return;
-        task = makeRender(source, canvas.current, p, 370 / width);
-        await task.promise;
-        if (running) setStatus('');
-      } catch {
-        if (running) setStatus('纸面预览暂不可用。');
-      }
-    })();
-    return () => {
-      running = false;
-      task?.cancel();
-    };
-  }, [p.id, p.angle, doc, width]);
-  return (
-    <figure className="region-preview">
-      <div className="region-paper" style={{ aspectRatio: `${width} / ${height}` }}>
-        <canvas ref={canvas} aria-label={`原稿第 ${p.sourceIndex + 1} 页`} />
-        <RegionOutline region={region} label={label} />
-        {status && <div className="region-placeholder">{status}</div>}
-      </div>
-      <figcaption>原稿第 {p.sourceIndex + 1} 页</figcaption>
-    </figure>
-  );
-}
 
 function EvidenceList({ report }: { report: ScanReport }) {
   return (
@@ -420,7 +356,7 @@ function PageSuggestions({
             ? '先确认本批次任务。'
             : batch.kind === 'demo'
               ? '查看这页的固定建议，或用自己的 Key 重新批阅。'
-              : '使用 AI 助手批阅所选答题裁片，也可以保留人工批阅。'}
+              : '使用 AI 助手批阅所选整页，也可以保留人工批阅。'}
         </p>
       )}
       {!frozen && !(hasOnlineQueue && queue) && (

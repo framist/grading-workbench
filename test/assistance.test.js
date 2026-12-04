@@ -5,14 +5,15 @@ import {createHash} from 'node:crypto';
 import {newBatch,changePage,approved,pageApproval} from '../src/model.ts';
 import {
   assistedNew,basisFor,basisCurrent,checkStoredAssist,reviseSetup,suggestSetup,suggestedRubric,
-  setJob,gateMessage,decide,jobDisplay,DEMO_REGION,markedChange,validateResult,withAssist
+  setJob,gateMessage,decide,jobDisplay,markedChange,validateResult,withAssist
 } from '../src/assistance.ts';
 import {analyzeScan} from '../src/scan.ts';
 import {offlineProvider,runQueue} from '../src/provider.ts';
 const asset=JSON.parse(readFileSync(new URL('../public/demo/results.json',import.meta.url),'utf8'));
+const legacyRegion = { x: 0.073, y: 0.42, x2: 0.931, y2: 0.917 };
 const meta={width:595.2756,height:841.8898,rotate:0,printSafe:true};
 const scan={width:meta.width,height:meta.height,inkCoverage:.12,contrast:190,borderInk:.005,rotationHint:'none',
-  quality:'ok',proposedRegion:DEMO_REGION,evidence:[{title:'练习纸面',detail:'Synthetic metric only',origin:'local-geometry'}]};
+  quality:'ok',proposedRegion:legacyRegion,evidence:[{title:'练习纸面',detail:'Synthetic metric only',origin:'local-geometry'}]};
 const create=(kind='demo')=>assistedNew(newBatch(asset.sha256,'practice.pdf',kind,[meta,meta]));
 function setupBatch(kind='demo'){
   const b=create(kind);
@@ -36,7 +37,10 @@ test('scoring draft is exactly budget-balanced for all totals; meaningful prompt
   const report=suggestedRubric(25,'Survey','Describe a survey with data.');
   assert.match(report[0].guidance,/数据/);
   assert.throws(()=>reviseSetup(create('upload'),suggestSetup({kind:'upload',maxScore:25})),/真实题名/);
-  assert.throws(()=>reviseSetup(create(),{...suggestSetup({kind:'demo',maxScore:25}),region:{x:.8,y:.7,x2:.1,y2:.2}}),/答题框/);
+  const draft = suggestSetup({kind:'demo',maxScore:25});
+  const legacy = reviseSetup(create(), {...draft,region:{x:.8,y:.7,x2:.1,y2:.2}});
+  assert.deepEqual(legacy.setup.region,{x:0,y:0,x2:1,y2:1});
+  assert.ok(reviseSetup(create(), {task:draft.task,rubric:draft.rubric}).setup.confirmed);
   assert.match(gateMessage(create(),create().pages[0]),/先在/);
 });
 test('adoption records a reason but never overwrites teacher scores, verifies orientation, or auto-approves',async()=>{
@@ -74,9 +78,22 @@ test('stale / wrong-source results, changed rubric, manual reject and reopened p
   const upload=await offlineProvider(asset.pages).run(Request(setupBatch('upload'),0));
   assert.equal(upload.transcript,null);assert.equal(upload.grade,null);assert.deepEqual(upload.ink,[]);
   const rewritten=await offlineProvider(asset.pages).run(Request(b,0));
-  assert.equal(rewritten.grade,null);assert.ok(rewritten.transcript);
+  assert.equal(rewritten.grade, null);
+  assert.equal(rewritten.transcript, null);
+  assert.deepEqual(rewritten.ink, []);
+  assert.match(rewritten.notes.join(' '), /不匹配/);
   const shifted=await offlineProvider(asset.pages).run({...Request(setupBatch(),0),setup:{...setupBatch().setup,region:{x:.4,y:.4,x2:.85,y2:.85}}});
-  assert.equal(shifted.transcript,null);assert.deepEqual(shifted.ink,[]);
+  assert.deepEqual(shifted.transcript, result.transcript);
+  assert.deepEqual(shifted.ink, result.ink);
+  assert.deepEqual(shifted.grade, result.grade);
+  const custom = setupBatch();
+  const customGuidance = await offlineProvider(asset.pages).run({
+    ...Request(custom, 0),
+    setup: {...custom.setup, task: {...custom.setup.task, reviewGuidance: '只评连贯性。'}},
+  });
+  assert.deepEqual(customGuidance.transcript, result.transcript);
+  assert.equal(customGuidance.grade, null);
+  assert.deepEqual(customGuidance.ink, []);
 });
 test('compatibility preserves previously approved v0 records without pretending they used assistance',()=>{
   const old=newBatch('legacy','legacy.pdf','upload',[meta]);
@@ -85,7 +102,7 @@ test('compatibility preserves previously approved v0 records without pretending 
   assert.equal(version.setup.legacy,true);assert.equal(version.pages[0].aid.decision,null);
   assert.equal(approved(version.pages[0],25),true);
 });
-test('scanner flags blank, mixed and incomplete geometry, returns a template candidate only when supported',()=>{
+test('scanner flags blank pages, mixed sizes and unsafe print geometry without proposing a crop',()=>{
   function pattern(width,height,fn){
     const data=new Uint8ClampedArray(width*height*4);
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -96,9 +113,9 @@ test('scanner flags blank, mixed and incomplete geometry, returns a template can
   const empty=analyzeScan(pattern(150,200,()=>255),meta);
   assert.equal(empty.quality,'poor');assert.equal(empty.proposedRegion,null);
   const typed=pattern(150,200,(x,y)=>y>50&&y<160&&y%11<=2&&x>18&&x<132?42:250);
-  const row=analyzeScan(typed,meta);assert.equal(row.quality,'ok');assert.ok(row.proposedRegion);
-  assert.ok(row.proposedRegion.y<.3&&row.proposedRegion.y2>.72);
-  const mixed=analyzeScan(typed,{width:meta.height,height:meta.width,printSafe:false},{baselineSize:meta,region:DEMO_REGION});
+  const row=analyzeScan(typed,meta);assert.equal(row.quality,'ok');assert.equal(row.proposedRegion,null);
+  assert.ok(row.evidence.every(e=>!e.title.includes('答题框')));
+  const mixed=analyzeScan(typed,{width:meta.height,height:meta.width,printSafe:false},{baselineSize:meta});
   assert.equal(mixed.rotationHint,'check-quarter-turn');assert.ok(mixed.evidence.find(e=>e.title==='套印禁止'));
 });
 test('100 job bounded queue continues past four independent errors and can cancel safely',async()=>{
@@ -143,4 +160,36 @@ test('scoring changes revoke approval and old runs while preserving teacher ink,
   assert.equal(on.pages[0].score, 19);
   assert.deepEqual(on.pages[0].aid.criterionScores, saved.pages[0].aid.criterionScores);
   assert.equal(checkStoredAssist(on), on);
+});
+
+test('opening or reconfirming a legacy task never rebases prior ink or approvals on an obsolete crop', () => {
+  let b = setupBatch();
+  const mark = {id:'legacy',kind:'underline',x:.1,y:.4,x2:.3,y2:.4,label:'',note:'',excerpt:''};
+  b = pageApproval(changePage(b,0,{score:18,marks:[mark]}),0);
+  b.setup.region = {...legacyRegion};
+  delete b.setup.task.reviewGuidance;
+  const before = structuredClone(b);
+  assert.equal(checkStoredAssist(b), b);
+  assert.equal(reviseSetup(b, {...b.setup, task:{...b.setup.task,reviewGuidance:''}, region:{x:0,y:0,x2:1,y2:1}}), b);
+  assert.deepEqual(b,before);
+  const next = reviseSetup(b, {...b.setup, task:{...b.setup.task,reviewGuidance:'Check these verb forms.'}});
+  assert.equal(next.setup.task.reviewGuidance,'Check these verb forms.');
+  assert.ok(next.setup.revision > b.setup.revision);
+  assert.equal(approved(next.pages[0],next),false);
+  assert.deepEqual(next.pages[0].marks,[mark]);
+  assert.throws(() => reviseSetup(b, {...b.setup, task:{...b.setup.task, reviewGuidance:'a'.repeat(1501)}}), /1500/);
+});
+
+test('per-page task mismatch and uncertainty cannot carry a score, transcript, position or ink for adoption', async () => {
+  const req = Request(setupBatch(),0);
+  const fixture = await offlineProvider(asset.pages).run(req);
+  for (const taskMatch of ['mismatch','uncertain']) {
+    const result = {...fixture, provider:'openai-responses-v2', taskMatch, taskEvidence:'Different prompt.',
+      transcript:null, grade:null, scoreSpot:null, ink:[]};
+    assert.doesNotThrow(()=>validateResult(result,req));
+    for (const extra of [{grade:fixture.grade}, {ink:fixture.ink}, {scoreSpot:{x:.1,y:.2}},
+      {transcript:{...fixture.transcript, origin:'model-page'}}, {taskEvidence:'x'.repeat(251)}]) {
+      assert.throws(()=>validateResult({...result,...extra},req));
+    }
+  }
 });
