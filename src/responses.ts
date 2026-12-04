@@ -1,7 +1,15 @@
 import type { Usage } from './types';
 import { interpretReview } from './interpret.ts';
 import { checkSetup, regionOk } from './assistance.ts';
-import { gradeSchema, gradeInstructions, setupSchema, setupInstructions } from './protocol.ts';
+import {
+  gradeSchema,
+  gradeInstructions,
+  setupSchema,
+  setupInstructions,
+  templateSchema,
+  templateInstructions,
+} from './protocol.ts';
+import { parseTemplateDraft, validateTemplateSource, type TemplateSource } from './templateDraft.ts';
 import type { AssistanceRequest, Task, Region, Criterion } from './provider-contract';
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
 export const PROMPT_VERSION = 'essay-review/v2';
@@ -112,6 +120,7 @@ async function request(
   settings: Options,
 ) {
   const model = settings.model ?? DEFAULT_MODEL;
+  const signal = settings.signal;
   const body = JSON.stringify({
     model,
     store: false,
@@ -127,6 +136,7 @@ async function request(
   const data: Envelope = await res.json().catch(() => {
     throw new Error('服务返回了无效响应。');
   });
+  signal?.throwIfAborted();
   const usage = usageOf(data);
   if (data?.status !== 'completed' || !Array.isArray(data.output))
     throw new ReviewResponseError('响应未完成，请检查此次用量。', usage);
@@ -149,6 +159,7 @@ async function request(
   return {
     value,
     usage,
+    requestedModel: model,
     model:
       typeof data.model === 'string' && validModel(data.model) && data.model !== key.trim()
         ? data.model
@@ -163,7 +174,7 @@ export async function gradeCrop(
 ) {
   if (!req.setup.confirmed || !isCrop(req.setup.region) || !image.startsWith('data:image/jpeg;base64,'))
     throw new Error('请先确认题目、作答裁片与费用。');
-  const { value, usage, model } = await request(
+  const { value, usage, model, requestedModel } = await request(
     key,
     'essay_review',
     gradeSchema,
@@ -181,7 +192,7 @@ export async function gradeCrop(
     return {
       ...interpretReview(req, value, usage),
       model,
-      requestedModel: settings.model ?? DEFAULT_MODEL,
+      requestedModel,
     };
   } catch (e) {
     throw new ReviewResponseError(e instanceof Error ? e.message : '模型建议未通过校验。', usage);
@@ -219,4 +230,39 @@ export async function draftRubric(key: string, task: Task, max: number, settings
     region: { x: 0, y: 0, x2: 1, y2: 1 },
   };
   return { setup: checkSetup(setup, max), usage, model };
+}
+
+function boxCoordinates(r: Region | null) {
+  return r ? { x: r.x, y: r.y, x2: r.x2, y2: r.y2 } : null;
+}
+
+/** Only receives the approved source displayed in the drafting dialog. */
+export async function draftTemplate(key: string, source: TemplateSource, settings: Options = {}) {
+  validateTemplateSource(source);
+  const consented: TemplateSource = {
+    materials: source.materials,
+    crop: source.crop && { region: boxCoordinates(source.crop.region)!, image: source.crop.image },
+    answerRegion: boxCoordinates(source.answerRegion),
+  };
+  const text = JSON.stringify({
+    materials: consented.materials,
+    promptRegion: consented.crop?.region ?? null,
+    answerCandidate: consented.answerRegion ? { id: 'local', region: consented.answerRegion } : null,
+  });
+  const content: Content[] = [{ type: 'input_text', text }];
+  if (consented.crop)
+    content.push({ type: 'input_image', image_url: consented.crop.image, detail: 'high' });
+  const { value, usage, model, requestedModel } = await request(
+    key,
+    'batch_template_draft',
+    templateSchema,
+    templateInstructions,
+    content,
+    settings,
+  );
+  try {
+    return { draft: parseTemplateDraft(value, consented), usage, model, requestedModel };
+  } catch (e) {
+    throw new ReviewResponseError(e instanceof Error ? e.message : '草案未通过校验，请重试。', usage);
+  }
 }

@@ -1,14 +1,15 @@
-import { useState, useEffect, useRef } from 'react';
-import { KeyRound, ScanLine } from 'lucide-react';
-import { renderCrop } from './pdf.ts';
-import { DEFAULT_MODEL, testConnection, validModel, isCrop } from './responses.ts';
-import { messageOf, type Batch, type DocumentView } from './types';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronRight, KeyRound, ScanLine } from 'lucide-react';
 import { approved } from './model.ts';
+import { renderCrop } from './pdf.ts';
+import { DEFAULT_MODEL, isCrop, testConnection, validModel } from './responses.ts';
+import { messageOf, type Batch, type DocumentView } from './types';
 
 export interface ApiConfig {
   key: string;
   model: string;
 }
+
 export function ConnectionPanel({
   config,
   onSave,
@@ -18,28 +19,31 @@ export function ConnectionPanel({
   onSave: (c: ApiConfig) => void;
   onClear: () => void;
 }) {
-  const [key, setKey] = useState(config.key),
-    [model, setModel] = useState(config.model),
-    [accept, setAccept] = useState(Boolean(config.key));
-  const [status, setStatus] = useState(''),
-    [testing, setTesting] = useState(false);
+  const [key, setKey] = useState(config.key);
+  const [model, setModel] = useState(config.model);
+  const [status, setStatus] = useState('');
+  const [testing, setTesting] = useState(false);
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => current.current?.abort(), []);
+
   function invalidate() {
     current.current?.abort();
     current.current = null;
     setStatus('');
     setTesting(false);
   }
-  const valid =
-    !!key.trim() && !/\s/.test(key.trim()) && validModel(model.trim()) && model.trim() !== key.trim();
+
+  const keyInvalid = /\s/.test(key.trim());
+  const modelInvalid = !!model.trim() && (!validModel(model.trim()) || model.trim() === key.trim());
+  const valid = !!key.trim() && !!model.trim() && !keyInvalid && !modelInvalid;
+
   async function test() {
     invalidate();
     const ctl = new AbortController();
     current.current = ctl;
     setTesting(true);
     try {
-      const msg = await testConnection(key, { model: model.trim(), signal: ctl.signal });
+      const msg = await testConnection(key.trim(), { model: model.trim(), signal: ctl.signal });
       if (!ctl.signal.aborted) setStatus(msg);
     } catch (e) {
       if (!ctl.signal.aborted) setStatus(messageOf(e));
@@ -47,12 +51,13 @@ export function ConnectionPanel({
       if (current.current === ctl) setTesting(false);
     }
   }
+
   return (
     <form
       className="setup-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid && accept) onSave({ key: key.trim(), model: model.trim() });
+        if (valid) onSave({ key: key.trim(), model: model.trim() });
       }}
     >
       <label className="reason-label">
@@ -63,6 +68,8 @@ export function ConnectionPanel({
           autoCapitalize="none"
           spellCheck={false}
           maxLength={600}
+          aria-invalid={keyInvalid || undefined}
+          aria-describedby={keyInvalid ? 'key-validation key-memory' : 'key-memory'}
           value={key}
           onChange={(e) => {
             invalidate();
@@ -70,15 +77,23 @@ export function ConnectionPanel({
           }}
         />
       </label>
-      <p className="assist-hint">
-        Key 只在本标签页内存中使用，刷新即清除。请在可信设备使用可撤销的限权 Key。
+      {keyInvalid && (
+        <p id="key-validation" role="alert">
+          Key 中含有空格，请重新粘贴。
+        </p>
+      )}
+      <p className="assist-hint" id="key-memory">
+        Key 仅存在本标签页内存中，刷新即清除。
       </p>
       <label className="reason-label">
         OpenAI 模型 ID
         <input
           autoComplete="off"
+          autoCapitalize="none"
           spellCheck={false}
           maxLength={200}
+          aria-invalid={modelInvalid || undefined}
+          aria-describedby={modelInvalid ? 'model-validation' : undefined}
           value={model}
           placeholder={DEFAULT_MODEL}
           onChange={(e) => {
@@ -87,27 +102,35 @@ export function ConnectionPanel({
           }}
         />
       </label>
-      <p className="assist-hint">
-        默认 {DEFAULT_MODEL}。可输入项目有权使用的模型。批阅需要图像输入和结构化输出能力。
+      {modelInvalid && (
+        <p id="model-validation" role="alert">
+          请填写 OpenAI 模型 ID。此处只接受模型名称。
+        </p>
+      )}
+      <div className="connection-test">
+        <button type="button" className="outline" disabled={!valid || testing} onClick={test}>
+          <KeyRound size={15} aria-hidden="true" />
+          {testing ? '正在测试…' : '测试连接'}
+        </button>
+        <span className="assist-hint">仅向 OpenAI 查询模型信息，无需发送卷面。</span>
+      </div>
+      <p className="assist-hint connection-status" role="status">
+        {testing ? '正在查询模型…' : status}
       </p>
-      <button type="button" className="outline" disabled={!valid || testing} onClick={test}>
-        <KeyRound size={15} />
-        {testing ? '正在测试…' : '测试连接'}
-      </button>
-      <p className="assist-hint" role="status" aria-live="polite">
-        {status || '仅向 OpenAI 查询模型元数据，不发送题干或图像，不发起推理。'}
-      </p>
-      <label className="assist-check">
-        <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
-        我了解客户端风险，在可信浏览器中使用自己的限权 Key。
-      </label>
+      <details className="run-history">
+        <summary>如何选择模型与 Key</summary>
+        <p>
+          使用可信设备和可撤销的项目 Key。起草和批阅需要支持图像输入与结构化输出的模型。限权 Key
+          可跳过模型信息检查，直接启用。
+        </p>
+      </details>
       <footer className="assist-actions">
         {config.key && (
           <button className="outline" type="button" onClick={onClear}>
             断开并清除 Key
           </button>
         )}
-        <button className="primary" disabled={!valid || !accept}>
+        <button className="primary" disabled={!valid}>
           在本标签页启用
         </button>
       </footer>
@@ -121,142 +144,245 @@ export interface AuthorizedCrop {
   pageRevision: number;
   setupRevision: number;
 }
-export function ConsentPanel({
-  batch,
-  doc,
-  index,
-  onStart,
-  onSetup,
-}: {
+
+interface ConsentProps {
   batch: Batch;
   doc: DocumentView;
   index: number;
   onStart: (c: AuthorizedCrop[]) => void;
   onSetup: () => void;
-}) {
-  const [all, setAll] = useState(false),
-    [seen, setSeen] = useState(false);
-  const [crops, setCrops] = useState<AuthorizedCrop[]>([]),
-    [current, setCurrent] = useState(0),
-    [error, setError] = useState('');
-  const [viewed, setViewed] = useState<number[]>([]);
-  useEffect(() => {
-    const ctl = new AbortController();
-    setSeen(false);
-    setCrops([]);
-    setViewed([]);
-    setCurrent(0);
-    setError('');
-    if (!batch.setup.confirmed || !isCrop(batch.setup.region)) return;
-    const indices = all
-      ? batch.pages
-          .filter((p) => !approved(p, batch.maxScore) && !p.aid.decision)
-          .map((p) => p.sourceIndex)
-      : [index];
-    (async () => {
-      const result: AuthorizedCrop[] = [];
-      for (const i of indices) {
-        const p = batch.pages[i];
-        const image = await renderCrop(doc.pdf, p, batch.setup.region, ctl.signal);
-        result.push({ index: i, image, pageRevision: p.revision, setupRevision: batch.setup.revision });
-      }
-      if (!ctl.signal.aborted) {
-        setCrops(result);
-        setViewed(result.length ? [0] : []);
-      }
-    })().catch((e) => {
-      if (!ctl.signal.aborted) setError(messageOf(e));
-    });
-    return () => ctl.abort();
-  }, [doc, batch, index, all]);
-  if (!batch.setup.confirmed || !isCrop(batch.setup.region))
+}
+
+export function ConsentPanel(props: ConsentProps) {
+  const { batch, doc, index, onSetup } = props;
+  if (!batch.setup.confirmed || !isCrop(batch.setup.region)) {
     return (
       <>
-        <p>请先确认题干、细则，并框选纸面中的作答区域。</p>
+        <p>先确认本批次的任务与答题框，再选择批阅页。</p>
         <button className="primary" onClick={onSetup}>
           打开任务与模板
         </button>
       </>
     );
+  }
+  const revision = [doc.id, batch.id, batch.instance, batch.revision, batch.setup.revision, index];
+  return <AnswerSelection key={JSON.stringify(revision)} {...props} />;
+}
+
+type Scope = 'one' | 'all' | 'custom';
+
+function AnswerSelection({ batch, doc, index, onSetup, onStart }: ConsentProps) {
+  const [scope, setScope] = useState<Scope>('one');
+  const [custom, setCustom] = useState<number[]>([index]);
+  const pending = batch.pages
+    .filter((page) => !approved(page, batch.maxScore) && !page.aid.decision)
+    .map((page) => page.sourceIndex);
+  const indices = scope === 'one' ? [index] : scope === 'all' ? pending : custom;
+
+  function togglePage(pageIndex: number, include: boolean) {
+    setCustom((selected) =>
+      include
+        ? [...selected, pageIndex].sort((left, right) => left - right)
+        : selected.filter((i) => i !== pageIndex),
+    );
+  }
+
   return (
     <div className="api-send">
-      <p>发送本次题干、评分细则与下方裁片。请检查题干和各页裁片中的姓名、学号等身份信息。</p>
-      <details className="run-history">
-        <summary>查看将发送的题干与细则</summary>
-        <strong>{batch.setup.task.title}</strong>
-        <pre>{batch.setup.task.prompt}</pre>
-        <ul>
-          {batch.setup.rubric.map((c) => (
-            <li key={c.id}>
-              {c.label} · {c.weight} 分 · {c.guidance}
-            </li>
-          ))}
-        </ul>
-      </details>
       {batch.kind !== 'photo' && (
         <label className="reason-label">
           批阅范围
-          <select value={all ? 'all' : 'one'} onChange={(e) => setAll(e.target.value === 'all')}>
+          <select value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
             <option value="one">当前页</option>
-            <option value="all">全部待处理页</option>
+            <option value="all">全部待处理页（{pending.length}）</option>
+            <option value="custom">手动选择页</option>
           </select>
         </label>
       )}
-      {crops.length > 0 && (
-        <>
-          <label className="reason-label">
-            预览待发送页
-            <select
-              value={current}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                setCurrent(n);
-                setViewed((v) => Array.from(new Set([...v, n])));
-                setSeen(false);
-              }}
-            >
-              {crops.map((v, i) => (
-                <option key={v.index} value={i}>
-                  第 {v.index + 1} 页
-                </option>
-              ))}
-            </select>
-          </label>
-          <img className="api-crop" src={crops[current].image} alt="将发送的答题框裁片" />
-        </>
+      {scope === 'custom' && (
+        <fieldset className="answer-page-picker">
+          <legend>选择批阅页</legend>
+          <div className="answer-page-grid">
+            {batch.pages.map((page) => (
+              <label key={page.sourceIndex}>
+                <input
+                  type="checkbox"
+                  aria-label={`选择第 ${page.sourceIndex + 1} 页`}
+                  checked={custom.includes(page.sourceIndex)}
+                  onChange={(e) => togglePage(page.sourceIndex, e.target.checked)}
+                />
+                第 {page.sourceIndex + 1} 页
+              </label>
+            ))}
+          </div>
+        </fieldset>
       )}
-      {error && <p role="alert">{error}</p>}
-      <p>
-        已预览 {viewed.length} / {crops.length}{' '}
-        页，每页一次请求，按项目用量计费。已发请求取消后仍可能计费。请求使用 <code>store:false</code>。
+      {indices.length ? (
+        <CropReview
+          key={`${scope}:${indices.join(',')}`}
+          batch={batch}
+          doc={doc}
+          indices={indices}
+          onSetup={onSetup}
+          onStart={onStart}
+        />
+      ) : (
+        <p role="status">
+          {scope === 'custom' ? '请选择至少一页。' : '待处理页已全部完成，可手动选页再批阅。'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function CropReview({
+  batch,
+  doc,
+  indices,
+  onSetup,
+  onStart,
+}: Omit<ConsentProps, 'index'> & { indices: number[] }) {
+  const [index, setIndex] = useState(indices[0]);
+  const [attempt, setAttempt] = useState(0);
+  const [crop, setCrop] = useState<AuthorizedCrop | null>(null);
+  const [error, setError] = useState('');
+  const [viewed, setViewed] = useState<number[]>([]);
+  const [consent, setConsent] = useState(false);
+  const cache = useRef(new Map<number, AuthorizedCrop>());
+  const page = batch.pages[index];
+  const { region, revision: setupRevision } = batch.setup;
+  useEffect(() => {
+    const ctl = new AbortController();
+    setError('');
+    const cached = cache.current.get(index);
+    setCrop(cached ?? null);
+    if (!cached) {
+      renderCrop(doc.pdf, page, region, ctl.signal)
+        .then((image) => {
+          if (ctl.signal.aborted) return;
+          const next = { index, image, pageRevision: page.revision, setupRevision };
+          cache.current.set(index, next);
+          setCrop(next);
+        })
+        .catch((cause: unknown) => {
+          if (!ctl.signal.aborted) setError(messageOf(cause));
+        });
+    }
+    return () => ctl.abort();
+  }, [attempt, doc.pdf, index, page, region, setupRevision]);
+
+  function preview(next: number) {
+    setConsent(false);
+    setCrop(null);
+    setError('');
+    setIndex(next);
+  }
+
+  function recordPreview() {
+    setViewed((seen) => (seen.includes(index) ? seen : [...seen, index]));
+  }
+
+  function handleImageError() {
+    cache.current.delete(index);
+    setViewed((seen) => seen.filter((i) => i !== index));
+    setConsent(false);
+    setCrop(null);
+    setError('裁片无法显示。');
+  }
+
+  const nextUnseen = indices.find((i) => i !== index && !viewed.includes(i));
+  const ready = viewed.length === indices.length && !error;
+  const current = crop?.index === index ? crop : null;
+  function send() {
+    if (!consent || !ready) return;
+    const authorized = indices.flatMap((i) => cache.current.get(i) ?? []);
+    if (authorized.length === indices.length) onStart(authorized);
+  }
+
+  return (
+    <>
+      <div className="crop-page-nav">
+        <label className="reason-label">
+          预览待发送页
+          <select value={index} onChange={(e) => preview(Number(e.target.value))}>
+            {indices.map((i) => (
+              <option key={i} value={i}>
+                第 {i + 1} 页
+              </option>
+            ))}
+          </select>
+        </label>
+        {nextUnseen !== undefined && (
+          <button
+            className="outline"
+            disabled={!viewed.includes(index)}
+            onClick={() => preview(nextUnseen)}
+          >
+            下一张裁片 <ChevronRight size={15} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {current && (
+        <img
+          className="api-crop"
+          src={current.image}
+          alt="将发送的答题框裁片"
+          onLoad={recordPreview}
+          onError={handleImageError}
+        />
+      )}
+      {error ? (
+        <p role="alert">
+          第 {index + 1} 页 · {error}{' '}
+          <button className="outline" onClick={() => setAttempt((n) => n + 1)}>
+            重试裁片
+          </button>
+        </p>
+      ) : (
+        !current && <p role="status">正在提取第 {index + 1} 页裁片…</p>
+      )}
+      <p className="crop-count" role="status">
+        已预览 {viewed.length} / {indices.length} 页
       </p>
-      <p className="assist-hint">
-        相同题干、细则和裁片可以重新生成类似建议。措辞、分数和红笔位置可能随模型和轮次变化。
-      </p>
+      <details className="run-history">
+        <summary>查看将发送的题干与细则</summary>
+        <strong>
+          {batch.setup.task.title} · 满分 {batch.maxScore}
+        </strong>
+        <pre>{batch.setup.task.prompt}</pre>
+        <ul>
+          {batch.setup.rubric.map((criterion) => (
+            <li key={criterion.id}>
+              {criterion.label} · {criterion.weight} 分 · {criterion.guidance}
+            </li>
+          ))}
+        </ul>
+        <p>
+          请求使用 <code>store: false</code>
+          。取消会停止后续页，已发出的请求仍可能计费。同一套题干、细则和裁片可生成类似建议，逐轮的分数与批注可能不同。
+        </p>
+      </details>
+      <p>向 OpenAI 发送题干、评分细则和所选作答裁片，每页一次，按用量计费。</p>
       <label className="assist-check">
         <input
           type="checkbox"
-          checked={seen}
-          disabled={!crops.length || viewed.length !== crops.length}
-          onChange={(e) => setSeen(e.target.checked)}
+          checked={consent}
+          disabled={!ready}
+          onChange={(e) => setConsent(e.target.checked)}
         />
         {batch.kind === 'photo'
-          ? '我已核对这张早期实卷裁片，拥有本次单页传输权限，授权向 OpenAI 发送并同意费用。'
-          : '我已核对所选页答题框，确认无身份信息，授权发送给 OpenAI 并同意本次费用。'}
+          ? '我已核对这张实卷裁片及题干无身份信息，有权授权发送给 OpenAI，并同意本次费用。'
+          : '我已核对题干与裁片无身份信息，授权发送给 OpenAI，并同意本次费用。'}
       </label>
       <footer className="assist-actions">
         <button className="outline" onClick={onSetup}>
           调整题干或裁剪框
         </button>
-        <button
-          className="primary"
-          disabled={!seen || !crops.length || viewed.length !== crops.length}
-          onClick={() => onStart(crops)}
-        >
-          <ScanLine size={16} />
-          发送 {crops.length} 页并生成建议
+        <button className="primary" disabled={!consent || !ready} onClick={send}>
+          <ScanLine size={16} aria-hidden="true" />
+          发送 {indices.length} 页并生成建议
         </button>
       </footer>
-    </div>
+    </>
   );
 }

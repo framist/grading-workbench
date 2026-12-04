@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTemplateGeneration } from './useTemplateGeneration';
 import { basisCurrent, basisFor, jobDisplay, onlyUnreviewed, setJob } from './assistance.ts';
 import { displaySize } from './model.ts';
 import { sampleScan } from './pdf.ts';
@@ -39,6 +40,8 @@ export function useAssistant(desk: Desk) {
   const work = useRef<AbortController | null>(null),
     [progress, setProgress] = useState<Progress | null>(null);
   const activeTasks = useRef<Basis[]>([]);
+  const templates = useTemplateGeneration(desk, config);
+  const [connectionVersion, setConnectionVersion] = useState(0);
   useEffect(() => {
     let live = true;
     getSetting<string>('model')
@@ -51,11 +54,13 @@ export function useAssistant(desk: Desk) {
       .catch((e) => desk.notify(messageOf(e), true));
     return () => {
       live = false;
+      templates.cancel();
       work.current?.abort();
       config.current.key = '';
     };
   }, []);
   function stop() {
+    templates.cancel();
     if (!work.current) return;
     work.current.abort();
     work.current = null;
@@ -85,6 +90,7 @@ export function useAssistant(desk: Desk) {
   function configure(next: ApiConfig) {
     stop();
     config.current = next;
+    setConnectionVersion((v) => v + 1);
     setModel(next.model);
     setConnected(!!next.key);
     void setSetting('model', next.model).catch((e) => desk.notify(messageOf(e), true));
@@ -94,6 +100,7 @@ export function useAssistant(desk: Desk) {
       credentials = config.current;
     if (!initial || !initial.batch.setup.confirmed || work.current || desk.blocked || desk.busy) return;
     if (crops && !credentials.key) return;
+    templates.cancel();
     const { batch, doc } = initial;
     const indices = crops
       ? crops.map((c) => c.index)
@@ -216,5 +223,5 @@ export function useAssistant(desk: Desk) {
       }
     }
   }
-  return { config, model, connected, configure, stop, progress, run };
+  return { config, model, connected, connectionVersion, configure, stop, progress, run, templates };
 }

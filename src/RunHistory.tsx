@@ -42,28 +42,31 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
                 ? new Date(r.startedAt).toLocaleString('zh-CN', { hour12: false })
                 : '旧版未记录'}
             </dd>
-            <dt>任务</dt>
+            <dt>教师决定</dt>
             <dd>
-              {r.questionType} · 模板 v{r.basis.contextRevision} · 纸面 v{r.basis.pageRevision} ·{' '}
-              {r.promptVersion}
+              {r.decision ? decisionLabels[r.decision.status] + ' · ' + r.decision.reason : '尚未采用'}
             </dd>
-            <dt>状态</dt>
-            <dd>
-              {r.decision
-                ? decisionLabels[r.decision.status] + ' · ' + r.decision.reason
-                : '本轮未记录采用决定'}
-            </dd>
-            <dt>裁片</dt>
-            <dd>
-              {regionText(r)} · {r.basis.angle}°
-            </dd>
-            <dt>裁片 SHA-256</dt>
-            <dd>{r.cropHash ?? '旧版未记录'}</dd>
-            <dt>轮次 ID</dt>
-            <dd>{r.basis.attemptId}</dd>
             <dt>用量</dt>
             <dd>{describeUsage(r)}</dd>
           </dl>
+          <details>
+            <summary>任务版本与裁片记录</summary>
+            <dl>
+              <dt>任务</dt>
+              <dd>
+                {r.questionType} · 模板 v{r.basis.contextRevision} · 纸面 v{r.basis.pageRevision} ·{' '}
+                {r.promptVersion}
+              </dd>
+              <dt>裁片</dt>
+              <dd>
+                {regionText(r)} · {r.basis.angle}°
+              </dd>
+              <dt>裁片 SHA-256</dt>
+              <dd>{r.cropHash ?? '旧版未记录'}</dd>
+              <dt>轮次 ID</dt>
+              <dd>{r.basis.attemptId}</dd>
+            </dl>
+          </details>
           {r.instructions && (
             <details>
               <summary>当次系统提示词</summary>

@@ -97,6 +97,7 @@ export async function getSource(key: string): Promise<Source | null> {
   return { batch, blob };
 }
 export interface BatchSummary {
+  title?: string;
   id: string;
   fileName: string;
   count: number;
@@ -113,7 +114,8 @@ export async function listBatches() {
         return;
       }
       const b = cursor.value as Batch;
-      if (b.kind === 'upload') uploads.push({ id: b.id, fileName: b.fileName, count: b.pages.length });
+      if (b.kind === 'upload')
+        uploads.push({ id: b.id, title: b.displayTitle, fileName: b.fileName, count: b.pages.length });
       cursor.continue();
     };
   });

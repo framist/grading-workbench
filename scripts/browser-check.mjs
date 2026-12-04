@@ -1,13 +1,15 @@
 import {verifyAssistant,verifyMigration} from './v2-browser.mjs';
+import {verifyTemplateFlow} from './template-browser.mjs';
 
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve,extname} from 'node:path';
 import {PDFDocument,PDFName,PDFDict,rgb,degrees} from 'pdf-lib';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const dist=resolve('dist');
+const dist=resolve(process.env.QA_DIST || 'dist');
 const output=process.env.QA_DIR || resolve(tmpdir(),'essay-browser-qa');
 await mkdir(output,{recursive:true});
 const type={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript',
@@ -25,9 +27,7 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
-let browser;
-try {
-  browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
+async function verifyDesk(browser, root) {
   const errors=[], outgoing=[],failed=[];
   async function listen(page){
     await page.route('**/*',route=>{const url=new URL(route.request().url());return url.origin===origin||['blob:','data:'].includes(url.protocol)?route.continue():route.abort();});
@@ -37,7 +37,6 @@ try {
   }
   const page=await browser.newPage({viewport:{width:1440,height:960}});
   await listen(page);
-  const root=origin+prefix;
   const score=page.getByLabel('本页得分');
   const box=page.getByLabel('已核对页码与正向');
   const approve=page.getByRole('button',{name:'确认本页',exact:true});
@@ -73,7 +72,8 @@ try {
   await archive.close();
   assert.equal(await score.inputValue(),'');
   const btn=(name)=>page.getByRole('button',{name,exact:true});
-  await page.getByRole('button',{name:'任务与模板'}).click();
+  await page.getByRole('button',{name:'任务与模板',exact:true}).click();
+  if (await page.getByLabel('批次满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
   await btn('确认任务、细则与模板').click();
   await page.getByRole('button',{name:/验页与方向/}).click();await btn('检查未完成的页').click();
   await page.getByText('已检查 5 / 5 页',{exact:true}).waitFor();await btn('关闭').click();
@@ -174,8 +174,9 @@ try {
   await waitPaper();
   await text(page.locator('.stage-foot'),'176.4 × 246.9 mm · 180°');
   assert.equal(await box.isChecked(),false);
-  await page.getByRole('button',{name:'任务与模板'}).click();
+  await page.getByRole('button',{name:'任务与模板',exact:true}).click();
   await page.getByLabel('题名',{exact:true}).fill('Test');await page.getByLabel('完整题干').fill('Write an essay about studying.');
+  if (await page.getByLabel('批次满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
   await btn('确认任务、细则与模板').click();
   const manual=async()=>{await btn('AI 助手').click();await page.getByLabel('备注或处理理由').fill('Manual verification.');await btn('保留人工批阅').click();await btn('关闭').click();};
   await manual();
@@ -199,7 +200,7 @@ try {
   // Reimporting identical bytes under another filename preserves the same reviews.
   await exporter.waitFor();
   await page.locator('input[type=file]').setInputFiles({name:'duplicate-different-name.pdf',mimeType:'application/pdf',buffer:Buffer.from(synthetic)});
-  await page.locator('.batch-heading h2').getByText('check-order',{exact:true}).waitFor();
+  await page.locator('.batch-heading h2').getByText('Test',{exact:true}).waitFor();
   await page.getByText('已打开上传批次，保留原 PDF 页序。',{exact:true}).waitFor();
   assert.equal(await score.inputValue(),'17');
 
@@ -217,8 +218,35 @@ try {
   assert.equal(await mobile.getByLabel('本页得分').inputValue(),'');
   await mobile.screenshot({path:resolve(output,'mobile-review.png'),fullPage:true});
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);assert.deepEqual(outgoing,[]);
-  await verifyAssistant({browser,origin,root,output});
-  for(const activeDemo of [false,true])await verifyMigration({browser,root,activeDemo});
+}
+let browser;
+try {
+  browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
+  const root=origin+prefix;
+  const cases = {
+    desk: () => verifyDesk(browser,root),
+    grading: () => verifyAssistant({browser,origin,root,output}),
+    migration: async () => {
+      for(const activeDemo of [false,true]) await verifyMigration({browser,root,activeDemo});
+    },
+    templates: () => verifyTemplateFlow({browser,origin,root,output}),
+  };
+  const names = process.argv.slice(2);
+  for (const name of names.length ? names : Object.keys(cases)) {
+    assert.ok(Object.hasOwn(cases, name), 'Unknown browser suite: ' + name);
+    await cases[name]();
+  }
+  if (!names.length) {
+    const files=['home-desktop.png','home-320.png','assistant-390.png','approved-crop-390.png',
+      'annotated.pdf','red.pdf','mixed.pdf','mock-audit.json','template-mock-audit.json'];
+    const artifacts=Object.fromEntries(await Promise.all(files.map(async name => [
+      name, createHash('sha256').update(await readFile(resolve(output,name))).digest('hex'),
+    ])));
+    await writeFile(resolve(output,'browser-receipt.json'),JSON.stringify({
+      completedAt:new Date().toISOString(), chromium:browser.version(), route:prefix, passed:Object.keys(cases),
+      network:'local Pages-subpath server, intercepted model metadata and Responses, external DNS blocked', artifacts,
+    },null,2));
+  }
   console.log('Chromium E2E passed. Artifacts: '+output);
 } finally {
   await browser?.close();

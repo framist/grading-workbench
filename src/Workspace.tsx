@@ -19,7 +19,6 @@ import {
   LoaderCircle,
   MousePointer2,
   PenLine,
-  ShieldCheck,
   Sparkles,
   Strikethrough,
   Trash2,
@@ -84,6 +83,11 @@ export const ICONS = {
   score: PenLine,
 };
 const STATUS = { approved: '已确认', checked: '已核页', pending: '待复核' };
+const SCORE_ORIGIN = {
+  preset: '教师采用 · 合成预设',
+  model: '教师采用 · 模型建议',
+  teacher: '教师填写',
+};
 
 const bounded = (n: number) => Math.max(0, Math.min(1, n));
 
@@ -160,11 +164,11 @@ export function PageRail({
     <aside className={'rail panel' + (panelHidden ? ' mobile-hide' : '')} aria-label="批次页序">
       <div className="rail-head">
         <h2>
-          批次页序<span className="counter">{String(batch.pages.length).padStart(2, '0')}</span>
+          批次页序
         </h2>
       </div>
       <div className="progress-row">
-        <span>复核进度</span>
+        <span>已确认</span>
         <strong>
           {n}
           <small> / {batch.pages.length} 页</small>
@@ -187,7 +191,7 @@ export function PageRail({
                 <RailThumb doc={doc} p={p} />
                 <span className="page-line">
                   <strong>第 {String(i + 1).padStart(2, '0')} 页</strong>
-                  <small>{p.reference || '原始扫描页'}</small>
+                  {p.reference && <small>{p.reference}</small>}
                   <span className={'state ' + status}>
                     <i />
                     {STATUS[status]}
@@ -378,7 +382,7 @@ export function Paper({
           />
           {showRegion && ready && <RegionOutline region={batch.setup.region} />}
           {!ready && (
-            <div className="paper-loading">
+            <div className="paper-loading" role="status">
               <LoaderCircle className="spin" size={22} /> 正在渲染纸面
             </div>
           )}
@@ -418,7 +422,7 @@ function MarkCard({
         </span>
         <span>
           <strong>{m.excerpt || MARK_KINDS[m.kind]}</strong>
-          <small>{m.excerpt ? MARK_KINDS[m.kind] : '纸面标记'}</small>
+          {m.excerpt && <small>{MARK_KINDS[m.kind]}</small>}
         </span>
         <ChevronDown aria-hidden="true" size={15} />
       </button>
@@ -480,6 +484,7 @@ export function Review({
   }, [p.id, p.score]);
   const scoreInvalid = scoreText.trim() !== '' && !scoreOk(Number(scoreText), batch.maxScore);
   const markCount = p.marks.length;
+  const fixedSuggestion = job?.result?.provider === 'offline-assistant-v1' && batch.kind === 'demo';
   const gate = gateMessage(batch, p, queueActive);
   function updateScore(v: string) {
     setScoreText(v);
@@ -505,17 +510,9 @@ export function Review({
         <div className="score-card">
           <div>
             <label htmlFor="teacher-score">本页得分</label>
-            <small>
-              {p.score === null
-                ? '由教师填写或采用建议'
-                : p.aid.scoreOrigin === 'preset'
-                  ? '教师采用 · 合成预设'
-                  : p.aid.scoreOrigin === 'model'
-                    ? '教师采用 · 模型建议'
-                    : p.aid.scoreOrigin === 'teacher'
-                      ? '教师填写'
-                      : '已保存的教师评分'}
-            </small>
+            {p.score !== null && (
+              <small>{(p.aid.scoreOrigin && SCORE_ORIGIN[p.aid.scoreOrigin]) || '已保存的教师评分'}</small>
+            )}
           </div>
           <div className="score-field">
             <input
@@ -535,9 +532,9 @@ export function Review({
           </div>
         </div>
         {scoreInvalid && <p className="field-error">请输入 0–{batch.maxScore} 分，步长 0.5。</p>}
-        <div className="assistant-inline">
+        <div className="assistant-inline" aria-live="polite">
           <div>
-            <strong>本页建议</strong>
+            <strong>{fixedSuggestion ? '固定演示建议' : '本页建议'}</strong>
             <small>
               {p.aid.decision && (!job || job.basis.attemptId === p.aid.decision.attemptId)
                 ? ACTION_LABEL[p.aid.decision.status]
@@ -550,7 +547,7 @@ export function Review({
             <Sparkles size={14} /> AI 助手
           </button>
         </div>
-        <button className="outline rerun wide" onClick={onRerun} disabled={!interact || queueActive}>
+        <button className="rerun" onClick={onRerun} disabled={!interact || queueActive}>
           <Sparkles size={15} />
           用我的 Key 重新批阅
         </button>
@@ -567,17 +564,17 @@ export function Review({
           </details>
         )}
         <div className="papercheck">
-          <label htmlFor={scopedId}>
+          <label htmlFor={scopedId} title={gate || undefined}>
             <input
               type="checkbox"
               checked={p.checked}
               id={scopedId}
+              aria-description={gate || undefined}
               disabled={!interact || !ready || !!gate}
               onChange={(e) => change({ checked: e.target.checked })}
             />
             <span>
               <strong>已核对页码与正向</strong>
-              <small>{gate || '由教师亲自核对第几张纸和当前显示方向。'}</small>
             </span>
           </label>
         </div>
@@ -597,9 +594,6 @@ export function Review({
             </button>
           )}
         </div>
-        {markCount === 0 && (
-          <p className="mark-empty">还没有标记。选择纸面上方的批注工具，即可画线、圈画或写入文字。</p>
-        )}
         <div className="mark-stack">
           {p.marks.map((m) => (
             <MarkCard
@@ -620,7 +614,7 @@ export function Review({
         </div>
         <details className="teacher-transcript">
           <summary>
-            教师转写 <small>{p.aid.transcript ? '已录入，非导出内容' : '手工记录，可选'}</small>
+            教师转写{p.aid.transcript && <small> · 已录入</small>}
           </summary>
           <textarea
             aria-label="教师转写"
@@ -629,7 +623,7 @@ export function Review({
             value={p.aid.transcript}
             disabled={!interact}
             onChange={(e) => change({ aid: { ...p.aid, transcript: e.target.value } })}
-            placeholder="核对纸面后录入。真实扫描件不会被自动转写。"
+            placeholder="录入转写内容（仅工作台）"
           />
         </details>
         <label className="overall">
@@ -638,7 +632,7 @@ export function Review({
             rows={2}
             value={p.comment}
             maxLength={300}
-            placeholder="记录想留给下一轮复核的话…"
+            placeholder="填写评语"
             disabled={!interact}
             onChange={(e) => change({ comment: e.target.value })}
           />
@@ -669,9 +663,6 @@ export function Review({
             <Check size={19} /> 确认本页
           </button>
         )}
-        <div className="review-note">
-          <ShieldCheck size={14} /> 修改评分或批注后需要重新确认
-        </div>
       </div>
     </aside>
   );

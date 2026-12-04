@@ -45,6 +45,11 @@ export function useDesk() {
       if (next === current.batch) return true;
       live.current = { ...current, batch: next };
       setSession(live.current);
+      if (next.kind === 'upload' && current.batch.displayTitle !== next.displayTitle) {
+        setBatches((items) =>
+          items.map((item) => (item.id === next.id ? { ...item, title: next.displayTitle } : item)),
+        );
+      }
       setPending((n) => n + 1);
       writes.current = writes.current
         .then(async () => {

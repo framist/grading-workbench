@@ -23,11 +23,12 @@ import {
 import { Directory } from './registry';
 import { assetUrl, builtin } from './catalog';
 import { useDesk } from './useDesk';
-import { useAssistant, scanPage } from './useAssistant';
+import { useAssistant } from './useAssistant';
 import { ConnectionPanel, ConsentPanel } from './ApiPanels';
-import { draftRubric } from './responses.ts';
+import { TemplatePanel } from './TemplatePanel';
+import { TemplateHistory } from './TemplateHistory';
 import { BoardLogo, ICONS, Modal, PageRail, Paper, Review } from './Workspace';
-import { CoordinatesPanel, IntakePanel, SetupPanel, SuggestionPanel } from './Assistant';
+import { CoordinatesPanel, IntakePanel, SuggestionPanel } from './Assistant';
 import { RunHistory } from './RunHistory';
 import {
   approved,
@@ -41,14 +42,7 @@ import {
   rotatePage,
   sourceTitle,
 } from './model.ts';
-import {
-  batchReviewSummary,
-  decide,
-  gateMessage,
-  jobDisplay,
-  markedChange,
-  reviseSetup,
-} from './assistance.ts';
+import { batchReviewSummary, decide, gateMessage, jobDisplay, markedChange } from './assistance.ts';
 import { buildPDF, calibrationPDF, download } from './pdf.ts';
 import { getSource } from './store';
 import type { Mark } from './provider-contract';
@@ -78,7 +72,8 @@ function App() {
     p = batch?.pages[index];
   const [modal, setModal] = useState<Dialog>(null),
     [afterSetup, setAfterSetup] = useState(false),
-    [afterConnect, setAfterConnect] = useState(false);
+    [afterConnect, setAfterConnect] = useState<'grade' | 'template' | null>(null);
+  const [batchMenuOpen, setBatchMenuOpen] = useState(false);
   const [screen, setScreen] = useState('paper'),
     [tool, setTool] = useState<Tool>('select'),
     [zoom, setZoom] = useState(1);
@@ -100,6 +95,7 @@ function App() {
     setZoom(1);
     setScreen('paper');
     setModal(null);
+    setBatchMenuOpen(false);
     setShowRegion(false);
   }, [doc, batch?.instance]);
   function choose(i: number) {
@@ -162,20 +158,78 @@ function App() {
     setAfterSetup(thenReview);
     setModal('setup');
   }
-  function confirmSetup(v: SetupInput, max: number) {
-    ai.stop();
-    if (commit((b) => reviseSetup(b, v, max))) {
+  function confirmSetup(v: SetupInput, max: number, requestId?: string) {
+    const current = desk.live.current;
+    if (!current || current.doc !== doc || current.batch !== batch)
+      throw new Error('批次已更新，请重新打开任务与模板。');
+    const adopted = ai.templates.adopt(current.batch, v, max, requestId);
+    if (commit(() => adopted)) {
+      ai.stop();
       setShowRegion(true);
-      setModal(afterSetup ? 'consent' : null);
-    }
+      if (afterSetup && !ai.connected) {
+        setAfterConnect('grade');
+        setModal('connect');
+      } else setModal(afterSetup ? 'consent' : null);
+    } else throw new Error('本机保存未完成，请关闭面板查看保存状态。');
   }
   function beginReview() {
-    if (!ai.connected) {
-      setAfterConnect(true);
+    if (!batch?.setup.confirmed) settings(true);
+    else if (!ai.connected) {
+      setAfterConnect('grade');
       setModal('connect');
-    } else if (!batch?.setup.confirmed) settings(true);
-    else setModal('consent');
+    } else setModal('consent');
   }
+  function openReviewForm() {
+    setScreen('review');
+    requestAnimationFrame(() =>
+      document.getElementById('review-panel')?.scrollIntoView({ block: 'nearest' }),
+    );
+  }
+  function nextStep() {
+    if (!batch || !p) return null;
+    if (n === batch.pages.length)
+      return { status: `${n} 页均已确认`, label: '导出已确认批次', act: startExport };
+    if (!batch.setup.confirmed)
+      return {
+        status: '任务与模板待确认',
+        label: batch.kind === 'upload' ? '起草任务与模板' : '查看固定任务草案',
+        act: () => settings(),
+      };
+    if (ai.progress)
+      return {
+        status: `已处理 ${ai.progress.done} / ${ai.progress.total} 页`,
+        label: '查看批阅进度',
+        act: () => setModal('assist'),
+      };
+    if (approved(p, batch.maxScore))
+      return {
+        status: `已确认 ${n} / ${batch.pages.length} 页`,
+        label: '前往待复核页',
+        act: nextReview,
+      };
+    if (
+      p.aid.decision?.contextRevision === batch.setup.revision &&
+      (!job || p.aid.decision.attemptId === job.basis.attemptId || job.status === 'stale')
+    )
+      return { status: `第 ${index + 1} 页待教师确认`, label: '核对本页记录', act: openReviewForm };
+    if (job?.status === 'ready' || job?.status === 'failed')
+      return {
+        status: job.status === 'ready' ? `第 ${index + 1} 页建议已就绪` : '本页批阅未完成',
+        label: job.status === 'ready' ? '复核批阅建议' : '查看原因并重试',
+        act: () => setModal('assist'),
+      };
+    if (batch.kind === 'demo' && !ai.connected)
+      return {
+        status: '已确认模板 · 合成预设可用',
+        label: '打开本页预设建议',
+        act: () => {
+          setModal('assist');
+          void ai.run(true);
+        },
+      };
+    return { status: '任务与模板已确认', label: '批阅所选页', act: beginReview };
+  }
+  const step = nextStep();
   function startExport() {
     setPhysical(false);
     setTestPrint(false);
@@ -225,7 +279,7 @@ function App() {
             <button
               className="outline"
               onClick={() => {
-                setAfterConnect(false);
+                setAfterConnect(null);
                 setModal('connect');
               }}
             >
@@ -267,9 +321,20 @@ function App() {
             <header className="batch-heading">
               <div>
                 <p>当前批次</p>
-                <h2>{builtin(session.key)?.title ?? sourceTitle(batch.fileName)}</h2>
+                <h2>
+                  {builtin(session.key)?.title ?? batch.displayTitle ?? sourceTitle(batch.fileName)}
+                </h2>
               </div>
-              <nav aria-label="批次操作">
+              <button
+                type="button"
+                className="outline batch-menu-trigger"
+                aria-expanded={batchMenuOpen}
+                aria-controls="batch-actions"
+                onClick={() => setBatchMenuOpen((open) => !open)}
+              >
+                批次操作 <Settings2 size={14} />
+              </button>
+              <nav id="batch-actions" aria-label="批次操作" className={batchMenuOpen ? 'menu-open' : ''}>
                 {builtin(session.key) && (
                   <button className="outline" onClick={() => setModal('reference')}>
                     <BookOpen size={15} />
@@ -291,16 +356,25 @@ function App() {
                 >
                   用我的 Key 重新批阅
                 </button>
-                <button className="primary" disabled={!interact} onClick={startExport}>
+                <button className="outline" disabled={!interact} onClick={startExport}>
                   <ArrowDownToLine size={15} />
                   导出批次
                 </button>
               </nav>
             </header>
+            {step && (
+              <div className="workflow-next">
+                <span role="status">{step.status}</span>
+                <button className="primary next-step" disabled={!interact} onClick={step.act}>
+                  {step.label} <ArrowRight size={16} />
+                </button>
+              </div>
+            )}
             <div className="mobile-tabs" aria-label="工作区视图">
               <button
                 type="button"
                 className={screen === 'queue' ? 'active' : ''}
+                aria-pressed={screen === 'queue'}
                 onClick={() => setScreen('queue')}
               >
                 页序 {n}/{batch.pages.length}
@@ -308,6 +382,7 @@ function App() {
               <button
                 type="button"
                 className={screen === 'paper' ? 'active' : ''}
+                aria-pressed={screen === 'paper'}
                 onClick={() => setScreen('paper')}
               >
                 扫描页
@@ -315,6 +390,7 @@ function App() {
               <button
                 type="button"
                 className={screen === 'review' ? 'active' : ''}
+                aria-pressed={screen === 'review'}
                 onClick={() => setScreen('review')}
               >
                 复核表单
@@ -473,11 +549,6 @@ function App() {
                     · {displayAngle(p)}°
                   </span>
                 </div>
-                <div className="mobile-cta">
-                  <button type="button" className="primary wide" onClick={() => setScreen('review')}>
-                    打开本页复核 <ArrowRight size={16} />
-                  </button>
-                </div>
               </section>
               <Review
                 key={session.key + (batch.instance ?? '') + p.id}
@@ -581,19 +652,25 @@ function App() {
         </Modal>
       )}
       {modal === 'connect' && (
-        <Modal name="配置 AI 助手" onClose={() => setModal(null)}>
+        <Modal
+          name="配置 AI 助手"
+          onClose={() => setModal(afterConnect === 'template' ? 'setup' : null)}
+        >
           <ConnectionPanel
             config={ai.config.current}
             onSave={(c) => {
               ai.configure(c);
-              if (afterConnect && batch) {
-                if (batch.setup.confirmed) setModal('consent');
-                else settings(true);
-              } else setModal(null);
+              setModal(
+                afterConnect === 'template'
+                  ? 'setup'
+                  : afterConnect === 'grade' && batch
+                    ? 'consent'
+                    : null,
+              );
             }}
             onClear={() => {
               ai.configure({ key: '', model: ai.model });
-              setModal(null);
+              setModal(afterConnect === 'template' ? 'setup' : null);
             }}
           />
         </Modal>
@@ -601,33 +678,41 @@ function App() {
       {modal === 'consent' && batch && doc && ai.connected && (
         <Modal name="确认本次裁片与费用" onClose={() => setModal(null)}>
           <ConsentPanel
+            key={ai.connectionVersion}
             batch={batch}
             doc={doc}
             index={index}
             onSetup={() => settings(true)}
             onStart={(crops) => {
+              if (!crops.some((crop) => crop.index === index) && crops.length) choose(crops[0].index);
               setModal('assist');
               void ai.run(false, crops);
             }}
           />
         </Modal>
       )}
-      {modal === 'setup' && session && batch && doc && p && (
+      {(modal === 'setup' || (modal === 'connect' && afterConnect === 'template')) && batch && doc && (
         <Modal name="任务与模板" wide onClose={() => setModal(null)}>
-          <SetupPanel
+          <TemplatePanel
+            key={batch.instance ?? doc.id}
             batch={batch}
             doc={doc}
-            p={p}
-            onAnalyze={(signal) => scanPage(session, index, signal, null)}
-            onCloudDraft={
-              ai.connected
-                ? (task, max, signal) =>
-                    draftRubric(ai.config.current.key, task, max, { signal, model: ai.model })
-                : null
-            }
+            index={index}
+            model={ai.model}
+            connectionVersion={ai.connectionVersion}
+            connected={ai.connected}
+            onConnect={() => {
+              setAfterConnect('template');
+              setModal('connect');
+            }}
+            onGenerate={(source, i, signal) => {
+              if (ai.progress) throw new Error('当前批阅仍在进行，请等候完成或在 AI 助手中停止本轮。');
+              return ai.templates.generate(source, i, signal);
+            }}
             onConfirm={confirmSetup}
             onClose={() => setModal(null)}
           />
+          <TemplateHistory batch={batch} />
         </Modal>
       )}
       {modal === 'intake' && batch && (
@@ -640,6 +725,11 @@ function App() {
             onRunOne={() => void ai.run(true)}
             onStop={ai.stop}
             onSelect={choose}
+            onViewPage={(i) => {
+              choose(i);
+              setModal(null);
+              setScreen('paper');
+            }}
             onReview={() => setModal('assist')}
             onSetup={() => settings()}
           />
@@ -647,8 +737,11 @@ function App() {
       )}
       {modal === 'assist' && batch && doc && p && (
         <Modal name="AI 助手" wide onClose={() => setModal(null)}>
-          <RunHistory batch={batch} index={index} active={!!ai.progress} />
-          <button className="primary" disabled={!!ai.progress || !interact} onClick={beginReview}>
+          <button
+            className={job?.status === 'ready' ? 'outline' : 'primary'}
+            disabled={!!ai.progress || !interact}
+            onClick={beginReview}
+          >
             <Sparkles size={15} />
             用我的 Key 重新批阅
           </button>
@@ -671,11 +764,11 @@ function App() {
             }}
             onSetup={() => settings()}
           />
+          <RunHistory batch={batch} index={index} active={!!ai.progress} />
         </Modal>
       )}
       {modal === 'export' && batch && (
         <Modal name="导出批次" onClose={() => setModal(null)}>
-          <p>导出按原始页序保留本次确认的方向和批注。</p>
           {n < batch.pages.length ? (
             <p className="modal-warn">还有 {batch.pages.length - n} 页未确认。完成复核后才能导出。</p>
           ) : (
@@ -702,7 +795,7 @@ function App() {
             <Layers3 size={22} />
             <div>
               <strong>红色套印层</strong>
-              <small>透明纸面只包含红色标记。打印时选实际大小，不要适应纸张。</small>
+              <small>仅含红笔。请先用废纸按实际大小试印。</small>
             </div>
             <button
               type="button"
@@ -739,10 +832,8 @@ function App() {
           {batch.kind !== 'photo' && (
             <>
               <div className="calibration-note">
-                <strong>物理校准与原纸身份只能人工核对</strong>
-                <p>
-                  先用同纸型废纸、同一纸盒与方向按实际大小试印。量标尺与角点位置；缩放或偏移超出可接受范围则停止。然后核对纸堆起页、页码和朝向。
-                </p>
+                <strong>套印前试印</strong>
+                <p>用同纸型废纸按实际大小试印。核对标尺、角点与进纸方向后再放入原卷。</p>
                 <button className="outline compact" type="button" onClick={getCalibration}>
                   下载当前纸型校准页（不含原稿）
                 </button>

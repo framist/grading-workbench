@@ -1,16 +1,8 @@
-import {
-  BookOpen,
-  FileImage,
-  FileStack,
-  FolderOpen,
-  Upload,
-  RotateCcw,
-  Trash2,
-  Check,
-} from 'lucide-react';
-import { builtins, builtin, EARLY } from './catalog';
+import { BookOpen, Check, FileImage, FileStack, FolderOpen, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { builtins, EARLY } from './catalog';
 import { sourceTitle } from './model.ts';
 import type { BatchSummary } from './store';
+
 interface Props {
   current: string | null;
   batches: BatchSummary[];
@@ -19,37 +11,33 @@ interface Props {
   onImport: () => void;
   onManage: (key: string) => void;
 }
+
 export function Directory({ current, batches, busy, onOpen, onImport, onManage }: Props) {
-  const uploads = batches;
-  const items = [
-    ...builtins,
-    ...uploads.map((b) => ({
-      key: b.id,
-      title: sourceTitle(b.fileName),
-      detail: b.count + ' 页 · 本机 PDF',
-    })),
+  const uploads = batches.map((batch) => ({
+    key: batch.id,
+    title: batch.title ?? sourceTitle(batch.fileName),
+    detail: batch.count + ' 页 · ' + (batch.title ? batch.fileName : '本机 PDF'),
+  }));
+  const groups = [
+    { label: '内置批次', items: builtins, fixed: true },
+    { label: '我的批次', items: uploads, fixed: false },
   ];
   return (
     <nav className="directory" aria-label="批次目录">
       <header>
-        <h1>
-          <FolderOpen size={22} />
-          批次目录
-        </h1>
-        <button type="button" className="primary" onClick={onImport} disabled={busy}>
-          <Upload size={16} />
-          上传新批次
+        <h1><FolderOpen size={21} aria-hidden="true" />批次目录</h1>
+        <button type="button" className="outline upload-action" onClick={onImport} disabled={busy}>
+          <Upload size={16} />上传新批次
         </button>
       </header>
       <div className="catalog-groups">
-        {['内置批次', '我的批次'].map((label, i) => (
-          <section key={label} aria-label={label}>
+        {groups.map(({ label, items, fixed }) => (
+          <section key={label} aria-label={label} className={items.length ? undefined : 'empty-group'}>
             <h2>{label}</h2>
-            <div className="catalog-list">
-              {items
-                .filter((item) => !!builtin(item.key) === (i === 0))
-                .map((item) => {
-                  const Icon = item.key === EARLY ? FileImage : i === 0 ? BookOpen : FileStack;
+            {items.length === 0 ? <p className="catalog-empty">暂无上传</p> : (
+              <div className={'catalog-list' + (fixed ? ' fixed-catalog' : '')}>
+                {items.map((item) => {
+                  const Icon = item.key === EARLY ? FileImage : fixed ? BookOpen : FileStack;
                   const active = current === item.key;
                   return (
                     <div key={item.key} className={'catalog-item' + (active ? ' chosen' : '')}>
@@ -58,37 +46,38 @@ export function Directory({ current, batches, busy, onOpen, onImport, onManage }
                         className="catalog-open"
                         disabled={busy}
                         aria-current={active ? 'true' : undefined}
+                        title={item.title + ' · ' + item.detail}
                         onClick={() => onOpen(item.key)}
                       >
-                        <Icon size={20} />
+                        <Icon className="catalog-icon" size={20} aria-hidden="true" />
                         <span>
                           <strong>{item.title}</strong>
-                          <small>{item.detail}</small>
+                          {fixed ? (
+                            <>
+                              <small className="catalog-detail">{item.detail}</small>
+                              <small className="catalog-short-detail">{item.key === EARLY ? '1 页 · 历史对照' : '5 页 · 固定预设'}</small>
+                            </>
+                          ) : <small>{item.detail}</small>}
                         </span>
-                        {active && <Check size={16} />}
+                        {active && <Check className="catalog-check" size={15} aria-hidden="true" />}
                       </button>
                       {active && (
                         <button
                           type="button"
                           className="catalog-manage"
                           disabled={busy}
-                          aria-label={(i ? '删除' : '重置') + item.title}
-                          title={i ? '删除本机批次' : '重置工作副本'}
+                          aria-label={(fixed ? '重置' : '删除') + item.title}
+                          title={fixed ? '重置工作副本' : '删除本机批次'}
                           onClick={() => onManage(item.key)}
                         >
-                          {i ? <Trash2 size={15} /> : <RotateCcw size={15} />}
+                          {fixed ? <RotateCcw size={15} /> : <Trash2 size={15} />}
                         </button>
                       )}
                     </div>
                   );
                 })}
-              {i === 1 && !uploads.length && (
-                <button className="import-empty" disabled={busy} onClick={onImport}>
-                  <Upload size={16} />
-                  选择本机 PDF
-                </button>
-              )}
-            </div>
+              </div>
+            )}
           </section>
         ))}
       </div>

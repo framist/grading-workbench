@@ -44,6 +44,7 @@ async function makeSetup(page) {
     await page.getByLabel('题名', { exact: true }).fill('Practice');
     await page.getByLabel('完整题干').fill('Describe a garden in English.');
   }
+  if (await page.getByLabel('批次满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
   await button(page, '确认任务、细则与模板').click();
 }
 export async function verifyAssistant({ browser, origin, root, output }) {
@@ -237,16 +238,36 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await page.getByText(/缺少模型元数据权限/).waitFor();
   assert.equal((await page.getByRole('dialog').innerText()).includes(token), false);
   assert.equal(requests.length, 0);
-  await page.getByLabel(/我了解客户端风险/).check();
   await button(page, '在本标签页启用').click();
   await rerun();
   await page.getByLabel('批阅范围').selectOption('all');
   await button(page, '发送 5 页并生成建议').waitFor();
   const consent = page.getByRole('checkbox', { name: /授权发送给 OpenAI/ });
   assert.equal(await consent.isDisabled(), true);
-  for (let i = 1; i < 5; i++) await page.getByLabel('预览待发送页').selectOption(String(i));
+  for (let i = 0; i < 5; i++) {
+    if (i) await page.getByLabel('预览待发送页').selectOption(String(i));
+    await page.getByText('已预览 ' + (i+1) + ' / 5 页',{exact:true}).waitFor();
+  }
   await consent.check();
   assert.equal(await button(page, '发送 5 页并生成建议').isEnabled(), true);
+  await page.getByLabel('批阅范围').selectOption('custom');
+  await page.getByLabel('选择第 1 页').uncheck();
+  await page.getByText('请选择至少一页。').waitFor();
+  await page.getByLabel('选择第 5 页').check();
+  await page.getByLabel('选择第 2 页').check();
+  await page.getByText('已预览 1 / 2 页',{exact:true}).waitFor();
+  assert.equal(await consent.isChecked(),false);
+  assert.equal(await consent.isEnabled(),false);
+  assert.equal(await page.getByLabel('预览待发送页').inputValue(),'1');
+  await button(page,'下一张裁片').click();
+  await page.getByText('已预览 2 / 2 页',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('预览待发送页').inputValue(),'4');
+  await consent.check();
+  assert.equal(await button(page,'发送 2 页并生成建议').isEnabled(),true);
+  await page.getByLabel('选择第 3 页').check();
+  assert.equal(await consent.isChecked(),false);
+  assert.equal(await consent.isEnabled(),false);
+  assert.equal(await button(page,'发送 3 页并生成建议').isEnabled(),false);
   await close(page);
   assert.equal(requests.length, 0);
   await send();
@@ -370,7 +391,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await page.getByLabel('本页得分').fill('8');
   await expectSaved(page);
   await page.reload();
-  await selected(page, 'private-upload');
+  await selected(page, 'Practice');
   await checkDirectory(page);
   assert.match(await page.locator('.sheet-index').innerText(), /03/);
   assert.equal(await page.getByLabel('本页得分').inputValue(), '8');
@@ -389,14 +410,14 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await checkDirectory(page);
   local = await inspectLocal(page);
   assert.equal(local.batches.find((b) => b.kind === 'photo').runs.length, 1);
-  await slot(page, 'private-upload').click();
-  await selected(page, 'private-upload');
+  await slot(page, 'Practice').click();
+  await selected(page, 'Practice');
   assert.equal(await page.getByLabel('本页得分').inputValue(), '8');
-  await button(page, '删除private-upload').click();
+  await button(page, '删除Practice').click();
   await button(page, '确认删除批次').click();
   await selected(page, '合成演示批次');
   await checkDirectory(page);
-  assert.equal(await slot(page, 'private-upload').count(), 0);
+  assert.equal(await slot(page, 'Practice').count(), 0);
   // A stale tab with the same numerical revision cannot resurrect a reset copy.
   const second = await ctx.newPage();
   await second.goto(root);

@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { TemplateDraft } from './templateDraft';
 import type {
   AssistanceResult,
   Basis,
@@ -64,7 +65,7 @@ export interface Page {
 }
 export type Usage = { input: number; output: number };
 export interface Run {
-  decision?:Decision;
+  decision?: Decision;
   usage?: Usage | null;
   basis: Basis;
   model: string;
@@ -90,6 +91,34 @@ export interface Batch {
   setup: Setup;
   instance?: string;
   runs?: Run[];
+  displayTitle?: string;
+  templateRuns?: TemplateRun[];
+}
+export interface TemplateRun {
+  id: string;
+  startedAt: string;
+  requestedModel: string;
+  model?: string;
+  promptVersion: string;
+  instructions: string;
+  pageIndex: number;
+  sourceHash: string;
+  instance?: string;
+  batchRevision: number;
+  setupRevision: number;
+  pageRevision: number;
+  angle: number;
+  inputHash: string;
+  cropHash: string | null;
+  questionRegion: Region | null;
+  answerRegion: Region | null;
+  materials: string;
+  status: 'running' | 'ready' | 'failed' | 'cancelled';
+  usage?: Usage | null;
+  draft?: TemplateDraft;
+  error?: string;
+  adoptedRevision?: number;
+  adoptedSetup?: { value: SetupInput; maximum: number; at: string };
 }
 export interface Fixture {
   sourceIndex: number;
