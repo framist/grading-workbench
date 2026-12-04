@@ -58,7 +58,21 @@ export interface ScanReport {
   proposedRegion: Region | null;
   evidence: Evidence[];
 }
+export type ProofEdit = 'replace' | 'insert-before' | 'insert-after' | 'delete' | 'note';
+export interface PendingInkSuggestion {
+  id: string;
+  edit: ProofEdit;
+  /** One-based index in the transcript, independent of physical row IDs. */
+  line: number;
+  quote: string;
+  substitution: string;
+  reason: string;
+  locationReason: string;
+}
 export interface Mark extends Region {
+  /** Present only on proof marks with a verified or teacher-selected word box. */
+  edit?: ProofEdit;
+  target?: Region;
   id: string;
   kind: 'underline' | 'strike' | 'circle' | 'note';
   label: string;
@@ -91,6 +105,8 @@ export interface AssistanceRequest {
   setup: Setup;
   maxScore: number;
   scan: ScanReport;
+  /** Numeric geometry derived only from the approved answer JPEG. */
+  lineAnchors?: import('./lineAnchors').LineAnchors;
 }
 export interface AssistanceResult {
   version: 1;
@@ -105,6 +121,7 @@ export interface AssistanceResult {
   transcript: Transcript | null;
   grade: GradeSuggestion | null;
   ink: InkSuggestion[];
+  pendingInk?: PendingInkSuggestion[];
   scoreSpot: { x: number; y: number } | null;
 }
 export interface AssistanceProvider {

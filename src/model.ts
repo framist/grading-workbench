@@ -29,12 +29,19 @@ export function pointOk(n: unknown): n is number {
 export function scoreOk(s: unknown, max: number): s is number {
   return typeof s === 'number' && Number.isFinite(s) && s >= 0 && s <= max && Number.isInteger(s * 2);
 }
+export const proofEdits = ['replace', 'insert-before', 'insert-after', 'delete', 'note'] as const;
+
+export function targetOk(r: Region | null | undefined): r is Region {
+  return !!r && [r.x, r.y, r.x2, r.y2].every(pointOk) && r.x2 > r.x && r.y2 > r.y;
+}
 export function markOk(m: Mark) {
   return (
     m &&
     Object.hasOwn(MARK_KINDS, m.kind) &&
     typeof m.id === 'string' &&
     !!m.id &&
+    (m.edit === undefined || (proofEdits.includes(m.edit) && targetOk(m.target))) &&
+    (m.target === undefined || targetOk(m.target)) &&
     [m.x, m.y, m.x2, m.y2].every(pointOk) &&
     (['label', 'note', 'excerpt'] as const).every(
       (k) => typeof m[k] === 'string' && m[k].length <= 300,

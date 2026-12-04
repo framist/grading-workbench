@@ -6,6 +6,7 @@ import type {
   CriterionSuggestion,
   Mark,
   PageGeometry,
+  PendingInkSuggestion,
   Region,
   Setup,
 } from './provider-contract';
@@ -36,6 +37,9 @@ export interface Selections {
   transcriptText: string;
   scoreValue: number;
   ink: string[];
+  placements?: { id: string; target: Region }[];
+  feedbackIds?: string[];
+  feedbackSummary?: boolean;
 }
 export interface ReviewOptions {
   reason?: string;
@@ -60,6 +64,7 @@ export interface Page {
     job: Job | null;
     decision: Decision | null;
     transcript: string;
+    feedback?: PendingInkSuggestion[];
     criterionScores: CriterionSuggestion[] | null;
   };
 }
@@ -75,6 +80,8 @@ export interface Run {
   setup: Setup | null;
   maximum: number | null;
   cropHash: string | null;
+  grounding?: { version: number; lineCount: number; hash: string };
+  reasoningEffort?: string | null;
   startedAt: string | null;
   status: JobStatus;
   result: AssistanceResult | null;
