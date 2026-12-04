@@ -568,9 +568,13 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
   await page.getByText(/第 1 轮 · gpt-6.2-sol/).waitFor();
   await close(page);
   await page.getByRole('button', { name: /^第 2 页，/ }).click();
+  const secondPage = page.getByRole('button', { name: /^第 2 页，/ }).and(page.locator('[aria-current="page"]'));
+  await secondPage.waitFor();
   assert.equal(await page.getByLabel('本页得分').inputValue(), '9');
+  await expectSaved(page);
   await page.reload();
   await selected(page, '合成演示批次');
+  await secondPage.waitFor();
   assert.equal(await page.getByLabel('本页得分').inputValue(), '9');
   assert.equal((await inspectLocal(page)).batches.length, 2);
   await ctx.close();

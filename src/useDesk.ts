@@ -157,9 +157,11 @@ export function useDesk() {
     if (!s || lock.current || page < 0 || page >= s.batch.pages.length || !Number.isInteger(page))
       return;
     setIndex(page);
+    setPending((n) => n + 1);
     writes.current = writes.current
       .then(() => rememberPage(s.key, s.batch.instance, page))
-      .catch((e) => notify(messageOf(e), true));
+      .catch((e) => notify(messageOf(e), true))
+      .finally(() => setPending((n) => n - 1));
   }
   function remove(key: string) {
     const current = live.current;
