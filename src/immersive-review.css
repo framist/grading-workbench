@@ -1,13 +1,12 @@
 @media (min-width: 781px) {
   .immersive-desk .desk-review {
     --review-inset: clamp(14px, 1.4vw, 23px);
-    --review-paper: #fbfaf4;
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
     color: var(--desk-ink);
-    background: var(--review-paper);
+    background: var(--desk-board);
     border-left: 1px solid var(--desk-liner);
   }
 
@@ -21,7 +20,7 @@
     border: 0;
     border-top: 3px solid var(--desk-teal);
     border-bottom: 1px solid #acbfb1;
-    background: var(--desk-fiber, none), linear-gradient(106deg, #eaf0e3, #e1ebe4);
+    background: var(--desk-wash);
     color: #274b40;
   }
 
@@ -50,7 +49,7 @@
     padding: 7px 11px;
     background: var(--desk-teal);
     border-color: var(--desk-teal);
-    color: #fffef6;
+    color: #fff;
     white-space: normal;
     text-align: left;
   }
@@ -157,8 +156,8 @@
   }
 
   .immersive-desk .desk-review textarea {
-    border: 1px solid #b4bfb4;
-    background: #fffdf7;
+    border: 1px solid var(--desk-liner);
+    background: var(--field);
     color: var(--desk-ink);
   }
 
@@ -166,22 +165,22 @@
     flex-shrink: 0;
     border-top: 1px solid var(--desk-liner);
     padding: 9px var(--review-inset) 11px;
-    background: var(--review-paper);
+    background: var(--desk-board);
   }
 
   .immersive-desk .desk-review .review-foot .primary {
     min-height: 37px;
     white-space: normal;
-    color: #fffdf5;
+    color: #fff;
     border-color: var(--desk-ink);
     background: var(--desk-ink);
   }
 
   .immersive-desk .desk-review .review-foot .primary:disabled {
     opacity: 1;
-    color: #59665e;
-    background: #e3e7dd;
-    border-color: #b6c1b6;
+    color: #53616b;
+    background: #e8edf1;
+    border-color: var(--desk-liner);
   }
 
   .immersive-desk .desk-review :where(button, input, textarea, summary):focus-visible {
