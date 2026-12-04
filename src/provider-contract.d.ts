@@ -122,6 +122,8 @@ export interface AssistanceResult {
   grade: GradeSuggestion | null;
   ink: InkSuggestion[];
   pendingInk?: PendingInkSuggestion[];
+  /** Original words whose letter shapes must be checked before adopting a proposed score. */
+  readingChecks?: string[];
   scoreSpot: { x: number; y: number } | null;
 }
 export interface AssistanceProvider {

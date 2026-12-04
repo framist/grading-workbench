@@ -54,7 +54,7 @@ async function makePages(kinds) {
   return Buffer.from(await pdf.save());
 }
 const gardenTranscript = 'Everyone bring two plant.';
-function gradeResult(context, region, injectScore) {
+function gradeResult(context, region, injectScore, misread) {
   // Use the independently authored position of "bring" on the test PDF, never
   // an arbitrary word chosen from the detector merely to make the mark pass.
   const left = (143 / 540 - region.x) / (region.x2 - region.x);
@@ -77,6 +77,16 @@ function gradeResult(context, region, injectScore) {
         left, top, right, bottom },
     ], uncertainties: [],
   };
+  if (misread) {
+    // The PDF actually says "two". Geometry and a confident model cannot verify its letter order.
+    result.transcript = gardenTranscript.replace('two', 'tow');
+    result.corrections.push({
+      line: 1, edit: 'replace', writing: 'active', issueId: 'misread', anchorId: row.id,
+      quote: 'tow', substitution: 'two', reason: 'Number word.', certain: true,
+      left: (197 / 540 - region.x) / (region.x2 - region.x),
+      right: (220 / 540 - region.x) / (region.x2 - region.x), top, bottom,
+    });
+  }
   if (context.rubric) {
     result.summary = 'Mock feedback for the selected crop.';
     result.breakdown = context.rubric.map(row => ({
@@ -156,7 +166,7 @@ async function mockTransport(ctx, origin) {
         model: b.model + '-snapshot', status: 'completed',
         usage: {input_tokens: 32, output_tokens: 16},
         output: [{type: 'message', role: 'assistant', content: [
-          {type: 'output_text', text: JSON.stringify(expected.result || gradeResult(context, expected.region, expected.injectScore))},
+          {type: 'output_text', text: JSON.stringify(expected.result || gradeResult(context, expected.region, expected.injectScore, expected.misread))},
         ]}],
       }});
     } catch (e) {
@@ -352,7 +362,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await answer.waitFor();
     assert.equal(await answer.getAttribute('src') === approvedAnswer, true);
     await answerConsent.check();
-    let pending = transport.expect({format: gradeFormat, model, image: approvedAnswer,
+    let pending = transport.expect({format: gradeFormat, model, image: approvedAnswer, misread: true,
       region: (await batchData(page, fileName)).setup.region});
     await gradeSend.click();
     await pending.arrived;
@@ -370,7 +380,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     }, fullHeight);
     const asReturned = (await batchData(page, fileName)).runs[0].result;
     assert.deepEqual(asReturned.ink.map(item => item.mark.excerpt), ['bring']);
-    assert.deepEqual(asReturned.pendingInk.map(item => item.quote), ['plant']);
+    assert.deepEqual(asReturned.pendingInk.map(item => item.quote), ['plant', 'tow']);
+    assert.deepEqual(asReturned.readingChecks, ['tow']);
     assert.equal((await batchData(page, fileName)).pages[0].marks.length, 0);
     const sidebar = page.getByRole('region', {name:'待核对旁批'});
     const sideChoice = sidebar.getByRole('checkbox', {name:/仅留旁批 · plant/});
@@ -378,9 +389,17 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await sideChoice.check();
     await page.getByRole('region', {name:'原位批注'}).getByRole('checkbox', {name:/bring/}).check();
     await page.getByRole('checkbox', {name:'采用分数', exact:true}).check();
+    const readingReceipt = field(page, '已对照原稿核对上述原词、分项和本次采用分数');
+    assert.equal(await button(page, '采用所选项').isDisabled(), true);
+    await readingReceipt.check();
+    await field(page, '采用分数值').fill('19');
+    assert.equal(await readingReceipt.isChecked(), false);
+    await readingReceipt.check();
+    await page.getByRole('checkbox', {name:'采用并核对转写', exact:true}).check();
+    await field(page, '建议转写').fill(gardenTranscript);
     await button(page, '采用所选项').click();
     await close(page);
-    assert.equal(await field(page, '本页得分').inputValue(), '18');
+    assert.equal(await field(page, '本页得分').inputValue(), '19');
     await page.getByLabel(/已核对页码与正向/).check();
     await page.getByRole('button', {name: '确认本页', exact:true}).last().click();
     await button(page, '导出已确认批次').click();
@@ -392,7 +411,11 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await activeBatch(page, 'Teacher-approved garden');
     const approved = await batchData(page, fileName);
     assert.equal(approved.setup.task.title, 'Teacher-approved garden');
-    assert.equal(approved.pages[0].score, 18);
+    assert.equal(approved.pages[0].score, 19);
+    assert.equal(approved.pages[0].aid.transcript, gardenTranscript);
+    assert.match(approved.runs[0].result.transcript.text, /\btow\b/);
+    assert.equal(approved.runs[0].result.grade.score, 18);
+    assert.deepEqual(approved.runs[0].decision.scoreReadingReview, { checked: true, score: 19 });
     await page.getByRole('region', {name:'已采用旁批'}).getByText('plant', {exact:false}).first().waitFor();
     assert.deepEqual(approved.pages[0].marks.map(mark => mark.excerpt), ['bring']);
     const located = approved.pages[0].marks[0].target;
@@ -598,7 +621,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         await noOverflow(p);
         await p.screenshot({path:resolve(output, 'approved-crop-390.png')});
         await p.getByRole('checkbox', {name: /OpenAI/}).check();
-        const pending = mock.expect({format: gradeFormat, model, image: await crop.getAttribute('src'),
+        const pending = mock.expect({format: gradeFormat, model, image: await crop.getAttribute('src'), misread: true,
           region: (await batchData(p, 'Writing practice.pdf')).setup.region});
         await button(p, '发送 1 页并生成建议').click();
         await pending.arrived;
@@ -606,7 +629,11 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         await button(p, '采用可用建议').click();
         await close(p);
         await switchScreen(p, '复核表单');
-        assert.equal(await field(p, '本页得分').inputValue(), '18');
+        assert.equal(await field(p, '本页得分').inputValue(), '');
+        const reviewed = (await batchData(p, 'Writing practice.pdf')).pages[0];
+        assert.equal(reviewed.aid.transcript, '');
+        assert.deepEqual(reviewed.marks.map((mark) => mark.excerpt), ['bring']);
+        await field(p, '本页得分').fill('19');
         await noOverflow(p);
         await p.screenshot({path:resolve(output, 'teacher-review-390.png')});
         await p.getByLabel(/已核对页码与正向/).check();

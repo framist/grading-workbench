@@ -121,13 +121,14 @@ export function suggestedRubric(max: number, title = '', prompt = '') {
     weights[i]++;
   }
   const words = (title + ' ' + prompt).toLowerCase(),
+    continuation = /续写|(?:continue|complete|finish) (?:the |this )?story\b|story continuation\b/.test(words),
     report = /report|survey|data|图表|调查/.test(words);
   const opinion = /opinion|agree|argument|whether|观点|议论/.test(words);
   return CRITERIA.map((x, i) => ({
     ...x,
     weight: weights[i],
     guidance:
-      i !== 0
+      i !== 0 || continuation
         ? x.guidance
         : report
           ? '回应题目、准确说明数据或事实，并总结可支持的结论。'
@@ -469,6 +470,8 @@ function applyDecision(
       result.grade && p.score === null && scoreOk(s.scoreValue, b.maxScore),
       '没有可采用的新分数，或本页已有教师评分。',
     );
+    need(!result.readingChecks?.length || (s.score === true && s.scoreReadingChecked === true),
+      '请先对照原稿核对待核词及本次评分。');
     patch.score = s.scoreValue;
     patch.aid.scoreOrigin =
       s.scoreValue !== result.grade.score
@@ -519,6 +522,9 @@ function applyDecision(
   if (selectedInk.length || placements.length || sidebar.length) {
     patch.aid.decision.proofReview = snap({ paper: selectedInk, placements, sidebar });
   }
+  if (result.readingChecks?.length && typeof patch.score === 'number') {
+    patch.aid.decision.scoreReadingReview = { checked: true, score: patch.score };
+  }
   // Never set page identity/orientation confirmation, rotate, or approve while adopting.
   return changePage(b, index, patch);
 }
@@ -564,6 +570,12 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
       result.notes.every((n) => validText(n, 350)) &&
       PRIORITIES.includes(result.priority),
     '建议说明无效。',
+  );
+  need(
+    result.readingChecks === undefined || (Array.isArray(result.readingChecks) &&
+      result.readingChecks.length <= 40 && new Set(result.readingChecks).size === result.readingChecks.length &&
+      result.readingChecks.every((word) => validText(word, 140) && !!word.trim())),
+    '待核原词记录无效。',
   );
   need(
     result.transcript === null ||

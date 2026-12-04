@@ -182,3 +182,40 @@ test('a teacher may retain a sidebar suggestion or ground a pending correction o
   assert.throws(() => validateResult({ ...review, pendingInk: [{ ...item, edit: 'bad' }] }, request), /旁批/);
   assert.throws(() => validateResult({ ...review, pendingInk: [item, item] }, request), /旁批/);
 });
+
+test('ambiguous readings require explicit original-page verification to adopt or edit a model score', async () => {
+  const { request, next, result } = await reply(setupBatch(), 0);
+  const review = {
+    ...result, provider: 'openai-responses-v2', readingChecks: ['farm'],
+    transcript: { text: 'The farm is signed.', review: 'Read the handwriting.', origin: 'model-crop' },
+  };
+  const job = setJob(next, 0, request.basis, 'ready', { result: review });
+  const b = { ...job, runs: [{ basis: request.basis, status: 'ready', result: review }] };
+  const apply = (selections) => decide(b, 0, 'adopted', { selections });
+  assert.throws(() => apply({ score: true, scoreValue: review.grade.score }), /核对待核词/);
+  assert.throws(() => apply({ score: true, scoreValue: review.grade.score + 1, scoreReadingChecked: 'true' }), /核对待核词/);
+  const textOnly = apply({ transcript: true, transcriptText: 'The form is signed.' });
+  assert.equal(textOnly.pages[0].score, null);
+  assert.equal(textOnly.pages[0].aid.transcript, 'The form is signed.');
+  assert.equal(textOnly.runs[0].result.transcript.text, 'The farm is signed.');
+  assert.equal(textOnly.runs[0].decision.scoreReadingReview, undefined);
+  const edited = apply({ score: true, scoreValue: 21, scoreReadingChecked: true });
+  assert.deepEqual(edited.runs[0].decision.scoreReadingReview, { checked: true, score: 21 });
+  assert.deepEqual(edited.runs[0].result.grade, review.grade);
+  assert.equal(edited.pages[0].aid.criterionScores, null);
+  assert.equal(edited.pages[0].aid.scoreOrigin, 'teacher');
+  const exact = apply({ score: true, scoreValue: review.grade.score, scoreReadingChecked: true });
+  assert.deepEqual(exact.pages[0].aid.criterionScores, review.grade.breakdown);
+  assert.equal(exact.pages[0].aid.scoreOrigin, 'model');
+  assert.throws(() => validateResult({ ...review, readingChecks: ['farm', 'farm'] }, request), /待核原词/);
+});
+
+// Dialogue and narrative passages may mention an opinion or a report inside a continuation task.
+test('explicit continuation directions select the narrative practice criterion', () => {
+  const narrative = suggestedRubric(25, 'Story', 'Describe an experience.')[0].guidance;
+  for (const [title, prompt] of [
+    ['英语读后续写', 'They asked whether the survey was useful.'],
+    ['The exhibition', 'Continue the story. The reporter asked whether I agreed.'],
+  ]) assert.equal(suggestedRubric(25, title, prompt)[0].guidance, narrative);
+  assert.match(suggestedRubric(25, 'An opinion essay', 'Explain whether you agree.')[0].guidance, /观点/);
+});

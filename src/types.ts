@@ -29,9 +29,11 @@ export interface Decision {
   contextRevision: number;
   reason: string;
   proofReview?: { paper: string[]; placements: { id: string; target: Region }[]; sidebar: string[] };
+  scoreReadingReview?: { checked: true; score: number };
 }
 export interface Selections {
   score: boolean;
+  scoreReadingChecked?: boolean;
   scoreSpot: boolean;
   transcript: boolean;
   intake: boolean;

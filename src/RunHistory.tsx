@@ -103,6 +103,12 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
               {scoring && r.setup?.scoringEnabled !== false && <p>
                 建议分数 {r.result.grade?.score ?? '未给分'} / {r.maximum ?? '—'}
               </p>}
+              {!!r.result.readingChecks?.length && (
+                <p>当次待核原词 · {r.result.readingChecks.join('、')}</p>
+              )}
+              {scoring && r.setup?.scoringEnabled !== false && r.decision?.scoreReadingReview?.checked && (
+                <p>教师已对照原稿核对读法和分项，采用 {r.decision.scoreReadingReview.score} 分。</p>
+              )}
               <pre>{r.result.transcript?.text}</pre>
               {scoring && r.result.grade?.breakdown.map((c) => (
                 <p key={c.id}>

@@ -49,6 +49,23 @@ function punctuationEdit(edit: ProofEdit, quote: string, replacement: string) {
   return edit === 'replace' && letters(quote) === letters(replacement) && /\p{P}/u.test(quote + replacement);
 }
 
+// Row and word geometry can corroborate a location, but cannot distinguish
+// two similar readings of the same ink. Retain the quoted spelling for review.
+function ambiguousWordReading(edit: ProofEdit, quote: string, replacement: string): string | null {
+  if (edit !== 'replace') return null;
+  const singleWord = (s: string) => /^\p{P}*(\p{L}+)\p{P}*$/u.exec(s.normalize('NFC'))?.[1];
+  const before = singleWord(quote);
+  const after = singleWord(replacement);
+  if (!before || !after) return null;
+  const source = [...before.toLowerCase()], revised = [...after.toLowerCase()];
+  if (source.length !== revised.length) return null;
+  const different = source.flatMap((letter,i) => letter !== revised[i] ? [i] : []);
+  if (different.length === 1) return before;
+  if (different.length !== 2) return null;
+  const [a,b] = different;
+  return b === a + 1 && source[a] === revised[b] && source[b] === revised[a] ? before : null;
+}
+
 function issueKey(text: string) {
   let h = 2166136261;
   for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
@@ -80,6 +97,7 @@ export function interpretReview(
 
   const region = req.setup.region, lines = v.transcript.split(/\r?\n/);
   const notes: string[] = [], ink: InkSuggestion[] = [], pendingInk: PendingInkSuggestion[] = [];
+  const readingChecks = new Set<string>();
   const seenIssues = new Set<string>(), spans: { line: number; start: number; end: number }[] = [];
   const addNote = (s: unknown) => {
     if (notes.length < 9 && str(s, 350) && s.trim() && !notes.includes(s)) notes.push(s);
@@ -112,6 +130,8 @@ export function interpretReview(
     const anchorId = typeof c.anchorId === 'string' ? c.anchorId : null;
     const opticalConflict = !!proposal && blockedTarget(req.lineAnchors, anchorId, proposal);
     const punctuation = punctuationEdit(edit.edit, edit.quote, edit.substitution);
+    const reading = ambiguousWordReading(edit.edit, edit.quote, edit.substitution);
+    if (reading) readingChecks.add(reading);
     const marginOnly = opticalConflict || punctuation || edit.edit === 'note';
     let cue = edit.substitution;
     if (opticalConflict || punctuation) {
@@ -119,12 +139,13 @@ export function interpretReview(
         edit.edit === 'insert-before' ? '前补 ' : '改为 ';
       cue = (action + edit.substitution).trim().slice(0,120);
     }
-    const target = !legacy && !marginOnly && proposal
+    const target = !legacy && !marginOnly && !reading && proposal
       ? locateQuote(req.lineAnchors, anchorId, line, edit.quote, proposal) : null;
     const suggestion: PendingInkSuggestion = {
       id: 'ai-' + c.line + '-' + issueKey(edit.edit + ' ' + edit.quote + ' ' + edit.substitution),
       ...edit, edit: marginOnly ? 'note' : edit.edit, substitution: cue, line: c.line, reason: c.reason.trim(),
-      locationReason: opticalConflict ? '原词处疑似已有划除，请核对作者最终保留的写法。' :
+      locationReason: reading ? '两种拼法只有一个字母不同或两个相邻字母换位，请先对照原稿核实字形。' :
+        opticalConflict ? '原词处疑似已有划除，请核对作者最终保留的写法。' :
         punctuation ? '标点可能与原字笔锋或格线重合，请先核对原稿。' : edit.edit === 'note' ? '仅供右栏复核。' :
         legacy ? '早期回包缺少词框证据，请在原页定位。' : '行号、原词与局部字框未能同时核实，请在原页定位。',
     };
@@ -152,7 +173,7 @@ export function interpretReview(
     version: 1, basis: structuredClone(req.basis), provider: 'openai-responses-v2', scan: req.scan,
     priority: !v.legible || req.scan.quality === 'poor' ? 'urgent' :
       ink.length || pendingInk.length || notes.length || req.scan.quality === 'check' ? 'review' : 'normal',
-    usage, notes, pendingInk, ink, scoreSpot: null, grade,
+    usage, notes, pendingInk, ink, ...(readingChecks.size ? {readingChecks:[...readingChecks]} : {}), scoreSpot: null, grade,
     transcript: v.transcript.trim()
       ? { text: v.transcript, origin: 'model-crop', review: '请逐行核对原稿；[?] 为未辨识部分。' }
       : null,

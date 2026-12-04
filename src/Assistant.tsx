@@ -319,6 +319,7 @@ function PageSuggestions({
   const usable = !!result && batch.setup.confirmed && !decidedThisRound && !frozen;
   const [include, setInclude] = useState({
     score: false,
+    scoreReadingChecked: false,
     scoreSpot: false,
     transcript: false,
     intake: false,
@@ -339,7 +340,11 @@ function PageSuggestions({
     })];
   }, [result, include.placements]);
   const scoreAvailable = batch.setup.scoringEnabled !== false && !!result?.grade && p.score === null;
+  const readingChecks = result?.readingChecks ?? [];
+  const bulkScore = scoreAvailable && !readingChecks.length;
   const transcriptAvailable = !!result?.transcript?.text.trim() && !p.aid.transcript;
+  const needsTranscriptCheck = readingChecks.some((word) => result?.transcript?.text.includes(word));
+  const bulkTranscript = transcriptAvailable && !needsTranscriptCheck;
   const existing = new Set(p.marks.map((m) => m.id));
   const savedNotes = new Set(p.aid.feedback?.map((n) => n.id));
   const capacity = Math.max(0, 100 - existing.size);
@@ -348,8 +353,8 @@ function PageSuggestions({
   const marksToAdd = previewReady ? availableMarkIds : [];
   const includeAllInk = availableMarkIds.length <= capacity;
   const available = [
-    scoreAvailable && (result?.scoreSpot && !p.scoreSpot ? '分数及落分位置' : '分数'),
-    transcriptAvailable && '转写',
+    bulkScore && (result?.scoreSpot && !p.scoreSpot ? '分数及落分位置' : '分数'),
+    bulkTranscript && '转写',
     includeAllInk && marksToAdd.length > 0 && `${marksToAdd.length} 条新批注`,
   ]
     .filter(Boolean)
@@ -366,12 +371,13 @@ function PageSuggestions({
     return previewInk.filter(({ mark }) => !saved.has(mark.id) && (selected ? wanted.has(mark.id) : includeAllInk));
   }, [usable, p.aid.feedback, include.ink, include.placements, previewInk, selected, includeAllInk]);
   const newScore = selected ? Number(humanScore) : result?.grade?.score;
-  const useNewScore = usable && scoreAvailable && (!selected || (include.score && humanScore.trim() !== '')) &&
+  const readingConfirmed = !readingChecks.length || include.scoreReadingChecked;
+  const useNewScore = usable && scoreAvailable && readingConfirmed && (!selected || (include.score && humanScore.trim() !== '')) &&
     typeof newScore === 'number' && scoreOk(newScore, batch.maxScore);
   const previewScore = batch.setup.scoringEnabled === false ? null : p.score ?? (useNewScore ? newScore : null);
   const previewSpot = p.scoreSpot ?? (useNewScore && (!selected || include.scoreSpot) ? result?.scoreSpot ?? null : null);
   const invalid =
-    (include.score && (!humanScore.trim() || !scoreOk(Number(humanScore), batch.maxScore))) ||
+    (include.score && (!readingConfirmed || !humanScore.trim() || !scoreOk(Number(humanScore), batch.maxScore))) ||
     (include.transcript && !edited.trim()) ||
     (!!(include.ink.length + include.placements.length) && !previewReady) || !!picking;
   const showDecision = !!decision && (decidedThisRound || !result);
@@ -381,9 +387,9 @@ function PageSuggestions({
     const selections = selected
       ? { ...include, transcriptText: edited, scoreValue: Number(humanScore) }
       : {
-          score: scoreAvailable,
-          scoreSpot: !!result?.scoreSpot && scoreAvailable && !p.scoreSpot,
-          transcript: transcriptAvailable,
+          score: bulkScore,
+          scoreSpot: !!result?.scoreSpot && bulkScore && !p.scoreSpot,
+          transcript: bulkTranscript,
           intake: false,
           transcriptText: result?.transcript?.text ?? '',
           scoreValue: result?.grade?.score ?? 0,
@@ -394,7 +400,7 @@ function PageSuggestions({
   function toggle(field: 'intake' | 'score' | 'scoreSpot' | 'transcript') {
     if (field === 'score' && include.score) setHumanScore(String(result?.grade?.score ?? ''));
     if (field === 'transcript' && include.transcript) setEdited(result?.transcript?.text ?? '');
-    setInclude((s) => ({ ...s, [field]: !s[field] }));
+    setInclude((s) => ({ ...s, [field]: !s[field], ...(field === 'score' ? { scoreReadingChecked: false } : {}) }));
   }
   function toggleMark(id: string) {
     setInclude((s) => ({
@@ -486,6 +492,11 @@ function PageSuggestions({
           ))}
         </ul>
       )}
+      {readingChecks.length > 0 && (
+        <p className="modal-warn">请对照原稿核对读法：{readingChecks.join('、')}。
+          {needsTranscriptCheck && '勾选转写后可逐词修订。'}
+          {batch.setup.scoringEnabled !== false && result?.grade && '这些原词可能影响分项和总分。'}</p>
+      )}
       {batch.setup.scoringEnabled !== false && result?.grade && (
         <section className="assist-section" aria-label="分数与分项依据">
           <div className="assist-heading">
@@ -528,10 +539,20 @@ function PageSuggestions({
                 max={batch.maxScore}
                 step=".5"
                 disabled={!usable || !include.score}
-                onChange={(e) => setHumanScore(e.target.value)}
+                onChange={(e) => {
+                  setHumanScore(e.target.value);
+                  setInclude((s) => ({ ...s, scoreReadingChecked: false }));
+                }}
               />
             )}
           </div>
+          {scoreAvailable && readingChecks.length > 0 && (
+            <label className="assist-check">
+              <input type="checkbox" checked={include.scoreReadingChecked} disabled={!usable || !include.score}
+                onChange={(e) => { const checked = e.target.checked; setInclude((s) => ({ ...s, scoreReadingChecked: checked })); }} />
+              已对照原稿核对上述原词、分项和本次采用分数
+            </label>
+          )}
           {scoreAvailable && result.scoreSpot && !p.scoreSpot && (
             <label className="assist-check">
               <input

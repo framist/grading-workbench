@@ -150,3 +150,26 @@ test('tiny punctuation and apparent crossing remain readable in review without e
   assert.equal(conflict.pendingInk[0].edit,'note');
   assert.match(conflict.pendingInk[0].locationReason,/划除/);
 });
+
+test('an aligned word box alone cannot settle a one-letter reading or an adjacent transposition', () => {
+  const correction=input.corrections[0];
+  // This second word has an independently located word box, but no character-level evidence.
+  for (const [before,after] of [['form','farm'],['form','from']]) {
+    const value={...input, transcript:'Everyone '+before+' a book.',
+      corrections:[{...correction, quote:before, substitution:after}]};
+    const result=interpretReview(req,value);
+    assert.deepEqual(result.readingChecks,[before]);
+    assert.equal(result.ink.length,0);
+    assert.equal(result.pendingInk[0].substitution,after);
+    assert.match(result.pendingInk[0].locationReason,/字形/);
+    assert.equal(result.grade.score,25);
+    assert.deepEqual(result.grade.breakdown,input.breakdown);
+    const unscored=interpretReview({...req, setup:{...req.setup, scoringEnabled:false}},value);
+    assert.deepEqual(unscored.readingChecks,[before]);
+    assert.equal(unscored.grade,null);
+  }
+  // Adding a morphological ending does not depend on distinguishing two letter shapes.
+  const normal=interpretReview(req,input);
+  assert.deepEqual(normal.readingChecks ?? [],[]);
+  assert.equal(normal.ink[0].mark.label,'brings');
+});
