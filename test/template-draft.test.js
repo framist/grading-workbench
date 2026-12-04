@@ -352,3 +352,21 @@ test('a task-only draft needs no maximum and ignores unsolicited scoring fields'
   assert.deepEqual(result.draft.uncertainties, []);
   assert.equal(result.draft.prompt, prompt);
 });
+
+test('template and task-only drafts record the reasoning setting used on each wire request', async () => {
+  for (const scoringEnabled of [true,false]) {
+    const settings = {
+      reasoningEffort:'high',
+      fetcher: async (_,init) => {
+        const payload=JSON.parse(init.body);
+        assert.equal(payload.text.format.name,scoringEnabled ? 'batch_template_draft' : 'batch_task_only');
+        assert.deepEqual(payload.reasoning,{effort:'high'});
+        settings.reasoningEffort='medium';
+        return reply();
+      },
+    };
+    const result = await draftTemplate('unit-only',{...source,scoringEnabled},settings);
+    assert.equal(result.reasoningEffort,'high');
+    assert.equal(result.requestedModel,'gpt-6.2-sol');
+  }
+});

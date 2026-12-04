@@ -1,3 +1,4 @@
+import { effortLabel } from './responses';
 import type { Batch } from './types';
 
 export function TemplateHistory({ batch }: { batch: Batch }) {
@@ -21,6 +22,7 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
               {run.requestedModel}
               {run.model && run.model !== run.requestedModel ? ' → ' + run.model : ''}
             </dd>
+            <dt>请求推理强度</dt><dd>{effortLabel(run.reasoningEffort)}</dd>
             <dt>时间</dt>
             <dd>{new Date(run.startedAt).toLocaleString('zh-CN')}</dd>
             <dt>输入</dt>

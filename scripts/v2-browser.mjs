@@ -109,6 +109,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     }
     const body = req.postDataJSON();
     assert.equal(body.store, false);
+    assert.equal(Object.hasOwn(body, 'reasoning'), false, 'A custom model uses the provider default');
     assert.equal(body.text.format.strict, true);
     assert.equal(req.headers().authorization, 'Bearer ' + token);
     assert.equal(body.input.length, 1);
@@ -215,10 +216,15 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   const test = button(page, '测试连接'),
     id = page.getByLabel('OpenAI 模型 ID');
   assert.equal(await id.inputValue(), 'gpt-6.2-sol');
+  const effort = page.getByLabel('推理强度', {exact:true});
+  assert.equal(await effort.inputValue(), 'medium');
+  await effort.selectOption('high');
   assert.equal(metadata.length, 0);
   await test.click();
   await page.getByText(/API 可连接，当前模型可见/).waitFor();
   await id.fill('mock-vision-a');
+  assert.equal(await effort.isDisabled(), true);
+  assert.equal(await effort.inputValue(), 'auto');
   assert.equal(await page.getByText(/API 可连接，当前模型可见/).count(), 0);
   holdMetadata = true;
   const waiting = new Promise((r) => {

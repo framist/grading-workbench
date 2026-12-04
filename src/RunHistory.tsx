@@ -1,3 +1,4 @@
+import { effortLabel } from './responses';
 import type { Batch, Run } from './types';
 import { describeCorrection } from './proofEdits';
 const decisionLabels = { adopted: '已采用', rejected: '已退回', manual: '人工处理' };
@@ -65,7 +66,7 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
               </dd>
               <dt>裁片 SHA-256</dt>
               <dd>{r.cropHash ?? '旧版未记录'}</dd>
-              {r.reasoningEffort && <><dt>推理强度</dt><dd>{r.reasoningEffort}</dd></>}
+              <dt>请求推理强度</dt><dd>{effortLabel(r.reasoningEffort)}</dd>
               {r.grounding && <>
                 <dt>裁片定位</dt>
                 <dd>v{r.grounding.version} · {r.grounding.lineCount} 行 · SHA-256 {r.grounding.hash}</dd>

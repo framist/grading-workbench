@@ -50,7 +50,7 @@ test('metadata test uses the configured model and never falls back to a billable
   const {testConnection,validModel}=await import('../src/responses.ts');
   const model='ft:visual.test-1';
   let calls=0;
-  const ok=await testConnection('unit-only',{model,fetcher:async(url,options)=>{
+  const ok=await testConnection('unit-only',{model,reasoningEffort:'high',fetcher:async(url,options)=>{
     calls++;
     assert.equal(url,'https://api.openai.com/v1/models/'+encodeURIComponent(model));
     assert.equal(options.method,'GET');assert.equal(options.body,undefined);assert.equal(options.redirect,'error');
@@ -172,4 +172,102 @@ test('an aligned word box alone cannot settle a one-letter reading or an adjacen
   const normal=interpretReview(req,input);
   assert.deepEqual(normal.readingChecks ?? [],[]);
   assert.equal(normal.ink[0].mark.label,'brings');
+});
+
+test('Sol changes only the selected effort and returns the setting captured at dispatch', async () => {
+  const sent = [];
+  for (const choice of [undefined, 'high']) {
+    const settings = {
+      reasoningEffort: choice,
+      fetcher: async (url, options) => {
+        assert.equal(url, ENDPOINT);
+        const body = JSON.parse(options.body);
+        sent.push(body);
+        settings.reasoningEffort = 'medium';
+        return response(input);
+      },
+    };
+    const r = await gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', settings);
+    assert.equal(r.reasoningEffort, choice ?? 'medium');
+    assert.equal(r.requestedModel, 'gpt-6.2-sol');
+  }
+  const [{reasoning: defaultReasoning, ...baseline}, {reasoning: highReasoning, ...candidate}] = sent;
+  assert.deepEqual(defaultReasoning, {effort:'medium'});
+  assert.deepEqual(highReasoning, {effort:'high'});
+  assert.deepEqual(candidate, baseline);
+
+  let count = 0;
+  await assert.rejects(gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {
+    reasoningEffort:'unsupported',
+    fetcher:async () => { count++; return response(input); },
+  }), /推理强度/);
+  assert.equal(count, 0);
+
+  const custom = await gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {
+    model:'custom-model', reasoningEffort:'high',
+    fetcher:async (_, init) => {
+      assert.ok(!Object.hasOwn(JSON.parse(init.body), 'reasoning'));
+      return response(input);
+    },
+  });
+  assert.equal(custom.reasoningEffort, null);
+});
+
+test('effort rejection and truncated high-effort output surface once and preserve available usage', async () => {
+  let posts = 0;
+  const data = [
+    {status:400, body:{error:{param:'reasoning.effort',message:'untrusted diagnostic'}}},
+    {status:200, body:{status:'incomplete',incomplete_details:{reason:'max_output_tokens'},usage:{input_tokens:81,output_tokens:1024}}},
+  ];
+  for (const {status,body} of data) {
+    await assert.rejects(gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {
+      reasoningEffort:'high',
+      fetcher:async (_,init) => {
+        assert.equal(JSON.parse(init.body).reasoning.effort,'high');
+        posts++;
+        return Response.json(body,{status});
+      },
+    }), e => {
+      assert.ok(!e.message.includes('untrusted diagnostic'));
+      if (status === 400) return /400.*high/.test(e.message);
+      return /token 上限/.test(e.message) && e.usage.input === 81 && e.usage.output === 1024;
+    });
+  }
+  assert.equal(posts,2);
+});
+
+test('metadata, default grading, explicit high and custom grading apply the matching network deadlines', async (t) => {
+  const durations = [];
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    durations.push(ms);
+    return new AbortController().signal;
+  });
+  const {testConnection} = await import('../src/responses.ts');
+  await testConnection('unit-only', {
+    reasoningEffort:'high', fetcher:async () => Response.json({id:'gpt-6.2-sol'}),
+  });
+  for (const settings of [{},{reasoningEffort:'medium'},{reasoningEffort:'high'},{model:'custom',reasoningEffort:'high'}])
+    await gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {...settings, fetcher:async () => response(input)});
+  assert.deepEqual(durations,[10000,180000,180000,475000,180000]);
+});
+
+test('spent POSTs instruct the user to check usage after a timeout, even after receiving headers', async (t) => {
+  const timeout = new AbortController();
+  t.mock.method(AbortSignal,'timeout', () => timeout.signal);
+  let requests = 0;
+  await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+    reasoningEffort:'high',
+    fetcher:async () => {
+      requests++;
+      return {ok:true, json:async () => {timeout.abort(); throw Error('read aborted');}};
+    },
+  }), /超时.*可能计费.*核对 OpenAI 用量/);
+  assert.equal(requests,1);
+});
+
+test('an unrelated parameter error never blames reasoning strength or leaks the server message', async () => {
+  await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+    reasoningEffort:'high',
+    fetcher:async () => Response.json({error:{param:'text.format',message:'untrusted message'}},{status:400}),
+  }), e => /HTTP 400/.test(e.message) && !/强度|untrusted/.test(e.message));
 });

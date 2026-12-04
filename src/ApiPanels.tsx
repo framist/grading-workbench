@@ -3,12 +3,16 @@ import { ChevronRight, KeyRound, ScanLine } from 'lucide-react';
 import { approved } from './model.ts';
 import { anchorsFromCrop, type LineAnchors } from './lineAnchors.ts';
 import { renderCrop } from './pdf.ts';
-import { DEFAULT_MODEL, isCrop, testConnection, validModel } from './responses.ts';
+import {
+  DEFAULT_MODEL, effortLabel, isCrop, requestEffort, testConnection, validEffort, validModel,
+  type ReasoningEffort,
+} from './responses.ts';
 import { messageOf, type Batch, type DocumentView } from './types';
 
 export interface ApiConfig {
   key: string;
   model: string;
+  reasoningEffort: ReasoningEffort;
 }
 
 export function ConnectionPanel({
@@ -22,9 +26,12 @@ export function ConnectionPanel({
 }) {
   const [key, setKey] = useState(config.key);
   const [model, setModel] = useState(config.model);
+  const [effort, setEffort] = useState(config.reasoningEffort);
+  const selectableEffort = model.trim() === DEFAULT_MODEL;
   const [status, setStatus] = useState('');
   const [testing, setTesting] = useState(false);
   const current = useRef<AbortController | null>(null);
+  const editedSettings = useRef(false);
   useEffect(() => () => current.current?.abort(), []);
 
   function invalidate() {
@@ -33,6 +40,15 @@ export function ConnectionPanel({
     setStatus('');
     setTesting(false);
   }
+
+  // An IndexedDB read at startup may finish after this form opens.
+  // Restore saved preferences without replacing an in-progress edit or typed key.
+  useEffect(() => {
+    if (editedSettings.current) return;
+    invalidate();
+    setModel(config.model);
+    setEffort(config.reasoningEffort);
+  }, [config.model, config.reasoningEffort]);
 
   const keyInvalid = /\s/.test(key.trim());
   const modelInvalid = !!model.trim() && (!validModel(model.trim()) || model.trim() === key.trim());
@@ -58,7 +74,7 @@ export function ConnectionPanel({
       className="setup-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) onSave({ key: key.trim(), model: model.trim() });
+        if (valid) onSave({ key: key.trim(), model: model.trim(), reasoningEffort: effort });
       }}
     >
       <label className="reason-label">
@@ -99,6 +115,7 @@ export function ConnectionPanel({
           placeholder={DEFAULT_MODEL}
           onChange={(e) => {
             invalidate();
+            editedSettings.current = true;
             setModel(e.target.value);
           }}
         />
@@ -108,6 +125,28 @@ export function ConnectionPanel({
           请填写 OpenAI 模型 ID。此处只接受模型名称。
         </p>
       )}
+      <label className="reason-label">
+        推理强度
+        <select aria-label="推理强度" value={selectableEffort ? effort : 'auto'} disabled={!selectableEffort}
+          onChange={e => {
+            const next = e.target.value;
+            if (validEffort(next)) {
+              invalidate();
+              editedSettings.current = true;
+              setEffort(next);
+            }
+          }}>
+          {selectableEffort ? <>
+            <option value="medium">中（medium）</option>
+            <option value="high">高（high）</option>
+          </> : <option value="auto">由模型决定</option>}
+        </select>
+      </label>
+      <p className="assist-hint">
+        {selectableEffort
+          ? '适用于模板起草和逐页批阅。高强度可能增加用量，每次最多等待 475 秒。'
+          : '目前仅 gpt-6.2-sol 可选推理强度。其他模型沿用服务端默认设置。'}
+      </p>
       <div className="connection-test">
         <button type="button" className="outline" disabled={!valid || testing} onClick={test}>
           <KeyRound size={15} aria-hidden="true" />
@@ -151,6 +190,8 @@ interface ConsentProps {
   batch: Batch;
   doc: DocumentView;
   index: number;
+  model: string;
+  reasoningEffort: ReasoningEffort;
   onStart: (c: AuthorizedCrop[]) => void;
   onSetup: () => void;
 }
@@ -173,7 +214,7 @@ export function ConsentPanel(props: ConsentProps) {
 
 type Scope = 'one' | 'all' | 'custom';
 
-function AnswerSelection({ batch, doc, index, onSetup, onStart }: ConsentProps) {
+function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, onStart }: ConsentProps) {
   const [scope, setScope] = useState<Scope>('one');
   const [custom, setCustom] = useState<number[]>([index]);
   const pending = batch.pages
@@ -225,6 +266,8 @@ function AnswerSelection({ batch, doc, index, onSetup, onStart }: ConsentProps) 
           batch={batch}
           doc={doc}
           indices={indices}
+          model={model}
+          reasoningEffort={reasoningEffort}
           onSetup={onSetup}
           onStart={onStart}
         />
@@ -241,6 +284,8 @@ function CropReview({
   batch,
   doc,
   indices,
+  model,
+  reasoningEffort,
   onSetup,
   onStart,
 }: Omit<ConsentProps, 'index'> & { indices: number[] }) {
@@ -361,11 +406,11 @@ function CropReview({
           ))}
         </ul>
         <p>
-          请求使用 <code>store: false</code>
-          。取消会停止后续页，已发出的请求仍可能计费。逐轮生成的建议可能不同。
+          请求使用 <code>store: false</code>。
         </p>
       </details>
-      <p>向 OpenAI 发送题干{batch.setup.scoringEnabled !== false && '、评分细则'}、所选作答裁片及从中提取的行词框坐标，每页一次，按用量计费。</p>
+      <p>模型 {model} · 推理强度 {effortLabel(requestEffort(model, reasoningEffort))}</p>
+      <p>向 OpenAI 发送题干{batch.setup.scoringEnabled !== false && '、评分细则'}、所选作答裁片及从中提取的行词框坐标，每页一次，按用量计费。取消会停止后续页。已发送的请求在取消或超时后仍可能计费，请先核对 OpenAI 用量再重试。</p>
       <label className="assist-check">
         <input
           type="checkbox"

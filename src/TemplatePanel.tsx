@@ -32,6 +32,7 @@ import {
   type SetupInput,
   type Usage,
 } from './types';
+import { effortLabel, requestEffort, type ReasoningEffort } from './responses';
 import './template.css';
 
 interface GeneratedTemplate {
@@ -45,6 +46,7 @@ export interface TemplatePanelProps {
   doc: DocumentView;
   index: number;
   model: string;
+  reasoningEffort: ReasoningEffort;
   connected: boolean;
   connectionVersion: number;
   onConnect(): void;
@@ -209,6 +211,7 @@ function TemplateEditor({
   doc,
   index,
   model,
+  reasoningEffort,
   connected,
   connectionVersion,
   onConnect,
@@ -661,6 +664,11 @@ function TemplateEditor({
               <h3>
                 <Crop size={16} /> 起草材料
               </h3>
+              {connected && (
+                <p>模型 {model} · 推理强度 {effortLabel(requestEffort(model, reasoningEffort))}。
+                  请求发出后，取消或超时仍可能计费，请先核对 OpenAI 用量再重试。
+                </p>
+              )}
               <label className="tpl-check">
                 <input
                   type="checkbox"

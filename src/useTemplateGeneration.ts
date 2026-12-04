@@ -3,7 +3,7 @@ import type { ApiConfig } from './ApiPanels';
 import type { Desk } from './useDesk';
 import type { Batch, SetupInput, TemplateRun } from './types';
 import type { TemplateSource } from './templateDraft';
-import { draftTemplate, ReviewResponseError } from './responses';
+import { draftTemplate, requestEffort, ReviewResponseError } from './responses';
 import { templateInstructions, taskOnlyInstructions, TEMPLATE_PROMPT_VERSION } from './protocol';
 import { digest } from './catalog';
 import { displayAngle } from './model';
@@ -60,6 +60,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
     signal.addEventListener('abort', onAbort, { once: true });
     try {
       const cropHash = source.crop ? await cropDigest(source.crop.image) : null;
+      const reasoningEffort = requestEffort(credentials.model, credentials.reasoningEffort);
       const inputHash = await hashText(
         JSON.stringify({
           cropHash,
@@ -68,6 +69,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
           materials: source.materials,
           answerRegion: source.answerRegion,
           model: credentials.model,
+          reasoningEffort,
           promptVersion: TEMPLATE_PROMPT_VERSION,
         }),
       );
@@ -76,6 +78,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       const entry: TemplateRun = {
         id,
         requestedModel: credentials.model,
+        reasoningEffort,
         startedAt: new Date().toISOString(),
         promptVersion: TEMPLATE_PROMPT_VERSION,
         instructions: source.scoringEnabled === false ? taskOnlyInstructions : templateInstructions,
@@ -104,7 +107,9 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       trackedId = id;
       expectedBatch = desk.live.current!.batch;
       if (!(await desk.flush()) || !live()) throw changed();
-      const result = await draftTemplate(credentials.key, source, { signal, model: credentials.model });
+      const result = await draftTemplate(credentials.key, source, {
+        signal, model: credentials.model, reasoningEffort: credentials.reasoningEffort,
+      });
       if (!live()) throw changed();
       if (!finish({ status: 'ready', usage: result.usage, model: result.model, draft: result.draft }))
         throw changed();

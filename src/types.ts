@@ -107,6 +107,7 @@ export interface TemplateRun {
   id: string;
   startedAt: string;
   requestedModel: string;
+  reasoningEffort?: string | null;
   model?: string;
   promptVersion: string;
   instructions: string;
