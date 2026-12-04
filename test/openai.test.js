@@ -11,12 +11,12 @@ const req={version:1,basis:basisFor(b,0,'local-attempt'),kind:'upload',setup:b.s
 const input={legible:true,transcript:'Everyone bring a book.\nI went home.',summary:'内容完整。',uncertainties:[],
   breakdown:b.setup.rubric.map(c=>({id:c.id,points:c.weight,reason:'有证据。'})),
   corrections:[{line:1,quote:'bring',substitution:'brings',certain:true,left:.25,right:.4,top:.1,bottom:.15,reason:'主谓一致。'}]};
-const response=value=>({ok:true,json:async()=>({status:'completed',usage:{input_tokens:456,output_tokens:123},output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(value)}]}]})});
+const response=value=>Response.json({status:'completed',usage:{input_tokens:456,output_tokens:123},output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
 test('Responses API sends only image crop and teacher task, fixed origin, no retries, logging or provider-controlled binding',async()=>{
   let calls=0;
   const r=await gradeCrop('unit-only',req,'data:image/jpeg;base64,VEVTVA==',{fetcher:async(url,options)=>{
     calls++;assert.equal(url,ENDPOINT);assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');
-    const body=JSON.parse(options.body);assert.equal(body.model,'gpt-6.2-sol');assert.equal(body.store,false);assert.equal(body.text.format.strict,true);
+    const body=JSON.parse(options.body);assert.equal(body.model,'gpt-6.2-sol');assert.equal(body.stream,true);assert.equal(body.store,false);assert.equal(body.text.format.strict,true);
     assert.ok(!options.body.includes('private-file')&&!options.body.includes('private-pdf')&&!options.body.includes('unit-only')&&!options.body.includes('local-attempt'));
     return response(input);
   }});assert.equal(calls,1);assert.equal(r.provider,SOURCE);assert.equal(r.basis.attemptId,'local-attempt');assert.equal(r.ink[0].mark.label,'brings');assert.equal(r.scoreSpot,null);
@@ -35,7 +35,7 @@ test('HTTP errors sanitized; no external retry, incomplete/refusal never adopted
   let calls=0;
   await assert.rejects(gradeCrop('test',req,'data:image/jpeg;base64,QQ==',{fetcher:async()=>{calls++;return {ok:false,status:401,json(){throw Error('must not return credentials')}}}}),/401/);
   assert.equal(calls,1);
-  await assert.rejects(gradeCrop('test',req,'data:image/jpeg;base64,QQ==',{fetcher:async()=>({ok:true,json:async()=>({status:'incomplete'})})}),/未完成/);
+  await assert.rejects(gradeCrop('test',req,'data:image/jpeg;base64,QQ==',{fetcher:async()=>Response.json({status:'incomplete'})}),/未完成/);
 });
 test('AI task draft receives text only and requires exact criterion budget',async()=>{
   const task={title:'Exam',prompt:'Describe a garden.'},draft={...task,criteria:[{label:'内容',weight:25,guidance:'论据具体。'}]};
@@ -178,7 +178,7 @@ test('spent POSTs instruct the user to check usage after a timeout, even after r
     reasoningEffort:'high',
     fetcher:async () => {
       requests++;
-      return {ok:true, json:async () => {timeout.abort(); throw Error('read aborted');}};
+      return {ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async () => {timeout.abort(); throw Error('read aborted');}};
     },
   }), /超时.*可能计费.*核对 OpenAI 用量/);
   assert.equal(requests,1);
@@ -211,4 +211,111 @@ test('metered incomplete, malformed, refused and unsuccessful replies keep the s
     }), err => err.usage?.estimate?.nanoUSD === 24200);
   }
   assert.equal(calls, examples.length);
+});
+
+test('one grading or feedback POST consumes SSE and uses only the terminal output and receipt', async () => {
+  const meter = {model:'gpt-6.2-sol',service_tier:'default',usage:{
+    input_tokens:10, output_tokens:20, output_tokens_details:{reasoning_tokens:12},
+    input_tokens_details:{cached_tokens:2,cache_write_tokens:0},
+  }};
+  for (const scoring of [false,true]) {
+    const events = [];
+    const enabled = {...req, setup:{...req.setup,scoringEnabled:scoring}};
+    let calls = 0;
+    const result = await gradeCrop('unit-only',enabled,'data:image/jpeg;base64,QQ==',{
+      onProgress:e => events.push(e),
+      fetcher:async (_,init) => {
+        calls++;
+        assert.equal(JSON.parse(init.body).stream,true);
+        const body = [
+          {type:'response.created',response:{status:'in_progress'}},
+          {type:'response.output_text.delta',delta:'untrusted unfinished transcript'},
+          {type:'response.output_text.done',text:'not the final grade'},
+          {type:'response.completed',response:{...meter,status:'completed',
+            output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(input)}]}]}},
+        ].map(e => 'data: '+JSON.stringify(e)+'\r\n\r\n').join('');
+        return new Response(body,{headers:{'Content-Type':'text/event-stream; charset=utf-8'}});
+      },
+    });
+    assert.equal(calls,1);
+    assert.equal(result.transcript.text,input.transcript);
+    assert.equal(result.grade?.score ?? null,scoring ? 25 : null);
+    assert.equal(result.usage.estimate.nanoUSD,216200);
+    assert.deepEqual(events.map(e=>e.phase), ['sending','waiting','receiving']);
+    assert.ok(!JSON.stringify(events).includes('transcript'));
+  }
+});
+
+test('SSE incomplete and failed terminals keep their receipt and never produce a grade or retry', async () => {
+  for (const status of ['incomplete','failed','cancelled']) {
+    let calls = 0;
+    await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+      fetcher:async () => {
+        calls++;
+        const envelope = {status,model:'gpt-6.2-sol',service_tier:'default',
+          usage:{input_tokens:3,output_tokens:1,input_tokens_details:{cached_tokens:0,cache_write_tokens:0}},
+          incomplete_details:{reason:'max_output_tokens'},error:{message:'secret diagnostic'}};
+        return new Response('data: '+JSON.stringify({type:'response.'+status,response:envelope})+'\n\n',{
+          headers:{'Content-Type':'text/event-stream'},
+        });
+      },
+    }), e => e.usage?.estimate?.nanoUSD === 16000 && (e.name === 'AbortError') === (status === 'cancelled') && !e.message.includes('secret diagnostic'));
+    assert.equal(calls,1);
+  }
+});
+
+test('hanging SSE reads abort on cancellation and hard deadline without retry or fabricated usage', async t => {
+  for (const expires of [false,true]) {
+    const ctl = new AbortController(), timeout = new AbortController();
+    t.mock.method(AbortSignal, 'timeout', () => timeout.signal);
+    const started = Promise.withResolvers();
+    let calls = 0, released = 0;
+    const run = gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {
+      signal:ctl.signal,
+      fetcher:async () => {
+        calls++;
+        return new Response(new ReadableStream({
+          pull:() => { started.resolve(); }, cancel:() => { released++; },
+        }), {headers:{'Content-Type':'text/event-stream'}});
+      },
+    });
+    await started.promise;
+    await new Promise(resolve => setImmediate(resolve));
+    (expires ? timeout : ctl).abort();
+    await assert.rejects(run, e => e.usage === null && (expires ? /超时.*可能计费/.test(e.message) : e.name === 'AbortError'));
+    assert.equal(calls,1);
+    assert.equal(released,1);
+  }
+});
+
+test('unrecognized content type does not cause a second request or a JSON replay', async () => {
+  let calls = 0;
+  await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+    fetcher:async()=>{calls++; return new Response('{"status":"completed","output":[]}');},
+  }),e => /事件流或 JSON/.test(e.message) && e.usage === null);
+  assert.equal(calls,1);
+});
+
+test('streaming parameter rejection explains the option without a nonstreaming retry', async () => {
+  let requests = 0;
+  await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+    fetcher:async () => {
+      requests++;
+      return Response.json({error:{param:'stream',message:'untrusted diagnostic'}},{status:400});
+    },
+  }),e => /400.*流式批阅/.test(e.message) && !e.message.includes('untrusted'));
+  assert.equal(requests,1);
+});
+
+test('cancellation at a terminal chunk preserves its receipt without exposing a result', async () => {
+  const ctl = new AbortController();
+  const terminal = {type:'response.completed',response:{status:'completed',model:'gpt-6.2-sol',service_tier:'default',
+    usage:{input_tokens:2,output_tokens:1,input_tokens_details:{cached_tokens:0,cache_write_tokens:0}},output:[]}};
+  const body = [{type:'response.output_text.delta',delta:'visible'},terminal]
+    .map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('');
+  await assert.rejects(gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',{
+    signal:ctl.signal,
+    onProgress:e => { if (e.phase === 'receiving') ctl.abort(); },
+    fetcher:async () => new Response(body,{headers:{'Content-Type':'text/event-stream'}}),
+  }), e => e.name === 'AbortError' && e.usage?.estimate?.nanoUSD === 14000);
 });

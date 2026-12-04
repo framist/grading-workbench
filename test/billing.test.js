@@ -52,13 +52,21 @@ test('Ultrafast uses response time at the Pacific promotion boundary', () => {
 test('unknown models, tiers, incomplete or contradictory accounting never acquire an estimated amount', () => {
   const totals = {input:12000, output:1000};
   for (const changes of [{model:'different'}, {model:undefined}, {service_tier:null}, {service_tier:'auto'}])
-    assert.deepEqual(responseUsage({...receipt, ...changes}), totals);
+    assert.deepEqual(responseUsage({...receipt, ...changes}), {...totals, cachedInput:4000});
   for (const details of [null, {cached_tokens:0}, {cache_write_tokens:0},
     {...tokens.input_tokens_details, cached_tokens:9000}, {...tokens.input_tokens_details, cache_write_tokens:9},
     {cached_tokens:0,cache_write_tokens:1}, {cached_tokens:0,cache_write_tokens:-1}])
-    assert.deepEqual(responseUsage({...receipt, usage:{...tokens, input_tokens_details:details}}), totals);
+    assert.equal(responseUsage({...receipt, usage:{...tokens, input_tokens_details:details}})?.estimate, undefined);
   for (const changes of [{total_tokens:99}, {output_tokens_details:{reasoning_tokens:1001}}])
-    assert.deepEqual(responseUsage({...receipt, usage:{...tokens,...changes}}), totals);
+    assert.deepEqual(responseUsage({...receipt, usage:{...tokens,...changes}}), {...totals, cachedInput:4000});
   for (const usage of [null, {}, {...tokens,input_tokens:-1}, {...tokens,output_tokens:0.5}])
     assert.equal(responseUsage({...receipt, usage}), null);
+});
+
+test('valid cache reads survive a missing rate or write lifetime without guessing missing counts', () => {
+  const read = (details) => responseUsage({...receipt, model:'class-model', usage:{...tokens,input_tokens_details:details}});
+  assert.equal(read({cached_tokens:2}).cachedInput, 2);
+  assert.equal(read({cached_tokens:0}).cachedInput, 0);
+  for (const details of [{}, {cached_tokens:-1}, {cached_tokens:12001}, {cached_tokens:12000,cache_write_tokens:1}])
+    assert.equal(read(details).cachedInput, undefined);
 });

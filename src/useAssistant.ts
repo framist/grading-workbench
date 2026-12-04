@@ -17,11 +17,12 @@ import {
 } from './responses.ts';
 import { gradeInstructions, feedbackInstructions } from './protocol.ts';
 import { digest } from './catalog';
-import { readModelPreferences, saveModelPreferences } from './store';
+import { readModelPreferences, saveLateReviewReceipt, saveModelPreferences } from './store';
 import type { ApiConfig, AuthorizedCrop } from './ApiPanels';
 import type { Desk, Session } from './useDesk';
 import type { Region, Basis } from './provider-contract';
-import { messageOf, type Progress, type Run, type Usage } from './types';
+import { messageOf, type Progress, type ReviewQueue, type Run, type Usage } from './types';
+import { attachRunReceipt, createReviewQueue, finishReviewQueue, recordQueueReceipt, updateQueuePage } from './reviewQueue';
 
 export async function scanPage(
   s: Session,
@@ -43,6 +44,17 @@ export function useAssistant(desk: Desk) {
   const work = useRef<AbortController | null>(null),
     [progress, setProgress] = useState<Progress | null>(null);
   const activeTasks = useRef<Basis[]>([]);
+  const [queue, setQueue] = useState<ReviewQueue | null>(null);
+  const queueOwner = useRef<Pick<Session, 'doc'> & { instance?: string } | null>(null);
+  const queueVisible = queueOwner.current?.doc === desk.session?.doc &&
+    queueOwner.current?.instance === desk.session?.batch.instance;
+  useEffect(() => {
+    if (queueOwner.current && (queueOwner.current.doc !== desk.session?.doc ||
+        queueOwner.current.instance !== desk.session?.batch.instance)) {
+      queueOwner.current = null;
+      setQueue(null);
+    }
+  }, [desk.session?.doc, desk.session?.batch.instance]);
   const templates = useTemplateGeneration(desk, config);
   const [connectionVersion, setConnectionVersion] = useState(0);
   useEffect(() => {
@@ -71,6 +83,7 @@ export function useAssistant(desk: Desk) {
     work.current.abort();
     work.current = null;
     setProgress(null);
+    setQueue(finishReviewQueue);
     const tasks = activeTasks.current;
     activeTasks.current = [];
     desk.commit((b) => {
@@ -123,6 +136,8 @@ export function useAssistant(desk: Desk) {
       config.current === credentials;
     work.current = ctl;
     activeTasks.current = tasks;
+    queueOwner.current = crops ? { doc, instance: batch.instance } : null;
+    setQueue(crops ? createReviewQueue(tasks) : null);
     setProgress({ done: 0, total: tasks.length });
     try {
       const runs: Run[] = [];
@@ -160,12 +175,16 @@ export function useAssistant(desk: Desk) {
       if (!(await desk.flush()) || !isLive()) return;
       const offline = offlineProvider(doc.fixture),
         byIndex = new Map(crops?.map((c) => [c.index, c]));
-      let failed = false;
-      const failedUsage = new Map<string, Usage | null>();
+      let stopReason = '';
+      const receipts = new Map<string, Usage>();
+      const skipped = new Set<string>();
       await runQueue(
         tasks,
         async (basis, signal) => {
-          if (failed) throw new Error('前一页请求失败，本页未发送。');
+          if (stopReason) {
+            skipped.add(basis.attemptId);
+            throw new DOMException(stopReason, 'AbortError');
+          }
           const ensureCurrent = () => {
             if (!isLive() || !basisCurrent(desk.live.current?.batch ?? null, basis))
               throw new Error('本页或配置已更新。');
@@ -182,14 +201,18 @@ export function useAssistant(desk: Desk) {
           ensureCurrent();
           if (!crops) return offline.run(req, { signal });
           try {
-            return await gradeCrop(credentials.key, req, byIndex.get(basis.sourceIndex)!.image, {
+            const result = await gradeCrop(credentials.key, req, byIndex.get(basis.sourceIndex)!.image, {
               signal,
               model: credentials.model,
               reasoningEffort: credentials.reasoningEffort,
+              onProgress(event) {
+                if (isLive()) setQueue(q => updateQueuePage(q, basis.attemptId, { ...event, sent: true }));
+              },
             });
+            if (result.usage) receipts.set(basis.attemptId, result.usage);
+            return result;
           } catch (e) {
-            failed = true;
-            if (e instanceof ReviewResponseError) failedUsage.set(basis.attemptId, e.usage);
+            if (e instanceof ReviewResponseError && e.usage) receipts.set(basis.attemptId, e.usage);
             throw e;
           }
         },
@@ -197,17 +220,29 @@ export function useAssistant(desk: Desk) {
           signal: ctl.signal,
           concurrency: crops ? 1 : 2,
           onEvent: ({ task, status, done, total, result, error }) => {
+            const usage = receipts.get(task.attemptId) ?? null;
             if (!isLive()) {
-              const usage = failedUsage.get(task.attemptId);
-              if (usage && desk.live.current?.doc === doc && desk.live.current.batch.instance === batch.instance) {
-                desk.commit(b => {
-                  const runs = b.runs;
-                  if (!runs?.some(r => r.basis.attemptId === task.attemptId && !r.usage)) return b;
-                  return { ...b, revision: b.revision + 1, runs: runs.map(r =>
-                    r.basis.attemptId === task.attemptId ? { ...r, usage } : r) };
-                });
-              }
+              if (!usage) return;
+              setQueue(q => recordQueueReceipt(q, task.attemptId, usage));
+              const sameCopy = desk.live.current?.key === initial.key && desk.live.current.batch.instance === batch.instance;
+              const saved = sameCopy && desk.commit(b => {
+                const next = attachRunReceipt(b, task.attemptId, usage);
+                return next === b ? b : { ...next, revision: b.revision + 1 };
+              });
+              if (!saved) void saveLateReviewReceipt(initial.key, batch.instance, task.attemptId, usage)
+                .catch(e => desk.notify(messageOf(e), true));
               return;
+            }
+            if (stopReason && status === 'running') return;
+            if (skipped.has(task.attemptId)) error = stopReason;
+            else if (crops) {
+              if (status === 'failed') stopReason = '前一页请求失败，本页未发送。';
+              if (status === 'cancelled') {
+                error = '本次批阅已取消。';
+                stopReason = '前一页批阅已取消，本页未发送。';
+              }
+              if (status === 'running')
+                setQueue(q => updateQueuePage(q, task.attemptId, { phase:'queued' }));
             }
             desk.commit((b) => {
               const next = setJob(b, task.sourceIndex, task, status, { result, error });
@@ -221,26 +256,38 @@ export function useAssistant(desk: Desk) {
                         ...r,
                         status: j.status,
                         error: j.error,
-                        usage: result?.usage ?? failedUsage.get(task.attemptId) ?? null,
+                        usage: result?.usage ?? usage,
                         result: result ?? r.result,
                       }
                     : r,
                 ),
               };
             });
+            if (crops && status !== 'running') {
+              const phase = status === 'ready' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed';
+              setQueue(q => updateQueuePage(q, task.attemptId, { phase, usage }));
+            }
             setProgress({ done, total });
           },
         },
       );
     } catch (e) {
-      if (isLive()) desk.notify(messageOf(e), true);
+      if (isLive()) {
+        if (crops) setQueue(q => updateQueuePage(q, tasks[0].attemptId, { phase: 'failed' }));
+        desk.notify(messageOf(e), true);
+      }
     } finally {
       if (work.current === ctl) {
         work.current = null;
         activeTasks.current = [];
         setProgress(null);
+        if (crops) setQueue(finishReviewQueue);
       }
     }
   }
-  return { config, model, connected, connectionVersion, configure, stop, progress, run, templates };
+  function dismissQueue() {
+    setQueue(q => q?.active ? q : null);
+  }
+  return { config, model, connected, connectionVersion, configure, stop, progress,
+    queue: queueVisible ? queue : null, dismissQueue, run, templates };
 }

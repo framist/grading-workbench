@@ -369,10 +369,13 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await slot(page, '合成演示批次').click();
   await selected(page, '合成演示批次');
   assert.equal(await page.getByLabel('本页得分').inputValue(), '13.5');
-  assert.equal(
-    (await inspectLocal(page)).batches.find((b) => b.kind === 'demo').runs.at(-1).status,
-    'cancelled',
-  );
+  const cancelledRuns = (await inspectLocal(page)).batches.find(b => b.kind === 'demo').runs.slice(-2);
+  assert.equal(cancelledRuns.length, 2);
+  for (const run of cancelledRuns) {
+    assert.equal(run.status, 'cancelled');
+    assert.equal(run.result, null);
+    assert.deepEqual(run.usage, {input:20, output:10});
+  }
   // Import the exact built-in PDF as a separate upload.
   await page.locator('input[type=file]').setInputFiles({
     name: 'private-upload.pdf',

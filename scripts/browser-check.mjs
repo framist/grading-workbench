@@ -1,5 +1,6 @@
 import {activateByKeyboard,activeBatch,switchScreen} from './desk-layout.mjs';
 import {verifyAssistant,verifyMigration} from './v2-browser.mjs';
+import {verifyStreamQueue} from './queue-browser.mjs';
 import {verifyTemplateFlow,verifyFeedbackFlow} from './template-browser.mjs';
 
 import assert from 'node:assert/strict';
@@ -16,9 +17,11 @@ await mkdir(output,{recursive:true});
 const type={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript',
   '.json':'application/json','.pdf':'application/pdf','.jpg':'image/jpeg','.wasm':'application/wasm'};
 const prefix='/grading-workbench/';
+let streamRoute;
 const server=createServer(async(req,res)=>{
   try{
     const path=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+    if (streamRoute && path === '/test/stream-responses') return streamRoute(req,res);
     if(!path.startsWith(prefix))throw new Error();
     const file=resolve(dist,path.slice(prefix.length)||'index.html');
     if(!file.startsWith(dist+'/'))throw new Error();
@@ -291,6 +294,7 @@ try {
     desk: () => verifyDesk(browser,root),
     directory: () => verifyDirectoryDisclosure(browser,root),
     grading: () => verifyAssistant({browser,origin,root,output}),
+    queue: () => verifyStreamQueue({browser,origin,root,output, setStreamRoute(handler) { streamRoute = handler; }}),
     migration: async () => {
       for(const activeDemo of [false,true]) await verifyMigration({browser,root,activeDemo});
     },
@@ -305,7 +309,8 @@ try {
   if (!names.length) {
     const files=['home-desktop.png','home-320.png','home-390.png','batch-directory-390.png','assistant-390.png',
       'approved-crop-390.png','teacher-review-390.png','layout-geometry.json',
-      'annotated.pdf','red.pdf','mixed.pdf','mock-audit.json','template-mock-audit.json'];
+      'annotated.pdf','red.pdf','mixed.pdf','mock-audit.json','template-mock-audit.json',
+      'queue-stream-desktop.png','queue-stream-mobile.png','queue-paper-mobile.png','queue-wire-check.json'];
     const artifacts=Object.fromEntries(await Promise.all(files.map(async name => [
       name, createHash('sha256').update(await readFile(resolve(output,name))).digest('hex'),
     ])));

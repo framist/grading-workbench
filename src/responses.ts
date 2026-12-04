@@ -1,4 +1,5 @@
 import { responseUsage, type Usage } from './billing.ts';
+import { readResponseStream, ReviewResponseError, type ResponseEnvelope, type GradeProgress } from './responseStream.ts';
 import { interpretReview } from './interpret.ts';
 import { checkSetup, regionOk } from './assistance.ts';
 import {
@@ -15,6 +16,7 @@ import {
 } from './protocol.ts';
 import { parseTemplateDraft, validateTemplateSource, type TemplateSource } from './templateDraft.ts';
 import type { AssistanceRequest, Task, Region, Criterion } from './provider-contract';
+export { ReviewResponseError, type GradeProgress };
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
 export const PROMPT_VERSION = 'essay-review/v2';
 export const EFFORTS = ['medium', 'high'] as const;
@@ -45,6 +47,9 @@ export interface Options {
   signal?: AbortSignal;
   fetcher?: typeof fetch;
 }
+interface GradeOptions extends Options {
+  onProgress?: (event: GradeProgress) => void;
+}
 export function validModel(id: string) {
   return /^[a-z0-9][a-z0-9._:-]{0,199}$/i.test(id) && !/^sk-/i.test(id);
 }
@@ -67,22 +72,22 @@ function timeoutFor(method: 'GET' | 'POST', model: string, effort?: ReasoningEff
   return requestEffort(model, effort) === 'high' ? 475_000 : 180_000;
 }
 
-async function call(url: string, method: 'GET' | 'POST', key: string, settings: Options, body?: string) {
+async function call(
+  url: string, method: 'GET' | 'POST', key: string, settings: Options,
+  body?: string, onProgress?: GradeOptions['onProgress'],
+) {
   const model = settings.model ?? DEFAULT_MODEL;
   checkCredentials(key, model);
   const timeout = AbortSignal.timeout(timeoutFor(method, model, settings.reasoningEffort));
   const signal = settings.signal ? AbortSignal.any([settings.signal, timeout]) : timeout;
   signal.throwIfAborted();
   function checkWaiting(usage: Usage | null = null) {
-    if (settings.signal?.aborted) {
-      const error = new ReviewResponseError('已取消。', usage);
-      error.name = 'AbortError';
-      throw error;
-    }
+    if (settings.signal?.aborted) throw ReviewResponseError.cancelled('已取消。', usage);
     if (timeout.aborted) throw new ReviewResponseError(method === 'GET' ? '查询模型信息超时。' :
       '等待响应超时。已发送的请求仍可能计费，请先核对 OpenAI 用量，再决定是否重试。', usage);
   }
   let res: Response;
+  onProgress?.({phase:'sending'});
   try {
     res = await (settings.fetcher ?? fetch)(url, {
       ...options,
@@ -98,13 +103,14 @@ async function call(url: string, method: 'GET' | 'POST', key: string, settings: 
     checkWaiting();
     throw new Error('网络或浏览器跨域限制导致连接失败。');
   }
+  if (res.ok && !signal.aborted) onProgress?.({phase:'waiting'});
   // Fetch can resolve at the headers; the same deadline also covers reading the response.
   async function readJSON() {
     const data = await res.json().catch(() => null);
     if (signal.aborted) checkWaiting(method === 'POST' ? responseUsage(data) : null);
     return data;
   }
-  return { res, readJSON };
+  return { res, readJSON, signal, checkWaiting };
 }
 function httpError(status: number, metadata = false) {
   const messages: Record<number, string> = {
@@ -133,20 +139,6 @@ export async function testConnection(key: string, settings: Options) {
 type Content =
   | { type: 'input_text'; text: string }
   | { type: 'input_image'; image_url: string; detail: 'high' };
-interface Envelope {
-  status?: string;
-  incomplete_details?: { reason?: string };
-  model?: string;
-  output?: { type: string; role: string; content?: { type: string; text?: string }[] }[];
-  error?: { param?: string };
-}
-export class ReviewResponseError extends Error {
-  usage: Usage | null;
-  constructor(message: string, usage: Usage | null) {
-    super(message);
-    this.usage = usage;
-  }
-}
 async function request(
   key: string,
   name: string,
@@ -154,13 +146,14 @@ async function request(
   instructions: string,
   content: Content[],
   settings: Options,
+  stream?: Pick<GradeOptions, 'onProgress'>,
 ) {
   const model = settings.model ?? DEFAULT_MODEL;
-  const signal = settings.signal;
   const reasoningEffort = requestEffort(model, settings.reasoningEffort);
   const body = JSON.stringify({
     model,
     store: false,
+    ...(stream ? {stream:true} : {}),
     service_tier: 'default',
     ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
     max_output_tokens: 6500,
@@ -168,19 +161,44 @@ async function request(
     input: [{ role: 'user', content }],
     text: { format: { type: 'json_schema', name, strict: true, schema } },
   });
-  const {res, readJSON} = await call(ENDPOINT, 'POST', key, settings, body);
+  const {res, readJSON, signal, checkWaiting} = await call(ENDPOINT, 'POST', key, settings, body, stream?.onProgress);
   if (res.status === 401 || res.status === 403) throw httpError(res.status);
-  const data: Envelope | null = await readJSON();
+  let data: ResponseEnvelope | null;
+  if (stream) {
+    const mime = res.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+    if (mime === 'text/event-stream') {
+      try {
+        data = await readResponseStream(res.body, signal, stream.onProgress);
+      } catch (e) {
+        checkWaiting(e instanceof ReviewResponseError ? e.usage : null);
+        throw e;
+      }
+    } else if (mime === 'application/json' || mime?.endsWith('+json')) {
+      data = await readJSON();
+    } else {
+      checkWaiting();
+      if (!res.ok) throw httpError(res.status);
+      throw new ReviewResponseError('服务未返回事件流或 JSON 回执，请核对此轮用量。');
+    }
+  } else {
+    data = await readJSON();
+  }
   const usage = responseUsage(data);
+  checkWaiting(usage);
   if (!res.ok) {
     const param = data?.error?.param;
-    const message = res.status === 400 && reasoningEffort && (param === 'reasoning.effort' || param === 'reasoning')
-      ? 'OpenAI HTTP 400 · 模型拒绝了本次推理强度 ' + reasoningEffort + '。请核对模型与强度后再试。'
-      : httpError(res.status).message;
+    let message = httpError(res.status).message;
+    if (res.status === 400 && stream && param === 'stream')
+      message = 'OpenAI HTTP 400 · 模型拒绝了流式请求参数，请核对所选模型是否支持流式批阅。';
+    if (res.status === 400 && reasoningEffort && (param === 'reasoning.effort' || param === 'reasoning'))
+      message = 'OpenAI HTTP 400 · 模型拒绝了本次推理强度 ' + reasoningEffort + '。请核对模型与强度后再试。';
     throw new ReviewResponseError(message, usage);
   }
   if (!data) throw new Error('服务返回了无效响应。');
-  signal?.throwIfAborted();
+  if (data.status === 'cancelled')
+    throw ReviewResponseError.cancelled('服务端已取消此次请求，请核对本轮用量。', usage);
+  if (data.status === 'failed')
+    throw new ReviewResponseError('服务端未完成此次请求，请核对本轮用量。', usage);
   if (data?.status === 'incomplete' && data.incomplete_details?.reason === 'max_output_tokens')
     throw new ReviewResponseError('输出已达到 token 上限，未获得完整结果。请核对本轮用量与推理强度。', usage);
   if (data?.status !== 'completed' || !Array.isArray(data.output))
@@ -216,7 +234,7 @@ export async function gradeCrop(
   key: string,
   req: AssistanceRequest,
   image: string,
-  settings: Options = {},
+  settings: GradeOptions = {},
 ) {
   if (!req.setup.confirmed || !isCrop(req.setup.region) || !image.startsWith('data:image/jpeg;base64,'))
     throw new Error('请先确认题目并选择有效的作答裁片。');
@@ -238,6 +256,7 @@ export async function gradeCrop(
       { type: 'input_image', image_url: image, detail: 'high' },
     ],
     settings,
+    {onProgress: settings.onProgress},
   );
   try {
     return {

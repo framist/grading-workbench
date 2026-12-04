@@ -5,6 +5,7 @@
 export interface Usage {
   input: number;
   output: number;
+  cachedInput?: number;
   estimate?: {
     model: 'gpt-6.2-sol';
     tier: 'Standard' | 'Fast' | 'Ultrafast';
@@ -29,7 +30,11 @@ export function responseUsage(envelope: unknown): Usage | null {
   const { model, service_tier, created_at, usage } = fields(envelope);
   const { input_tokens: input, output_tokens: output, total_tokens, input_tokens_details, output_tokens_details } = fields(usage);
   if (!count(input) || !count(output)) return null;
-  const totals = { input, output };
+  const { cached_tokens: cached, cache_write_tokens: writes, cache_write_tokens_details } = fields(input_tokens_details);
+  const totals: Usage = { input, output };
+  if (count(cached) && cached <= input && (writes === undefined || (count(writes) && cached + writes <= input))) {
+    totals.cachedInput = cached;
+  }
   if (model !== 'gpt-6.2-sol') return totals;
   const reasoning = fields(output_tokens_details).reasoning_tokens;
   if (total_tokens !== undefined && total_tokens !== input + output) return totals;
@@ -54,7 +59,6 @@ export function responseUsage(envelope: unknown): Usage | null {
     default:
       return totals;
   }
-  const { cached_tokens: cached, cache_write_tokens: writes, cache_write_tokens_details } = fields(input_tokens_details);
   if (!count(cached) || !count(writes) || cached + writes > input) return totals;
   const split = fields(cache_write_tokens_details);
   const write30m = writes === 0 && cache_write_tokens_details == null ? 0 : split.ttl_30m_tokens;

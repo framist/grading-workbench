@@ -29,6 +29,7 @@ import { TemplateHistory } from './TemplateHistory';
 import { ICONS, Modal, PageRail, Paper, Review } from './Workspace';
 import { CoordinatesPanel, IntakePanel, SuggestionPanel } from './Assistant';
 import { RunHistory } from './RunHistory';
+import { queueCaption, QueueAnnouncement, ReviewQueuePanel } from './ReviewQueuePanel';
 import {
   approved,
   BASE_TOOLS,
@@ -51,6 +52,7 @@ import './assist.css';
 import './desk.css';
 import './immersive.css';
 import './immersive-mobile.css';
+import './queue.css';
 
 type Dialog =
   | 'connect'
@@ -232,6 +234,7 @@ function App() {
     return { status: '任务与模板已确认', label: '选择批阅页', act: beginReview };
   }
   const step = nextStep();
+  const queuePanel = ai.queue && <ReviewQueuePanel queue={ai.queue} onStop={ai.stop} onDismiss={ai.dismissQueue} />;
   const reviewRequest = ai.connected && batch && doc && (
     <ReviewRequestPanel
       key={ai.connectionVersion}
@@ -507,16 +510,18 @@ function App() {
                   type="button"
                   className="paper-next primary"
                   disabled={!interact}
-                  onClick={step.act}
+                  aria-label={ai.queue?.active ? '查看批阅进度' : undefined}
+                  onClick={ai.queue?.active ? () => setModal('assist') : step.act}
                 >
                   <Sparkles size={16} />
-                  {step.label}
+                  {ai.queue?.active ? queueCaption(ai.queue) : step.label}
                   <ArrowRight size={15} />
                 </button>
               )}
             </section>
             <section id="desk-review" className="desk-review" aria-label="AI 助手与教师复核">
-              {step && (
+              {!modal && queuePanel}
+              {step && !ai.queue?.active && (
                 <div className="workflow-next">
                   <div className="desk-assistant-heading assistant-heading">
                     <Sparkles size={20} aria-hidden="true" />
@@ -577,6 +582,7 @@ function App() {
           if (chosen) desk.upload(chosen);
         }}
       />
+      {!modal && <QueueAnnouncement queue={ai.queue} />}
       {busy && (
         <div className="toast desk-busy" role="status">
           <LoaderCircle size={15} className="spin" />
@@ -713,7 +719,10 @@ function App() {
       )}
       {modal === 'intake' && batch && (
         <Modal name="验页与方向" wide onClose={() => setModal(null)}>
+          {ai.queue?.active && queuePanel}
+          <QueueAnnouncement queue={ai.queue?.active ? ai.queue : null} />
           <IntakePanel
+            onlineQueueActive={!!ai.queue?.active}
             batch={batch}
             index={index}
             queue={ai.progress}
@@ -734,15 +743,18 @@ function App() {
       {(modal === 'assist' || modal === 'review-pages') && batch && doc && p && (
         <Modal name="AI 助手" wide onClose={() => setModal(null)}>
           {modal === 'review-pages' ? reviewRequest : <>
-            <button
+            <QueueAnnouncement queue={ai.queue} />
+            {queuePanel}
+            {!ai.queue?.active && <button
               className={job?.status === 'ready' ? 'outline' : 'primary'}
               disabled={!!ai.progress || !interact}
               onClick={beginReview}
             >
               <Sparkles size={15} />
               查看批阅范围与裁片
-            </button>
+            </button>}
             <SuggestionPanel
+              hasOnlineQueue={!!ai.queue}
               doc={doc}
               batch={batch}
               p={p}

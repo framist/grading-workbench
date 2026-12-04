@@ -152,3 +152,19 @@ export type SetupInput = Pick<Setup, 'task' | 'rubric' | 'region' | 'scoringEnab
 export type Progress = { done: number; total: number };
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : '操作未完成，请重试。';
+
+export type QueuePhase = 'queued' | 'sending' | 'waiting' | 'receiving' | 'completed' | 'failed' | 'cancelled';
+export interface ReviewQueuePage {
+  attemptId: string;
+  sourceIndex: number;
+  phase: QueuePhase;
+  sent: boolean;
+  visibleTokens: number | null;
+  tokensPerSecond: number | null;
+  usage: Usage | null;
+}
+export interface ReviewQueue {
+  pages: ReviewQueuePage[];
+  currentIndex: number;
+  active: boolean;
+}

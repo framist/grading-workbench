@@ -1,4 +1,5 @@
-import type { Batch, Run } from './types';
+import type { Batch, Run, Usage } from './types';
+import { attachRunReceipt, retainRunReceipts } from './reviewQueue';
 import type { Source } from './catalog';
 import { SYNTHETIC, builtin } from './catalog';
 
@@ -177,11 +178,24 @@ export async function save(key: string, before: Batch, next: Batch, resetPage = 
       conflict = true;
       return;
     }
-    store.put(next, key);
+    store.put(retainRunReceipts(next, old), key);
     if (resetPage) tx.objectStore('settings').delete('page:' + key);
   };
   await end;
   if (conflict) throw new Error('此批次已在其他标签页更新，请刷新后继续。');
+}
+// A transport that finishes while the original batch is closing may still return
+// a receipt. Only attach the numbers to a matching existing attempt, atomically.
+export async function saveLateReviewReceipt(key: string, instance: Batch['instance'], attemptId: string, usage: Usage) {
+  const tx = (await database()).transaction('batches', 'readwrite');
+  const end = complete(tx), store = tx.objectStore('batches'), read = store.get(key);
+  read.onsuccess = () => {
+    const current = read.result as Batch | undefined;
+    if (!current || current.instance !== instance) return;
+    const next = attachRunReceipt(current, attemptId, usage);
+    if (next !== current) store.put(next, key);
+  };
+  await end;
 }
 async function remove(key: string, before: Batch) {
   const tx = (await database()).transaction(stores, 'readwrite'),

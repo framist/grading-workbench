@@ -120,6 +120,7 @@ function scanIssue(report?: ScanReport) {
 }
 
 export function IntakePanel({
+  onlineQueueActive,
   batch,
   index,
   queue,
@@ -131,6 +132,7 @@ export function IntakePanel({
   onReview,
   onSetup,
 }: {
+  onlineQueueActive: boolean;
   batch: Batch;
   index: number;
   queue: Progress | null;
@@ -177,13 +179,13 @@ export function IntakePanel({
         >
           重查当前页
         </button>
-        {queue && (
+        {queue && !onlineQueueActive && (
           <button type="button" className="outline" onClick={onStop}>
             停止队列
           </button>
         )}
         <span role="status">
-          {queue
+          {queue && !onlineQueueActive
             ? `正在检查 ${queue.done} / ${queue.total} 页`
             : `已检查 ${ready} / ${pages.length} 页${failed ? '，失败 ' + failed + ' 页' : ''}`}
         </span>
@@ -264,6 +266,7 @@ export function IntakePanel({
 }
 
 type SuggestionProps = {
+  hasOnlineQueue: boolean;
   batch: Batch;
   p: Page;
   doc: DocumentView;
@@ -284,7 +287,7 @@ export function SuggestionPanel(props: SuggestionProps) {
   return (
     <>
       <span className="visually-hidden" role="status">
-        {job?.status === 'ready' ? `第 ${p.sourceIndex + 1} 页的建议已就绪。` : ''}
+        {!props.hasOnlineQueue && job?.status === 'ready' ? `第 ${p.sourceIndex + 1} 页的建议已就绪。` : ''}
       </span>
       <PageSuggestions key={round} {...props} />
     </>
@@ -292,6 +295,7 @@ export function SuggestionPanel(props: SuggestionProps) {
 }
 
 function PageSuggestions({
+  hasOnlineQueue,
   batch,
   p,
   doc,
@@ -402,7 +406,7 @@ function PageSuggestions({
           {job.error}
         </p>
       )}
-      {busy && <p role="status">{queue && job ? JOB_LABEL[job.status] : '上次处理已中断，请重试。'}</p>}
+      {busy && !hasOnlineQueue && <p role="status">{queue && job ? JOB_LABEL[job.status] : '上次处理已中断，请重试。'}</p>}
       {showDecision && (
         <p className="modal-good" role="status">
           <Check size={15} /> {ACTION_LABEL[decision.status]}
@@ -410,7 +414,7 @@ function PageSuggestions({
         </p>
       )}
       {frozen && <p className="assist-hint">本页已确认，回到教师复核可重新打开。</p>}
-      {!result && !frozen && (
+      {!result && !frozen && !busy && (
         <p>
           {!batch.setup.confirmed
             ? '先确认本批次任务。'
@@ -419,7 +423,7 @@ function PageSuggestions({
               : '使用 AI 助手批阅所选答题裁片，也可以保留人工批阅。'}
         </p>
       )}
-      {!frozen && (
+      {!frozen && !(hasOnlineQueue && queue) && (
         <div className="assist-actions left">
           <button
             type="button"
@@ -434,7 +438,7 @@ function PageSuggestions({
                 ? '生成本页离线建议'
                 : '本地检查这页'}
           </button>
-          {queue && (
+          {queue && !hasOnlineQueue && (
             <button type="button" className="outline" onClick={onStop}>
               停止队列
             </button>

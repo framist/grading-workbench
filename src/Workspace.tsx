@@ -362,6 +362,7 @@ export function Paper({
       >
         <div
           className={'paper ' + (tool === 'select' ? 'paper-select' : 'paper-draw')}
+          data-ready={ready}
           style={{ aspectRatio: `${width} / ${height}` }}
           onPointerDown={start}
           onPointerMove={move}
