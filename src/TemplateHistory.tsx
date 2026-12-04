@@ -1,3 +1,5 @@
+import { amountLabel } from './billing';
+import { RequestCost } from './RequestCost';
 import { effortLabel } from './responses';
 import type { Batch } from './types';
 
@@ -15,6 +17,7 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
             {run.adoptedRevision !== undefined
               ? '教师已采纳'
               : { running: '尚未收到结果', ready: '草案', failed: '失败', cancelled: '已取消' }[run.status]}
+            {' · '}{amountLabel(run.usage)}
           </summary>
           <dl>
             <dt>模型</dt>
@@ -36,6 +39,7 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
                 ? '输入 ' + run.usage.input + ' / 输出 ' + run.usage.output + ' tokens'
                 : '未获得用量'}
             </dd>
+            <RequestCost usage={run.usage} />
             {run.adoptedRevision !== undefined && (
               <>
                 <dt>采用版本</dt>

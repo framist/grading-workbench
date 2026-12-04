@@ -247,12 +247,12 @@ function TemplateEditor({
   const [scans, setScans] = useState<Record<number, ScanReport>>({});
   const [choosingPage, setChoosingPage] = useState(true);
   const [scanError, setScanError] = useState('');
-  const [aiOpen, setAiOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(true);
   const [materials, setMaterials] = useState('');
   const [includeCrop, setIncludeCrop] = useState(true);
   const [crop, setCrop] = useState<{ key: string; image: string } | null>(null);
   const [cropError, setCropError] = useState('');
-  const [consent, setConsent] = useState(false);
+  const [visibleCropKey, setVisibleCropKey] = useState('');
   const [pending, setPending] = useState(false);
   const [proposal, setProposal] = useState<GeneratedTemplate | null>(null);
   const [status, setStatus] = useState('');
@@ -262,7 +262,6 @@ function TemplateEditor({
   const promptTouched = useRef(false);
   const answerTouched = useRef(Boolean(draft.answerRegion && (existing || fixed)));
   const review = useRef<HTMLElement>(null);
-  const consentBox = useRef<HTMLElement>(null);
   const resultBox = useRef<HTMLElement>(null);
   const page = batch.pages[sourceIndex];
   const plan = localTemplatePlan(batch, sourceIndex, scans[sourceIndex]);
@@ -323,9 +322,9 @@ function TemplateEditor({
   }, [sourceIndex, page.angle, doc]);
 
   useEffect(() => {
-    setConsent(false);
     setCropError('');
     setCrop(null);
+    setVisibleCropKey('');
     if (!aiOpen || !includeCrop || !validPrompt || plan.blank) return;
     const ctl = new AbortController();
     void renderCrop(doc.pdf, page, promptRegion, ctl.signal)
@@ -342,9 +341,6 @@ function TemplateEditor({
     restorePriorDraft();
     return () => requested.current?.abort();
   }, [model, connected, connectionVersion, sourceIndex, page.revision, page.angle]);
-  useEffect(() => {
-    if (aiOpen) consentBox.current?.focus();
-  }, [aiOpen]);
   useEffect(() => {
     if (proposal) resultBox.current?.focus();
   }, [proposal]);
@@ -363,7 +359,6 @@ function TemplateEditor({
     requested.current?.abort();
     requested.current = null;
     setPending(false);
-    setConsent(false);
     setProposal(null);
     setStatus('');
     setError('');
@@ -400,11 +395,14 @@ function TemplateEditor({
   const canSend =
     connected &&
     !choosingPage &&
-    (!includeCrop || (Boolean(preview) && Boolean(scans[sourceIndex]) && !plan.blank)) &&
+    (!includeCrop || (Boolean(preview) && visibleCropKey === cropKey && Boolean(scans[sourceIndex]) && !plan.blank)) &&
     (includeCrop || Boolean(materials.trim())) &&
     isCrop(answerRegion);
   async function generate() {
-    if (!consent || !canSend || requested.current) return;
+    if (!canSend || requested.current) return;
+    sourceTouched.current = true;
+    promptTouched.current = true;
+    answerTouched.current = true;
     const source: TemplateSource = {
       scoringEnabled: scoring,
       crop: includeCrop ? { image: preview, region: { ...promptRegion } } : null,
@@ -415,7 +413,6 @@ function TemplateEditor({
     const ctl = new AbortController();
     requested.current = ctl;
     setPending(true);
-    setConsent(false);
     setError('');
     setStatus('');
     try {
@@ -500,7 +497,7 @@ function TemplateEditor({
               setAiOpen(true);
             }}
           >
-            <Sparkles size={16} /> 请 AI 助手起草
+            <Sparkles size={16} /> 查看起草材料
           </button>
         )}
       </div>
@@ -660,13 +657,12 @@ function TemplateEditor({
 
         <div className="tpl-work">
           {aiOpen && (
-            <section className="tpl-send" aria-label="起草材料预览" ref={consentBox} tabIndex={-1}>
+            <section className="tpl-send" aria-label="起草材料预览">
               <h3>
                 <Crop size={16} /> 起草材料
               </h3>
               {connected && (
-                <p>模型 {model} · 推理强度 {effortLabel(requestEffort(model, reasoningEffort))}。
-                  请求发出后，取消或超时仍可能计费，请先核对 OpenAI 用量再重试。
+                <p>模型 {model} · 推理强度 {effortLabel(requestEffort(model, reasoningEffort))} · OpenAI 按用量计费
                 </p>
               )}
               <label className="tpl-check">
@@ -683,7 +679,17 @@ function TemplateEditor({
               {includeCrop &&
                 (preview ? (
                   <figure>
-                    <img src={preview} alt="将发送的题干裁片" />
+                    <img
+                      key={cropKey}
+                      src={preview}
+                      alt="将发送的题干裁片"
+                      onLoad={() => setVisibleCropKey(cropKey)}
+                      onError={() => {
+                        setCrop(null);
+                        setVisibleCropKey('');
+                        setCropError('裁片无法显示，请调整题干区或仅用教师资料。');
+                      }}
+                    />
                     <figcaption>第 {sourceIndex + 1} 页 · 题干区</figcaption>
                   </figure>
                 ) : (
@@ -711,8 +717,8 @@ function TemplateEditor({
                 />
               </label>
               <p className="tpl-send-summary">
-                仅用于起草 · {includeCrop ? '1 张题干裁片' : '无图像'}
-                {materials.trim() ? '、教师资料' : ''}及答题区坐标
+                发送范围 · {includeCrop ? '1 张题干裁片' : '无图像'}
+                {materials.trim() ? '、教师资料' : ''}及答题区坐标，请先遮去身份信息。
               </p>
               {!connected ? (
                 <button
@@ -727,27 +733,13 @@ function TemplateEditor({
                 </button>
               ) : (
                 <>
-                  <label className="tpl-check">
-                    <input
-                      type="checkbox"
-                      checked={consent}
-                      disabled={!canSend || pending}
-                      onChange={(e) => {
-                        sourceTouched.current = true;
-                        promptTouched.current = true;
-                        answerTouched.current = true;
-                        setConsent(e.target.checked);
-                      }}
-                    />
-                    已核对本次材料，同意发送给 OpenAI 并按用量计费
-                  </label>
                   <button
                     className="primary"
                     type="button"
-                    disabled={!consent || !canSend || pending}
+                    disabled={!canSend || pending}
                     onClick={() => void generate()}
                   >
-                    <Sparkles size={15} /> {pending ? '正在起草…' : '发送并起草'}
+                    <Sparkles size={15} /> {pending ? '正在起草…' : '起草任务模板'}
                   </button>
                   <button
                     className="tpl-link"
@@ -767,10 +759,10 @@ function TemplateEditor({
                 onClick={() => {
                   invalidate();
                   setAiOpen(false);
-                  setStatus('已取消起草。');
+                  setStatus(pending ? '已取消起草。' : '');
                 }}
               >
-                取消起草
+                {pending ? '取消起草' : '收起起草材料'}
               </button>
               {error && (
                 <p className="tpl-error" role="alert">

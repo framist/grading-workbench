@@ -184,7 +184,7 @@ export interface AuthorizedCrop {
   setupRevision: number;
 }
 
-interface ConsentProps {
+interface ReviewRequestProps {
   batch: Batch;
   doc: DocumentView;
   index: number;
@@ -194,7 +194,7 @@ interface ConsentProps {
   onSetup: () => void;
 }
 
-export function ConsentPanel(props: ConsentProps) {
+export function ReviewRequestPanel(props: ReviewRequestProps) {
   const { batch, doc, index, onSetup } = props;
   if (!batch.setup.confirmed || !isCrop(batch.setup.region)) {
     return (
@@ -212,7 +212,7 @@ export function ConsentPanel(props: ConsentProps) {
 
 type Scope = 'one' | 'all' | 'custom';
 
-function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, onStart }: ConsentProps) {
+function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, onStart }: ReviewRequestProps) {
   const [scope, setScope] = useState<Scope>('one');
   const [custom, setCustom] = useState<number[]>([index]);
   const pending = batch.pages
@@ -286,13 +286,13 @@ function CropReview({
   reasoningEffort,
   onSetup,
   onStart,
-}: Omit<ConsentProps, 'index'> & { indices: number[] }) {
+}: Omit<ReviewRequestProps, 'index'> & { indices: number[] }) {
   const [index, setIndex] = useState(indices[0]);
   const [attempt, setAttempt] = useState(0);
   const [crop, setCrop] = useState<AuthorizedCrop | null>(null);
   const [error, setError] = useState('');
   const [viewed, setViewed] = useState<number[]>([]);
-  const [consent, setConsent] = useState(false);
+  const sending = useRef(false);
   const cache = useRef(new Map<number, AuthorizedCrop>());
   const page = batch.pages[index];
   const { region, revision: setupRevision } = batch.setup;
@@ -317,7 +317,7 @@ function CropReview({
   }, [attempt, doc.pdf, index, page, region, setupRevision]);
 
   function preview(next: number) {
-    setConsent(false);
+    if (next === index) return;
     setCrop(null);
     setError('');
     setIndex(next);
@@ -330,7 +330,6 @@ function CropReview({
   function handleImageError() {
     cache.current.delete(index);
     setViewed((seen) => seen.filter((i) => i !== index));
-    setConsent(false);
     setCrop(null);
     setError('裁片无法显示。');
   }
@@ -339,34 +338,40 @@ function CropReview({
   const ready = viewed.length === indices.length && !error;
   const current = crop?.index === index ? crop : null;
   function send() {
-    if (!consent || !ready) return;
+    if (!ready || sending.current) return;
     const authorized = indices.flatMap((i) => cache.current.get(i) ?? []);
-    if (authorized.length === indices.length) onStart(authorized);
+    if (authorized.length !== indices.length) return;
+    sending.current = true;
+    onStart(authorized);
   }
 
   return (
     <>
-      <div className="crop-page-nav">
-        <label className="reason-label">
-          预览待发送页
-          <select value={index} onChange={(e) => preview(Number(e.target.value))}>
-            {indices.map((i) => (
-              <option key={i} value={i}>
-                第 {i + 1} 页
-              </option>
-            ))}
-          </select>
-        </label>
-        {nextUnseen !== undefined && (
-          <button
-            className="outline"
-            disabled={!viewed.includes(index)}
-            onClick={() => preview(nextUnseen)}
-          >
-            下一张裁片 <ChevronRight size={15} aria-hidden="true" />
-          </button>
-        )}
-      </div>
+      {indices.length === 1 ? (
+        <p className="crop-count">第 {index + 1} 页 · 作答裁片</p>
+      ) : (
+        <div className="crop-page-nav">
+          <label className="reason-label">
+            预览待发送页
+            <select value={index} onChange={(e) => preview(Number(e.target.value))}>
+              {indices.map((i) => (
+                <option key={i} value={i}>
+                  第 {i + 1} 页
+                </option>
+              ))}
+            </select>
+          </label>
+          {nextUnseen !== undefined && (
+            <button
+              className="outline"
+              disabled={!viewed.includes(index)}
+              onClick={() => preview(nextUnseen)}
+            >
+              下一张裁片 <ChevronRight size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
       {current && (
         <img
           className="api-crop"
@@ -386,9 +391,11 @@ function CropReview({
       ) : (
         !current && <p role="status">正在提取第 {index + 1} 页裁片…</p>
       )}
-      <p className="crop-count" role="status">
-        已预览 {viewed.length} / {indices.length} 页
-      </p>
+      {indices.length > 1 && (
+        <p className="crop-count" role="status">
+          已预览 {viewed.length} / {indices.length} 页
+        </p>
+      )}
       <details className="run-history">
         <summary>{batch.setup.scoringEnabled === false ? '查看将发送的题干' : '查看将发送的题干与细则'}</summary>
         <strong>
@@ -407,25 +414,14 @@ function CropReview({
         </p>
       </details>
       <p>模型 {model} · 推理强度 {effortLabel(requestEffort(model, reasoningEffort))}</p>
-      <p>向 OpenAI 发送题干{batch.setup.scoringEnabled !== false && '、评分细则'}和所选作答裁片，每页一次，按用量计费。取消会停止后续页。已发送的请求在取消或超时后仍可能计费，请先核对 OpenAI 用量再重试。</p>
-      <label className="assist-check">
-        <input
-          type="checkbox"
-          checked={consent}
-          disabled={!ready}
-          onChange={(e) => setConsent(e.target.checked)}
-        />
-        {batch.kind === 'photo'
-          ? '我已核对这张实卷裁片及题干无身份信息，有权授权发送给 OpenAI，并同意本次费用。'
-          : '我已核对题干与裁片无身份信息，授权发送给 OpenAI，并同意本次费用。'}
-      </label>
+      <p>仅发送所选裁片和题干{batch.setup.scoringEnabled !== false && '、细则'}至 OpenAI，按用量计费。请先遮去身份信息。</p>
       <footer className="assist-actions">
         <button className="outline" onClick={onSetup}>
           调整题干或裁剪框
         </button>
-        <button className="primary" disabled={!consent || !ready} onClick={send}>
+        <button className="primary" disabled={!ready} onClick={send}>
           <ScanLine size={16} aria-hidden="true" />
-          发送 {indices.length} 页并生成建议
+          批阅 {indices.length} 页
         </button>
       </footer>
     </>

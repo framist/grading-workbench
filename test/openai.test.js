@@ -190,3 +190,25 @@ test('an unrelated parameter error never blames reasoning strength or leaks the 
     fetcher:async () => Response.json({error:{param:'text.format',message:'untrusted message'}},{status:400}),
   }), e => /HTTP 400/.test(e.message) && !/强度|untrusted/.test(e.message));
 });
+
+test('metered incomplete, malformed, refused and unsuccessful replies keep the same cost on the error', async () => {
+  const receipt = {
+    model:'gpt-6.2-sol', service_tier:'fast',
+    usage:{input_tokens:2, output_tokens:1,input_tokens_details:{cached_tokens:1,cache_write_tokens:0}},
+  };
+  const output = content => [{type:'message',role:'assistant',content}];
+  const examples = [
+    [200, {status:'incomplete',incomplete_details:{reason:'max_output_tokens'}}],
+    [200, {status:'completed',output:output([{type:'output_text',text:'{'}])}],
+    [200, {status:'completed',output:output([{type:'output_text',text:'null'}])}],
+    [200, {status:'completed',output:output([{type:'refusal'}])}],
+    [400, {error:{param:'reasoning.effort'}}],
+  ];
+  let calls = 0;
+  for (const [status, data] of examples) {
+    await assert.rejects(gradeCrop('unit-only', req, 'data:image/jpeg;base64,QQ==', {
+      fetcher:async () => { calls++; return Response.json({...receipt, ...data}, {status}); },
+    }), err => err.usage?.estimate?.nanoUSD === 24200);
+  }
+  assert.equal(calls, examples.length);
+});

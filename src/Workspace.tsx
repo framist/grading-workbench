@@ -82,7 +82,7 @@ export const ICONS = {
   note: Type,
   score: PenLine,
 };
-const STATUS = { approved: '已确认', checked: '已核页', pending: '待复核' };
+const STATUS = { approved: '已确认', pending: '待复核' };
 const SCORE_ORIGIN = {
   preset: '教师采用 · 合成预设',
   model: '教师采用 · 模型建议',
@@ -177,7 +177,7 @@ export function PageRail({
       <progress value={n} max={batch.pages.length} aria-label="复核进度" />
       <ol className="page-list">
         {batch.pages.map((p, i) => {
-          const status = approved(p, batch) ? 'approved' : p.checked ? 'checked' : 'pending';
+          const status = approved(p, batch) ? 'approved' : 'pending';
           const priority = jobDisplay(batch, i)?.result?.priority;
           return (
             <li key={p.id}>
@@ -477,8 +477,7 @@ export function Review({
   ready,
   panelHidden,
 }: ReviewProps) {
-  const isApproved = approved(p, batch),
-    scopedId = 'paper-checkbox';
+  const isApproved = approved(p, batch);
   const [scoreText, setScoreText] = useState(p.score === null ? '' : String(p.score));
   useEffect(() => {
     setScoreText(p.score === null ? '' : String(p.score));
@@ -488,6 +487,7 @@ export function Review({
   const markCount = p.marks.length;
   const fixedSuggestion = job?.result?.provider === 'offline-assistant-v1' && batch.kind === 'demo';
   const gate = gateMessage(batch, p, queueActive);
+  const approvalHint = gate || (scoring && p.score === null ? '请填写本页得分。' : '');
   function updateScore(v: string) {
     setScoreText(v);
     const now = v.trim() === '' ? null : Number(v);
@@ -553,7 +553,7 @@ export function Review({
         </div>
         <button className="rerun" onClick={onRerun} disabled={!interact || queueActive}>
           <Sparkles size={15} />
-          用我的 Key 重新批阅
+          查看批阅范围与裁片
         </button>
         {scoring && p.aid.criterionScores && (
           <details className="score-breakdown">
@@ -567,21 +567,6 @@ export function Review({
             </ul>
           </details>
         )}
-        <div className="papercheck">
-          <label htmlFor={scopedId} title={gate || undefined}>
-            <input
-              type="checkbox"
-              checked={p.checked}
-              id={scopedId}
-              aria-description={gate || undefined}
-              disabled={!interact || !ready || !!gate}
-              onChange={(e) => change({ checked: e.target.checked })}
-            />
-            <span>
-              <strong>已核对页码与正向</strong>
-            </span>
-          </label>
-        </div>
         <div className="marks-head">
           <h3>
             纸面批注 <small>{String(markCount).padStart(2, '0')}</small>
@@ -643,6 +628,7 @@ export function Review({
         </label>
       </div>
       <div className="review-foot">
+        {!isApproved && approvalHint && <p id="approval-hint" className="approval-hint">{approvalHint}</p>}
         {isApproved ? (
           <div className="approval-actions">
             <button className="outline compact" type="button" disabled={!interact} onClick={onReopen}>
@@ -662,7 +648,8 @@ export function Review({
             className="primary wide"
             type="button"
             onClick={onApprove}
-            disabled={!interact || !ready || !p.checked || (scoring && p.score === null) || scoreInvalid || !!gate}
+            aria-describedby={approvalHint ? 'approval-hint' : undefined}
+            disabled={!interact || !ready || (scoring && p.score === null) || scoreInvalid || !!gate}
           >
             <Check size={19} /> 确认本页
           </button>

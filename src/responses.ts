@@ -1,4 +1,4 @@
-import type { Usage } from './types';
+import { responseUsage, type Usage } from './billing.ts';
 import { interpretReview } from './interpret.ts';
 import { checkSetup, regionOk } from './assistance.ts';
 import {
@@ -73,10 +73,14 @@ async function call(url: string, method: 'GET' | 'POST', key: string, settings: 
   const timeout = AbortSignal.timeout(timeoutFor(method, model, settings.reasoningEffort));
   const signal = settings.signal ? AbortSignal.any([settings.signal, timeout]) : timeout;
   signal.throwIfAborted();
-  function checkWaiting() {
-    if (settings.signal?.aborted) throw new DOMException('已取消。', 'AbortError');
-    if (timeout.aborted) throw new Error(method === 'GET' ? '查询模型信息超时。' :
-      '等待响应超时。已发送的请求仍可能计费，请先核对 OpenAI 用量，再决定是否重新授权。');
+  function checkWaiting(usage: Usage | null = null) {
+    if (settings.signal?.aborted) {
+      const error = new ReviewResponseError('已取消。', usage);
+      error.name = 'AbortError';
+      throw error;
+    }
+    if (timeout.aborted) throw new ReviewResponseError(method === 'GET' ? '查询模型信息超时。' :
+      '等待响应超时。已发送的请求仍可能计费，请先核对 OpenAI 用量，再决定是否重试。', usage);
   }
   let res: Response;
   try {
@@ -97,7 +101,7 @@ async function call(url: string, method: 'GET' | 'POST', key: string, settings: 
   // Fetch can resolve at the headers; the same deadline also covers reading the response.
   async function readJSON() {
     const data = await res.json().catch(() => null);
-    checkWaiting();
+    if (signal.aborted) checkWaiting(method === 'POST' ? responseUsage(data) : null);
     return data;
   }
   return { res, readJSON };
@@ -134,7 +138,7 @@ interface Envelope {
   incomplete_details?: { reason?: string };
   model?: string;
   output?: { type: string; role: string; content?: { type: string; text?: string }[] }[];
-  usage?: { input_tokens?: number; output_tokens?: number };
+  error?: { param?: string };
 }
 export class ReviewResponseError extends Error {
   usage: Usage | null;
@@ -142,18 +146,6 @@ export class ReviewResponseError extends Error {
     super(message);
     this.usage = usage;
   }
-}
-function usageOf(data: Envelope | null): Usage | null {
-  const input = data?.usage?.input_tokens,
-    output = data?.usage?.output_tokens;
-  return typeof input === 'number' &&
-    Number.isSafeInteger(input) &&
-    input >= 0 &&
-    typeof output === 'number' &&
-    Number.isSafeInteger(output) &&
-    output >= 0
-    ? { input, output }
-    : null;
 }
 async function request(
   key: string,
@@ -177,25 +169,25 @@ async function request(
     text: { format: { type: 'json_schema', name, strict: true, schema } },
   });
   const {res, readJSON} = await call(ENDPOINT, 'POST', key, settings, body);
-  if (!res.ok) {
-    if (res.status === 400 && reasoningEffort) {
-      const detail = await readJSON();
-      if (detail?.error?.param === 'reasoning.effort' || detail?.error?.param === 'reasoning')
-        throw new Error('OpenAI HTTP 400 · 模型拒绝了本次推理强度 ' + reasoningEffort + '。请核对模型与强度后再授权。');
-    }
-    throw httpError(res.status);
-  }
+  if (res.status === 401 || res.status === 403) throw httpError(res.status);
   const data: Envelope | null = await readJSON();
+  const usage = responseUsage(data);
+  if (!res.ok) {
+    const param = data?.error?.param;
+    const message = res.status === 400 && reasoningEffort && (param === 'reasoning.effort' || param === 'reasoning')
+      ? 'OpenAI HTTP 400 · 模型拒绝了本次推理强度 ' + reasoningEffort + '。请核对模型与强度后再试。'
+      : httpError(res.status).message;
+    throw new ReviewResponseError(message, usage);
+  }
   if (!data) throw new Error('服务返回了无效响应。');
   signal?.throwIfAborted();
-  const usage = usageOf(data);
   if (data?.status === 'incomplete' && data.incomplete_details?.reason === 'max_output_tokens')
     throw new ReviewResponseError('输出已达到 token 上限，未获得完整结果。请核对本轮用量与推理强度。', usage);
   if (data?.status !== 'completed' || !Array.isArray(data.output))
     throw new ReviewResponseError('响应未完成，请检查此次用量。', usage);
   const spans = data.output
     .filter((m) => m?.type === 'message' && m.role === 'assistant')
-    .flatMap((m) => m.content ?? []);
+    .flatMap((m) => Array.isArray(m.content) ? m.content.filter(s => s && typeof s === 'object') : []);
   if (spans.some((s) => s.type === 'refusal'))
     throw new ReviewResponseError('模型未能给出建议。', usage);
   let value: unknown;
@@ -227,7 +219,7 @@ export async function gradeCrop(
   settings: Options = {},
 ) {
   if (!req.setup.confirmed || !isCrop(req.setup.region) || !image.startsWith('data:image/jpeg;base64,'))
-    throw new Error('请先确认题目、作答裁片与费用。');
+    throw new Error('请先确认题目并选择有效的作答裁片。');
   const scoring = req.setup.scoringEnabled !== false;
   const { value, usage, model, requestedModel, reasoningEffort } = await request(
     key,
@@ -276,20 +268,24 @@ export async function draftRubric(key: string, task: Task, max: number, settings
     [{ type: 'input_text', text: JSON.stringify({ teacherExam: task, maximum: max }) }],
     settings,
   );
-  const v = value as { title: string; prompt: string; criteria: Criterion[] } | null;
-  if (!v || !Array.isArray(v.criteria) || v.criteria.length > 10)
-    throw new Error('模型评分细则格式无效。');
-  const setup = {
-    task: { title: v.title, prompt: v.prompt },
-    rubric: v.criteria.map((c, i) => ({
-      id: 'axis-' + (i + 1),
-      label: c.label,
-      weight: c.weight,
-      guidance: c.guidance,
-    })),
-    region: { x: 0, y: 0, x2: 1, y2: 1 },
-  };
-  return { setup: checkSetup(setup, max), usage, model, requestedModel, reasoningEffort };
+  try {
+    const v = value as { title: string; prompt: string; criteria: Criterion[] } | null;
+    if (!v || !Array.isArray(v.criteria) || v.criteria.length > 10)
+      throw new Error('模型评分细则格式无效。');
+    const setup = {
+      task: { title: v.title, prompt: v.prompt },
+      rubric: v.criteria.map((c, i) => ({
+        id: 'axis-' + (i + 1),
+        label: c.label,
+        weight: c.weight,
+        guidance: c.guidance,
+      })),
+      region: { x: 0, y: 0, x2: 1, y2: 1 },
+    };
+    return { setup: checkSetup(setup, max), usage, model, requestedModel, reasoningEffort };
+  } catch (e) {
+    throw new ReviewResponseError(e instanceof Error ? e.message : '模型评分细则格式无效。', usage);
+  }
 }
 
 function boxCoordinates(r: Region | null) {

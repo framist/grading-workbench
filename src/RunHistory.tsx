@@ -1,3 +1,5 @@
+import { amountLabel, formatUSD } from './billing';
+import { RequestCost } from './RequestCost';
 import { effortLabel } from './responses';
 import type { Batch, Run } from './types';
 const decisionLabels = { adopted: '已采用', rejected: '已退回', manual: '人工处理' };
@@ -14,6 +16,10 @@ function describeUsage(run: Run) {
 export function RunHistory({ batch, index, active }: { batch: Batch; index: number; active: boolean }) {
   const scoring = batch.setup.scoringEnabled !== false;
   const runs = (batch.runs ?? []).filter((r) => r.basis.sourceIndex === index);
+  const amounts = runs.flatMap(r => {
+    const estimate = (r.usage ?? r.result?.usage)?.estimate;
+    return estimate ? [estimate.nanoUSD] : [];
+  });
   const status = {
     queued: '排队中',
     running: '请求中',
@@ -26,11 +32,14 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
     <details className="run-history">
       <summary>模型批阅记录 · {runs.length} 轮</summary>
       {!runs.length && <p>本页尚无模型调用记录。</p>}
+      {runs.length > 1 && <p>本页已知费用小计（USD） {amounts.length
+        ? formatUSD(amounts.reduce((sum, n) => sum + n, 0)) : '未能估算'} · 已估算 {amounts.length} / {runs.length} 轮</p>}
       {runs.map((r, i) => (
         <details key={r.basis.attemptId}>
           <summary>
             第 {i + 1} 轮 · {r.model} ·{' '}
             {!active && ['queued', 'running'].includes(r.status) ? '此会话未收到结果' : status[r.status]}
+            {' · '}{amountLabel(r.usage ?? r.result?.usage)}
           </summary>
           <dl>
             <dt>模型</dt>
@@ -50,6 +59,7 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
             </dd>
             <dt>用量</dt>
             <dd>{describeUsage(r)}</dd>
+            <RequestCost usage={r.usage ?? r.result?.usage} />
           </dl>
           <details>
             <summary>任务版本与裁片记录</summary>

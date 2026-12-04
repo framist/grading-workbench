@@ -23,7 +23,7 @@ import { MobileDeskNav } from './MobileDeskNav';
 import { assetUrl, builtin } from './catalog';
 import { useDesk } from './useDesk';
 import { useAssistant } from './useAssistant';
-import { ConnectionPanel, ConsentPanel } from './ApiPanels';
+import { ConnectionPanel, ReviewRequestPanel } from './ApiPanels';
 import { TemplatePanel } from './TemplatePanel';
 import { TemplateHistory } from './TemplateHistory';
 import { ICONS, Modal, PageRail, Paper, Review } from './Workspace';
@@ -57,7 +57,7 @@ type Dialog =
   | 'setup'
   | 'intake'
   | 'assist'
-  | 'consent'
+  | 'review-pages'
   | 'coordinates'
   | 'export'
   | 'reference'
@@ -171,7 +171,7 @@ function App() {
       if (afterSetup && !ai.connected) {
         setAfterConnect('grade');
         setModal('connect');
-      } else setModal(afterSetup ? 'consent' : null);
+      } else setModal(afterSetup ? 'review-pages' : null);
     } else throw new Error('本机保存未完成，请关闭面板查看保存状态。');
   }
   function beginReview() {
@@ -179,7 +179,7 @@ function App() {
     else if (!ai.connected) {
       setAfterConnect('grade');
       setModal('connect');
-    } else setModal('consent');
+    } else setModal('review-pages');
   }
   function openReviewForm() {
     setScreen('review');
@@ -194,7 +194,7 @@ function App() {
     if (!batch.setup.confirmed)
       return {
         status: '任务与模板待确认',
-        label: batch.kind === 'upload' ? '起草任务与模板' : '查看固定任务草案',
+        label: batch.kind === 'upload' ? '设置任务与模板' : '查看固定任务草案',
         act: () => settings(),
       };
     if (ai.progress)
@@ -229,9 +229,25 @@ function App() {
           void ai.run(true);
         },
       };
-    return { status: '任务与模板已确认', label: '批阅所选页', act: beginReview };
+    return { status: '任务与模板已确认', label: '选择批阅页', act: beginReview };
   }
   const step = nextStep();
+  const reviewRequest = ai.connected && batch && doc && (
+    <ReviewRequestPanel
+      key={ai.connectionVersion}
+      model={ai.model}
+      reasoningEffort={ai.config.current.reasoningEffort}
+      batch={batch}
+      doc={doc}
+      index={index}
+      onSetup={() => settings(true)}
+      onStart={(crops) => {
+        if (!crops.some((crop) => crop.index === index) && crops.length) choose(crops[0].index);
+        setModal('assist');
+        void ai.run(false, crops);
+      }}
+    />
+  );
   function startExport() {
     setPhysical(false);
     setTestPrint(false);
@@ -507,15 +523,17 @@ function App() {
                     <h2>AI 助手</h2>
                   </div>
                   <span role="status">{step.status}</span>
-                  <button
-                    type="button"
-                    className="primary next-step"
-                    disabled={!interact}
-                    onClick={step.act}
-                  >
-                    {step.label}
-                    <ArrowRight size={16} />
-                  </button>
+                  {step.act === beginReview && reviewRequest && !modal && interact ? reviewRequest : step.act !== openReviewForm && (
+                    <button
+                      type="button"
+                      className="primary next-step"
+                      disabled={!interact}
+                      onClick={step.act}
+                    >
+                      {step.label}
+                      <ArrowRight size={16} />
+                    </button>
+                  )}
                 </div>
               )}
               <Review
@@ -657,31 +675,13 @@ function App() {
                 afterConnect === 'template'
                   ? 'setup'
                   : afterConnect === 'grade' && batch
-                    ? 'consent'
+                    ? 'review-pages'
                     : null,
               );
             }}
             onClear={() => {
               ai.configure({ ...ai.config.current, key: '' });
               setModal(afterConnect === 'template' ? 'setup' : null);
-            }}
-          />
-        </Modal>
-      )}
-      {modal === 'consent' && batch && doc && ai.connected && (
-        <Modal name="确认本次裁片与费用" onClose={() => setModal(null)}>
-          <ConsentPanel
-            key={ai.connectionVersion}
-            model={ai.model}
-            reasoningEffort={ai.config.current.reasoningEffort}
-            batch={batch}
-            doc={doc}
-            index={index}
-            onSetup={() => settings(true)}
-            onStart={(crops) => {
-              if (!crops.some((crop) => crop.index === index) && crops.length) choose(crops[0].index);
-              setModal('assist');
-              void ai.run(false, crops);
             }}
           />
         </Modal>
@@ -731,36 +731,38 @@ function App() {
           />
         </Modal>
       )}
-      {modal === 'assist' && batch && doc && p && (
+      {(modal === 'assist' || modal === 'review-pages') && batch && doc && p && (
         <Modal name="AI 助手" wide onClose={() => setModal(null)}>
-          <button
-            className={job?.status === 'ready' ? 'outline' : 'primary'}
-            disabled={!!ai.progress || !interact}
-            onClick={beginReview}
-          >
-            <Sparkles size={15} />
-            用我的 Key 重新批阅
-          </button>
-          <SuggestionPanel
-            doc={doc}
-            batch={batch}
-            p={p}
-            job={job}
-            queue={ai.progress}
-            onRun={() => void ai.run(true)}
-            onStop={ai.stop}
-            onDecide={(status, options) => {
-              if (commit((b) => decide(b, index, status, options))) notify('已登记教师决定。');
-            }}
-            onPrev={() => choose(index - 1)}
-            onNext={() => choose(index + 1)}
-            onClose={() => {
-              setModal(null);
-              setScreen('review');
-            }}
-            onSetup={() => settings()}
-          />
-          <RunHistory batch={batch} index={index} active={!!ai.progress} />
+          {modal === 'review-pages' ? reviewRequest : <>
+            <button
+              className={job?.status === 'ready' ? 'outline' : 'primary'}
+              disabled={!!ai.progress || !interact}
+              onClick={beginReview}
+            >
+              <Sparkles size={15} />
+              查看批阅范围与裁片
+            </button>
+            <SuggestionPanel
+              doc={doc}
+              batch={batch}
+              p={p}
+              job={job}
+              queue={ai.progress}
+              onRun={() => void ai.run(true)}
+              onStop={ai.stop}
+              onDecide={(status, options) => {
+                if (commit((b) => decide(b, index, status, options))) notify('已登记教师决定。');
+              }}
+              onPrev={() => choose(index - 1)}
+              onNext={() => choose(index + 1)}
+              onClose={() => {
+                setModal(null);
+                setScreen('review');
+              }}
+              onSetup={() => settings()}
+            />
+            <RunHistory batch={batch} index={index} active={!!ai.progress} />
+          </>}
         </Modal>
       )}
       {modal === 'export' && batch && (

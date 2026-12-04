@@ -98,7 +98,7 @@ export interface AssistanceResult {
   provider: 'offline-assistant-v1' | 'openai-sol-v1' | 'openai-responses-v2';
   model?: string;
   requestedModel?: string;
-  usage?: { input: number; output: number } | null;
+  usage?: import('./billing').Usage | null;
   scan: ScanReport;
   priority: 'normal' | 'review' | 'urgent';
   notes: string[];

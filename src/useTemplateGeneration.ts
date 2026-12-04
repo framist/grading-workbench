@@ -47,7 +47,13 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       const id = trackedId;
       if (!id || desk.live.current?.doc !== doc || desk.live.current.batch.instance !== batch.instance)
         return false;
-      trackedId = undefined;
+      const run = desk.live.current.batch.templateRuns?.find(r => r.id === id);
+      if (!run) return false;
+      if (run.status !== 'running') {
+        // A late receipt can update the cancelled attempt without restoring its draft.
+        if (run.status !== 'cancelled' || run.usage || !result.usage) return false;
+        result = { usage: result.usage };
+      }
       return desk.commit((b) => ({
         ...b,
         revision: b.revision + 1,
@@ -110,7 +116,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       const result = await draftTemplate(credentials.key, source, {
         signal, model: credentials.model, reasoningEffort: credentials.reasoningEffort,
       });
-      if (!live()) throw changed();
+      if (!live()) throw new ReviewResponseError(changed().message, result.usage);
       if (!finish({ status: 'ready', usage: result.usage, model: result.model, draft: result.draft }))
         throw changed();
       const saved = desk.live.current!.batch;
@@ -132,7 +138,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
                 error: e instanceof Error ? e.message : '起草失败，请重试。',
                 usage: e instanceof ReviewResponseError ? e.usage : null,
               }
-            : { status: 'cancelled' },
+            : { status: 'cancelled', usage: e instanceof ReviewResponseError ? e.usage : null },
         );
       throw e;
     } finally {

@@ -47,8 +47,8 @@ export function pageId(batchId: string, index: number) {
 }
 type ReviewSettings = { maxScore: number; setup?: { scoringEnabled?: boolean } };
 export function ready(p: SourcePage, settings: ReviewSettings | number) {
-  if (typeof settings === 'number') return p.checked && scoreOk(p.score, settings);
-  return p.checked && (settings.setup?.scoringEnabled === false || scoreOk(p.score, settings.maxScore));
+  if (typeof settings === 'number') return scoreOk(p.score, settings);
+  return settings.setup?.scoringEnabled === false || scoreOk(p.score, settings.maxScore);
 }
 export function approved(p: SourcePage, settings: ReviewSettings | number) {
   return ready(p, settings) && p.approvedRevision === p.revision;
@@ -100,14 +100,11 @@ export function changePage<B extends SourceBatch>(
 }
 export function pageApproval<B extends SourceBatch & ReviewSettings>(batch: B, index: number): B {
   const p = batch.pages[index];
-  need(
-    p && ready(p, batch),
-    batch.setup?.scoringEnabled === false
-      ? '请先核对原页和方向。'
-      : '请先核对原页和方向，填入 0 到满分之间的分数（以 0.5 分为步长）。',
-  );
+  need(p && p.sourceIndex === index, '找不到对应原页。');
+  need(ready(p, batch), '请填入 0 到满分之间的分数（以 0.5 分为步长）。');
   const pages = batch.pages.slice();
-  pages[index] = { ...p, approvedRevision: p.revision };
+  // Older clients also require the legacy flag to recognize an approved revision.
+  pages[index] = { ...p, checked: true, approvedRevision: p.revision };
   return { ...batch, pages, revision: batch.revision + 1 };
 }
 export function setMaxScore<B extends SourceBatch>(batch: B, value: number): B {

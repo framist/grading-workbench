@@ -202,7 +202,7 @@ export function IntakePanel({
                 >
                   <strong>第 {i + 1} 页</strong>
                   <small>
-                    {displayAngle(p)}° · {p.checked ? '已核页' : '待核页'}
+                    {displayAngle(p)}° · {approved(p, batch) ? '已确认' : '待复核'}
                   </small>
                   <span className={'assist-priority ' + (issue ? 'review' : 'normal')}>
                     {issue || (scan ? '已检查' : job ? JOB_LABEL[job.status] : '未检查')}

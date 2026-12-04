@@ -34,6 +34,7 @@
   margin: 0 0 9px; padding: 6px 9px 6px 12px; border: 1px solid #b2cec3; border-left: 3px solid var(--green);
   background: var(--green-soft); font-size: 14px; color: #264d43;
 }
+.workflow-next > .api-send { grid-column: 1 / -1; min-width: 0; }
 .workflow-next p { margin: 0; }
 .workflow-next .next-step { background: var(--green); border-color: var(--green); min-height: 34px; padding: 6px 11px; }
 .workflow-next .next-step:hover:not(:disabled) { background: #194d3f; border-color: #194d3f; }
@@ -44,6 +45,8 @@
 .run-history details { margin-top: 7px; padding: 7px 0 2px; border-top: 1px dashed var(--line); }
 .run-history dl { display: grid; grid-template-columns: 6em minmax(0,1fr); gap: 5px; font-size: 13px; }
 .run-history dt { color: var(--muted); }
+.approval-hint { margin: 0 0 6px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.run-history dd small { display: block; }
 .run-history dd { margin: 0; overflow-wrap: anywhere; }
 .run-history pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .primary.danger { background: #893b47; border-color: #893b47; }

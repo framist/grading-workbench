@@ -44,7 +44,7 @@ async function verifyDesk(browser, root) {
   const exporter=page.getByRole('button',{name:'导出批次',exact:true});
   const saved=()=>page.getByText('本机工作台',{exact:true}).waitFor();
   const waitPaper=()=>page.locator('.paper-loading').waitFor({state:'detached'});
-  const confirm=async()=>{await box.check();await approve.click();await saved();};
+  const confirm=async()=>{assert.equal(await box.count(),0);await approve.click();await saved();};
   const select=async(n)=>{await page.getByRole('button',{name:new RegExp('^第 '+n+' 页，')}).click();await waitPaper();};
   const text=async(locator,includes)=>assert.ok((await locator.textContent()).includes(includes));
   await page.goto(root);
@@ -174,7 +174,7 @@ async function verifyDesk(browser, root) {
   await page.getByRole('button',{name:'顺时针旋转 90 度'}).click();
   await waitPaper();
   await text(page.locator('.stage-foot'),'176.4 × 246.9 mm · 180°');
-  assert.equal(await box.isChecked(),false);
+  assert.equal(await box.count(),0);
   await page.getByRole('button',{name:'任务与模板',exact:true}).click();
   await page.getByLabel('题名',{exact:true}).fill('Test');await page.getByLabel('完整题干').fill('Write an essay about studying.');
   if (await page.getByLabel('批次满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();

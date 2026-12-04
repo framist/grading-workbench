@@ -1,3 +1,4 @@
+import type { Usage } from './billing';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { TemplateDraft } from './templateDraft';
 import type {
@@ -10,6 +11,7 @@ import type {
   Setup,
 } from './provider-contract';
 
+export type { Usage };
 export type Kind = 'demo' | 'photo' | 'upload';
 export type Point = Pick<Region, 'x' | 'y'>;
 export type Tool = Mark['kind'] | 'select' | 'score';
@@ -63,7 +65,6 @@ export interface Page {
     criterionScores: CriterionSuggestion[] | null;
   };
 }
-export type Usage = { input: number; output: number };
 export interface Run {
   reasoningEffort?: string | null;
   decision?: Decision;

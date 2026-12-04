@@ -197,7 +197,18 @@ export function useAssistant(desk: Desk) {
           signal: ctl.signal,
           concurrency: crops ? 1 : 2,
           onEvent: ({ task, status, done, total, result, error }) => {
-            if (!isLive()) return;
+            if (!isLive()) {
+              const usage = failedUsage.get(task.attemptId);
+              if (usage && desk.live.current?.doc === doc && desk.live.current.batch.instance === batch.instance) {
+                desk.commit(b => {
+                  const runs = b.runs;
+                  if (!runs?.some(r => r.basis.attemptId === task.attemptId && !r.usage)) return b;
+                  return { ...b, revision: b.revision + 1, runs: runs.map(r =>
+                    r.basis.attemptId === task.attemptId ? { ...r, usage } : r) };
+                });
+              }
+              return;
+            }
             desk.commit((b) => {
               const next = setJob(b, task.sourceIndex, task, status, { result, error });
               if (!crops) return next;

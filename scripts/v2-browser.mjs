@@ -69,6 +69,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     release,
     pendingResponse,
     expectedImage;
+  const selectedImages = [];
   // Ignore cancellation in this test transport to force a genuine late completion.
   // Chromium still constructs the real production GET/POST. Routing below is fail-closed.
   await ctx.addInitScript(() => {
@@ -118,7 +119,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
       ['input_text', 'input_image'],
     );
     assert.equal(
-      img.image_url === expectedImage,
+      img.image_url === (selectedImages.length ? selectedImages.shift() : expectedImage),
       true,
       'request pixels must equal the crop the teacher previewed',
     );
@@ -178,15 +179,14 @@ export async function verifyAssistant({ browser, origin, root, output }) {
       }),
     });
   });
-  const rerun = () => button(page, '用我的 Key 重新批阅').click();
+  const rerun = () => button(page, '查看批阅范围与裁片').click();
   async function send() {
     await rerun();
     const preview = page.getByAltText('将发送的答题框裁片');
     await preview.waitFor();
     expectedImage = await preview.getAttribute('src');
-    const sendButton = button(page, '发送 1 页并生成建议');
-    assert.equal(await sendButton.isEnabled(), false);
-    await page.getByRole('checkbox', { name: /授权.*OpenAI|授权发送给 OpenAI/ }).check();
+    const sendButton = button(page, '批阅 1 页');
+    assert.equal(await page.getByRole('checkbox', {name:/授权.*OpenAI/}).count(), 0);
     await sendButton.click();
   }
   async function finished() {
@@ -246,33 +246,26 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await button(page, '在本标签页启用').click();
   await rerun();
   await page.getByLabel('批阅范围').selectOption('all');
-  await button(page, '发送 5 页并生成建议').waitFor();
-  const consent = page.getByRole('checkbox', { name: /授权发送给 OpenAI/ });
-  assert.equal(await consent.isDisabled(), true);
+  await button(page, '批阅 5 页').waitFor();
+  assert.equal(await button(page,'批阅 5 页').isDisabled(), true);
   for (let i = 0; i < 5; i++) {
     if (i) await page.getByLabel('预览待发送页').selectOption(String(i));
     await page.getByText('已预览 ' + (i+1) + ' / 5 页',{exact:true}).waitFor();
   }
-  await consent.check();
-  assert.equal(await button(page, '发送 5 页并生成建议').isEnabled(), true);
+  assert.equal(await button(page, '批阅 5 页').isEnabled(), true);
   await page.getByLabel('批阅范围').selectOption('custom');
   await page.getByLabel('选择第 1 页').uncheck();
   await page.getByText('请选择至少一页。').waitFor();
   await page.getByLabel('选择第 5 页').check();
   await page.getByLabel('选择第 2 页').check();
   await page.getByText('已预览 1 / 2 页',{exact:true}).waitFor();
-  assert.equal(await consent.isChecked(),false);
-  assert.equal(await consent.isEnabled(),false);
   assert.equal(await page.getByLabel('预览待发送页').inputValue(),'1');
   await button(page,'下一张裁片').click();
   await page.getByText('已预览 2 / 2 页',{exact:true}).waitFor();
   assert.equal(await page.getByLabel('预览待发送页').inputValue(),'4');
-  await consent.check();
-  assert.equal(await button(page,'发送 2 页并生成建议').isEnabled(),true);
+  assert.equal(await button(page,'批阅 2 页').isEnabled(),true);
   await page.getByLabel('选择第 3 页').check();
-  assert.equal(await consent.isChecked(),false);
-  assert.equal(await consent.isEnabled(),false);
-  assert.equal(await button(page,'发送 3 页并生成建议').isEnabled(),false);
+  assert.equal(await button(page,'批阅 3 页').isEnabled(),false);
   await close(page);
   assert.equal(requests.length, 0);
   await send();
@@ -312,6 +305,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await button(page, 'AI 助手').click();
   await page.getByText('模型批阅记录 · 2 轮').click();
   await page.getByText('第 2 轮 · mock-vision-b · 已返回').click();
+  await page.getByText('未能估算（缺少对应费率或计费明细）', {exact:true}).last().waitFor();
   await page.getByRole('dialog').screenshot({ path: resolve(output, 'model-history.png') });
   await close(page);
   // Keep a model response in flight while changing credentials/configuration.
@@ -362,7 +356,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await page.getByLabel('采用分数', { exact: true }).check();
   await button(page, '采用所选项').click();
   await close(page);
-  await page.getByLabel(/已核对页码与正向/).check();
+  assert.equal(await page.getByLabel(/已核对页码与正向/).count(), 0);
   await button(page, '确认本页').click();
   await expectSaved(page);
   await button(page, '导出批次').click();
@@ -391,6 +385,25 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await makeSetup(page);
   await send();
   await finished();
+  await close(page);
+  const beforeSelection = requests.length;
+  await rerun();
+  await page.getByLabel('批阅范围').selectOption('custom');
+  await page.getByLabel('选择第 1 页').uncheck();
+  for (const n of [2, 5]) await page.getByLabel('选择第 ' + n + ' 页').check();
+  for (const [i, sourceIndex] of [1, 4].entries()) {
+    await page.getByLabel('预览待发送页').selectOption(String(sourceIndex));
+    await page.getByText('已预览 ' + (i + 1) + ' / 2 页', {exact:true}).waitFor();
+    selectedImages.push(await page.getByAltText('将发送的答题框裁片').getAttribute('src'));
+  }
+  assert.equal(requests.length, beforeSelection);
+  const received = page.waitForResponse(r => r.url().endsWith('/v1/responses') && requests.length === beforeSelection + 2);
+  await button(page,'批阅 2 页').click();
+  await received;
+  await finished();
+  await page.getByRole('button', {name:'查看批阅范围与裁片', exact:true}).last().click({trial:true});
+  assert.equal(requests.length, beforeSelection + 2);
+  assert.equal(selectedImages.length, 0);
   await close(page);
   await page.getByRole('button', { name: /^第 3 页，/ }).click();
   await page.getByLabel('本页得分').fill('8');
@@ -441,7 +454,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await second.close();
   assert.deepEqual(unexpected, []);
   assert.deepEqual(issues, []);
-  assert.equal(requests.length, 6);
+  assert.equal(requests.length, 8);
   await writeFile(
     resolve(output, 'mock-audit.json'),
     JSON.stringify({ network: 'intercepted locally', metadata, requests, unexpected }, null, 2),
@@ -566,10 +579,12 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
   await selected(page, '合成演示批次');
   await button(page, 'AI 助手').click();
   await page.getByText('模型批阅记录 · 1 轮').click();
-  await page.getByText(/第 1 轮 · gpt-6.2-sol/).waitFor();
+  await page.getByText(/第 1 轮 · gpt-6.2-sol.*未能估算/).click();
+  await page.getByText('未能估算（缺少对应费率或计费明细）', {exact:true}).waitFor();
   await close(page);
   await page.getByRole('button', { name: /^第 2 页，/ }).click();
   assert.equal(await page.getByLabel('本页得分').inputValue(), '9');
+  await expectSaved(page);
   await page.reload();
   await selected(page, '合成演示批次');
   assert.equal(await page.getByLabel('本页得分').inputValue(), '9');
