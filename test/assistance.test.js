@@ -2,13 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {newBatch,changePage,approved,pageApproval} from '../src/model.js';
+import {newBatch,changePage,approved,pageApproval} from '../src/model.ts';
 import {
   assistedNew,basisFor,basisCurrent,checkStoredAssist,reviseSetup,suggestSetup,suggestedRubric,
   setJob,gateMessage,decide,jobDisplay,DEMO_REGION,markedChange,validateResult,withAssist
-} from '../src/assistance.js';
-import {analyzeScan} from '../src/scan.js';
-import {offlineProvider,runQueue} from '../src/provider.js';
+} from '../src/assistance.ts';
+import {analyzeScan} from '../src/scan.ts';
+import {offlineProvider,runQueue} from '../src/provider.ts';
 const asset=JSON.parse(readFileSync(new URL('../public/demo/results.json',import.meta.url),'utf8'));
 const meta={width:595.2756,height:841.8898,rotate:0,printSafe:true};
 const scan={width:meta.width,height:meta.height,inkCoverage:.12,contrast:190,borderInk:.005,rotationHint:'none',

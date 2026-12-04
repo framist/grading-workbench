@@ -1,0 +1,122 @@
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type {
+  AssistanceResult,
+  Basis,
+  CriterionSuggestion,
+  Mark,
+  PageGeometry,
+  Region,
+  Setup,
+} from './provider-contract';
+
+export type Kind = 'demo' | 'photo' | 'upload';
+export type Point = Pick<Region, 'x' | 'y'>;
+export type Tool = Mark['kind'] | 'select' | 'score';
+export type Mode = 'annotated' | 'red';
+export type JobStatus = 'queued' | 'running' | 'ready' | 'failed' | 'stale' | 'cancelled';
+export interface Job {
+  basis: Basis;
+  status: JobStatus;
+  error: string;
+  result: AssistanceResult | null;
+}
+export type Disposition = 'adopted' | 'manual' | 'rejected';
+export interface Decision {
+  status: Disposition;
+  attemptId: string | null;
+  contextRevision: number;
+  reason: string;
+}
+export interface Selections {
+  score: boolean;
+  scoreSpot: boolean;
+  transcript: boolean;
+  intake: boolean;
+  transcriptText: string;
+  scoreValue: number;
+  ink: string[];
+}
+export interface ReviewOptions {
+  reason?: string;
+  selections?: Selections;
+}
+export interface Page {
+  id: string;
+  sourceIndex: number;
+  reference: string;
+  time: string;
+  meta: PageGeometry;
+  angle: number;
+  checked: boolean;
+  revision: number;
+  approvedRevision: number | null;
+  score: number | null;
+  scoreSpot: Point | null;
+  marks: Mark[];
+  comment: string;
+  aid: {
+    scoreOrigin?: 'teacher' | 'model' | 'preset';
+    job: Job | null;
+    decision: Decision | null;
+    transcript: string;
+    criterionScores: CriterionSuggestion[] | null;
+  };
+}
+export type Usage = { input: number; output: number };
+export interface Run {
+  decision?:Decision;
+  usage?: Usage | null;
+  basis: Basis;
+  model: string;
+  promptVersion: string;
+  questionType: string;
+  instructions?: string;
+  setup: Setup | null;
+  maximum: number | null;
+  cropHash: string | null;
+  startedAt: string | null;
+  status: JobStatus;
+  result: AssistanceResult | null;
+  error: string;
+}
+export interface Batch {
+  v: number;
+  id: string;
+  fileName: string;
+  kind: Kind;
+  maxScore: number;
+  revision: number;
+  pages: Page[];
+  setup: Setup;
+  instance?: string;
+  runs?: Run[];
+}
+export interface Fixture {
+  sourceIndex: number;
+  reference: string;
+  time: string;
+  marks: Mark[];
+  score: number;
+  scoreSpot: Point;
+  transcript: string;
+  points: number[];
+  reasons: string[];
+}
+export interface DocumentView {
+  id: string;
+  pdf: PDFDocumentProxy;
+  infos: PageGeometry[];
+  fixture?: Fixture[];
+  dispose(): Promise<void>;
+}
+export interface Manifest {
+  id: string;
+  revision: number;
+  maxScore: number;
+  mode: Mode;
+  pages: Page[];
+}
+export type SetupInput = Pick<Setup, 'task' | 'rubric' | 'region'>;
+export type Progress = { done: number; total: number };
+export const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : '操作未完成，请重试。';

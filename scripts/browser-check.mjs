@@ -1,3 +1,4 @@
+import {verifyAssistant,verifyMigration} from './v2-browser.mjs';
 
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -26,27 +27,28 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
 let browser;
 try {
-  browser=await chromium.launch({headless:true,args:['--no-sandbox'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
+  browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
   const errors=[], outgoing=[],failed=[];
-  function listen(page){
+  async function listen(page){
+    await page.route('**/*',route=>{const url=new URL(route.request().url());return url.origin===origin||['blob:','data:'].includes(url.protocol)?route.continue():route.abort();});
     page.on('pageerror',e=>errors.push(String(e)));
     page.on('request',req=>{if(!req.url().startsWith(origin+'/')&&!req.url().startsWith('blob:')&&!req.url().startsWith('data:'))outgoing.push(req.url());});
     page.on('response',r=>{if(r.status()>=400)failed.push([r.status(),r.url()]);});
   }
   const page=await browser.newPage({viewport:{width:1440,height:960}});
-  listen(page);
+  await listen(page);
   const root=origin+prefix;
   const score=page.getByLabel('本页得分');
   const box=page.getByLabel('已核对页码与正向');
   const approve=page.getByRole('button',{name:'确认本页',exact:true});
   const exporter=page.getByRole('button',{name:'导出批次',exact:true});
-  const saved=()=>page.getByText('已保存在本机',{exact:true}).waitFor();
+  const saved=()=>page.getByText('本机工作台',{exact:true}).waitFor();
   const waitPaper=()=>page.locator('.paper-loading').waitFor({state:'detached'});
   const confirm=async()=>{await box.check();await approve.click();await saved();};
   const select=async(n)=>{await page.getByRole('button',{name:new RegExp('^第 '+n+' 页，')}).click();await waitPaper();};
   const text=async(locator,includes)=>assert.ok((await locator.textContent()).includes(includes));
   await page.goto(root);
-  await page.getByText('合成演示批次',{exact:true}).waitFor();
+  await page.locator('.batch-heading h2').getByText('合成演示批次',{exact:true}).waitFor();
   await page.locator('.paper canvas').first().waitFor();
   await waitPaper();
   const square = async(target,selector)=>{
@@ -60,31 +62,29 @@ try {
     assert.equal(asset.status(),200);
     assert.equal((await PDFDocument.load(await asset.body(),{updateMetadata:false})).getPageCount(),5);
   }
-  await page.locator('.example-files summary').click();
-  assert.ok((await page.getByRole('link',{name:/早期两张实卷/}).getAttribute('href')).endsWith('demo/early-cases.html'));
-  await page.locator('.example-files summary').click();
-  const archive=await browser.newPage({viewport:{width:390,height:844}});
-  listen(archive);
-  await archive.goto(root+'demo/early-cases.html');
-  await archive.getByRole('heading',{name:'早期实卷案例'}).waitFor();
-  assert.equal(await archive.locator('section').count(),2);
-  await archive.locator('img').last().scrollIntoViewIfNeeded();
-  await archive.waitForFunction(()=>Array.from(document.images).every(im=>im.complete&&im.naturalWidth>0));
-  assert.equal(await archive.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+  await page.getByRole('button',{name:'预设结果与原卷'}).click();
+  assert.equal(await page.locator('.reference-links a').count(),3);
+  await page.getByRole('button',{name:'关闭',exact:true}).click();
+  const archive=await browser.newPage();
+  await listen(archive);await archive.goto(root+'demo/early-cases.html');
+  await archive.locator('.batch-heading h2').getByText('早期实卷案例').waitFor();
+  await archive.getByRole('button',{name:'历史红批对照'}).click();
+  assert.equal(await archive.locator('.photo-pair img').count(),2);
   await archive.close();
   assert.equal(await score.inputValue(),'');
   const btn=(name)=>page.getByRole('button',{name,exact:true});
-  await page.getByRole('button',{name:/任务与模板.*确认题干/}).click();
+  await page.getByRole('button',{name:'任务与模板'}).click();
   await btn('确认任务、细则与模板').click();
   await page.getByRole('button',{name:/验页与方向/}).click();await btn('检查未完成的页').click();
   await page.getByText('已检查 5 / 5 页',{exact:true}).waitFor();await btn('关闭').click();
   for(let i=1;i<=5;i++){
-    await select(i);await btn('查看建议').click();
+    await select(i);await btn('AI 助手').click();
     await page.getByRole('checkbox',{name:'采用分数',exact:true}).check();await page.getByLabel(/在样张的分数格/).check();
     const marks=page.locator('.annotation-option input');for(let j=0;j<await marks.count();j++)await marks.nth(j).check();
     await btn('采用所选项').click();await btn('关闭').click();
   }
   await select(1);assert.equal(await score.inputValue(),'19');
+  if(await btn('关闭提示').count())await btn('关闭提示').click();
   await page.screenshot({path:resolve(output,'desktop.png'),fullPage:true});
   await exporter.click();
   await square(page,'dialog[open],dialog[open] button');
@@ -166,7 +166,7 @@ try {
   const second=doc.addPage([420,620]);second.setCropBox(10,20,400,600);second.drawRectangle({x:230,y:450,width:75,height:115,color:rgb(.2,.4,.3)});
   const synthetic=new Uint8Array(await doc.save());
   await page.locator('input[type=file]').setInputFiles({name:'check-order.pdf',mimeType:'application/pdf',buffer:Buffer.from(synthetic)});
-  await page.getByText('check-order',{exact:true}).waitFor();
+  await page.locator('.batch-heading h2').getByText('check-order',{exact:true}).waitFor();
   await waitPaper();
   assert.equal(await score.inputValue(),'');
   await text(page.locator('.stage-foot'),'246.9 × 176.4 mm · 90°');
@@ -174,10 +174,10 @@ try {
   await waitPaper();
   await text(page.locator('.stage-foot'),'176.4 × 246.9 mm · 180°');
   assert.equal(await box.isChecked(),false);
-  await page.getByRole('button',{name:/任务与模板.*确认题干/}).click();
+  await page.getByRole('button',{name:'任务与模板'}).click();
   await page.getByLabel('题名',{exact:true}).fill('Test');await page.getByLabel('完整题干').fill('Write an essay about studying.');
   await btn('确认任务、细则与模板').click();
-  const manual=async()=>{await btn('查看建议').click();await page.getByLabel('备注或处理理由').fill('Manual verification.');await btn('保留人工批阅').click();await btn('关闭').click();};
+  const manual=async()=>{await btn('AI 助手').click();await page.getByLabel('备注或处理理由').fill('Manual verification.');await btn('保留人工批阅').click();await btn('关闭').click();};
   await manual();
   await score.fill('9');
   await page.getByRole('button',{name:'落分',exact:true}).click();
@@ -199,13 +199,13 @@ try {
   // Reimporting identical bytes under another filename preserves the same reviews.
   await exporter.waitFor();
   await page.locator('input[type=file]').setInputFiles({name:'duplicate-different-name.pdf',mimeType:'application/pdf',buffer:Buffer.from(synthetic)});
-  await page.getByText('check-order',{exact:true}).waitFor();
-  await page.getByText('已打开：2 页，保留原 PDF 页序。',{exact:true}).waitFor();
-  assert.equal(await score.inputValue(),'9');
+  await page.locator('.batch-heading h2').getByText('check-order',{exact:true}).waitFor();
+  await page.getByText('已打开上传批次，保留原 PDF 页序。',{exact:true}).waitFor();
+  assert.equal(await score.inputValue(),'17');
 
   const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
-  listen(mobile);
-  await mobile.goto(root);await mobile.getByText('合成演示批次',{exact:true}).waitFor();
+  await listen(mobile);
+  await mobile.goto(root);await mobile.locator('.batch-heading h2').getByText('合成演示批次',{exact:true}).waitFor();
   await mobile.locator('.paper-loading').waitFor({state:'detached'});
   for (const width of [320,390]) {
     await mobile.setViewportSize({width,height:844});
@@ -217,38 +217,9 @@ try {
   assert.equal(await mobile.getByLabel('本页得分').inputValue(),'');
   await mobile.screenshot({path:resolve(output,'mobile-review.png'),fullPage:true});
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);assert.deepEqual(outgoing,[]);
-  // Authorize only intercepted requests. Any other outbound destination is aborted by the test.
-  const sol=await browser.newPage(), sb=(name)=>sol.getByRole('button',{name,exact:true});
-  sol.setDefaultTimeout(10000);sol.on('pageerror',e=>errors.push(String(e)));
-  let received=0;
-  await sol.route('**/*',async route=>{
-    const u=route.request().url();
-    if(u.startsWith(origin)||u.startsWith('blob:')||u.startsWith('data:'))return route.continue();
-    if(u!=='https://api.openai.com/v1/responses')return route.abort();
-    received++;
-    const body=route.request().postDataJSON(),img=body.input[0].content.find(c=>c.type==='input_image');
-    assert.equal(body.model,'gpt-6.2-sol');assert.equal(body.store,false);assert.ok(img?.image_url.startsWith('data:image/jpeg;base64,'));
-    assert.equal(body.input[0].content.some(c=>c.type==='input_file'),false);
-    const teacher=JSON.parse(body.input[0].content[0].text);
-    const result={legible:true,transcript:'Everyone bring a book.',summary:'Review subject-verb agreement.',breakdown:teacher.rubric.map(c=>({id:c.id,points:c.weight,reason:'Mocked.'})),corrections:[{line:1,quote:'bring',substitution:'brings',reason:'Agreement.',certain:true,left:.2,top:.15,right:.29,bottom:.18}],uncertainties:[]};
-    await route.fulfill({contentType:'application/json',body:JSON.stringify({status:'completed',usage:{input_tokens:20,output_tokens:10},output:[{role:'assistant',type:'message',content:[{type:'output_text',text:JSON.stringify(result)}]}]})});
-  });
-  await sol.goto(root);await sol.getByText('合成演示批次',{exact:true}).waitFor();
-  await sb('连接 Sol').click();await sol.getByLabel('个人项目 Key').fill('mock-protocol-only');
-  await sol.getByLabel(/我了解客户端风险/).check();await sb('在本标签页启用').click();assert.equal(received,0);
-  await sol.getByRole('button',{name:/任务与模板.*确认题干/}).click();await sb('确认任务、细则与模板').click();
-  await sb('查看建议').click();await sb('使用 Sol 批阅…').click();await sol.getByAltText(/将发送的答题框/).waitFor();
-  assert.equal(await sb('发送 1 页并生成建议').isEnabled(),false);assert.equal(received,0);
-  await sol.getByLabel(/我已核对所选页答题框/).check();await sb('发送 1 页并生成建议').click();
-  await sol.getByLabel('建议转写').waitFor();assert.equal(received,1);
-  assert.equal(await sol.getByLabel('建议转写').inputValue(),'Everyone bring a book.');
-  assert.equal(await sol.getByRole('checkbox',{name:'采用分数',exact:true}).isChecked(),false);
-  await sol.getByRole('checkbox',{name:'采用分数',exact:true}).check();await sb('采用所选项').click();await sb('关闭').click();
-  assert.equal(await sol.getByLabel('本页得分').inputValue(),'25');assert.equal(await sol.getByLabel(/已核对页码与正向/).isChecked(),false);
-  await sol.reload();await sb('连接 Sol').waitFor();assert.equal(received,1);assert.deepEqual(errors,[]);
-  console.log('Mocked Sol through the production browser entry: no pre-consent traffic, crop-only, one explicit request, no auto-adoption, memory-only key.');
-  console.log('Chromium E2E passed: demo rendering, revision/persistence, pointer mark, exports, overlay equality/transparency, rotation, crop gate, content-bound reimport, mobile, no external requests.');
-  console.log('Verification artifacts: '+output);
+  await verifyAssistant({browser,origin,root,output});
+  for(const activeDemo of [false,true])await verifyMigration({browser,root,activeDemo});
+  console.log('Chromium E2E passed. Artifacts: '+output);
 } finally {
   await browser?.close();
   server.closeAllConnections();

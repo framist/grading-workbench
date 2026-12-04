@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   newBatch, changePage, pageApproval, approved, applyProposal, setMaxScore, rotatePage,
   correctionBounds, exportManifest, validateBinding, displaySize, displayAngle
-} from '../src/model.js';
+} from '../src/model.ts';
 
 const a4={width:595.2756,height:841.8898,rotate:0,printSafe:true};
 const preRotated={width:720,height:520,rotate:90,printSafe:true};
