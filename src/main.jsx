@@ -442,7 +442,7 @@ function App(){
           <p>英语作文 · 在原稿上批阅，确认后导出批注或红色套印层。</p>
         </div>
         <div className="intro-right">
-          {batch?.kind==='demo'&&<details className="example-files"><summary>示例 PDF</summary><nav>{[['practice.pdf','原始扫描件'],['graded-example.pdf','批阅结果示例'],['red-example.pdf','红色套印示例']].map(([f,t])=><a key={f} href={import.meta.env.BASE_URL+'demo/'+f} target="_blank" rel="noopener noreferrer">{t} ↗</a>)}</nav></details>}
+          {batch?.kind==='demo'&&<details className="example-files"><summary>示例</summary><nav>{[['practice.pdf','原始扫描件'],['graded-example.pdf','批阅结果示例'],['red-example.pdf','红色套印示例']].map(([f,t])=><a key={f} href={import.meta.env.BASE_URL+'demo/'+f} target="_blank" rel="noopener noreferrer">{t} ↗</a>)}<a className="archived-cases-link" href={import.meta.env.BASE_URL+'demo/early-cases.html'} target="_blank" rel="noopener noreferrer">早期两张实卷 ↗</a></nav></details>}
           {batch?.kind==='demo'&&<span className="demo-tag"><Layers3 size={15}/> 合成演示批次</span>}
           <button type="button" className="outline export-button" disabled={!batch||!!busy||blocked} onClick={startExport}><ArrowDownToLine size={18}/> 导出批次</button>
         </div>

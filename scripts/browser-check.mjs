@@ -10,7 +10,7 @@ const dist=resolve('dist');
 const output=process.env.QA_DIR || resolve(tmpdir(),'essay-browser-qa');
 await mkdir(output,{recursive:true});
 const type={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript',
-  '.json':'application/json','.pdf':'application/pdf','.wasm':'application/wasm'};
+  '.json':'application/json','.pdf':'application/pdf','.jpg':'image/jpeg','.wasm':'application/wasm'};
 const prefix='/grading-workbench/';
 const server=createServer(async(req,res)=>{
   try{
@@ -60,6 +60,18 @@ try {
     assert.equal(asset.status(),200);
     assert.equal((await PDFDocument.load(await asset.body(),{updateMetadata:false})).getPageCount(),5);
   }
+  await page.locator('.example-files summary').click();
+  assert.ok((await page.getByRole('link',{name:/早期两张实卷/}).getAttribute('href')).endsWith('demo/early-cases.html'));
+  await page.locator('.example-files summary').click();
+  const archive=await browser.newPage({viewport:{width:390,height:844}});
+  listen(archive);
+  await archive.goto(root+'demo/early-cases.html');
+  await archive.getByRole('heading',{name:'早期实卷案例'}).waitFor();
+  assert.equal(await archive.locator('section').count(),2);
+  await archive.locator('img').last().scrollIntoViewIfNeeded();
+  await archive.waitForFunction(()=>Array.from(document.images).every(im=>im.complete&&im.naturalWidth>0));
+  assert.equal(await archive.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+  await archive.close();
   assert.equal(await score.inputValue(),'');
   const btn=(name)=>page.getByRole('button',{name,exact:true});
   await page.getByRole('button',{name:/任务与模板.*确认题干/}).click();

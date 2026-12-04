@@ -125,3 +125,5 @@
   .flow-chip:nth-child(2){border-right:0}
   .flow-chip:nth-child(n+3){border-bottom:0}
 }
+
+.example-files .archived-cases-link{border-top:1px solid var(--line);white-space:nowrap}
