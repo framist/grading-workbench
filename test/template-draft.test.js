@@ -246,6 +246,43 @@ test('ambiguous or missing totals, non-evidence and word counts remain pending; 
   assert.deepEqual(missing.criteria, []);
 });
 
+test('a printed blank score field retains the quoted evidence, all four weights and unresolved prompt details', () => {
+  const criteria = [6, 7, 4, 8].map((weight, i) => ({
+    label: '分项' + (i + 1), weight, guidance: '核对对应要求。',
+  }));
+  for (const quote of ['得分 / 25', '得分　／　２５']) {
+    const result = parseTemplateDraft(
+      { ...good, maximumEvidence: quote, criteria, uncertainties: ['两段首句待补。'] },
+      { ...source, materials: '' },
+    );
+    assert.equal(result.maximum, 25);
+    assert.equal(result.maximumEvidence, quote);
+    assert.deepEqual(result.criteria.map((row) => row.weight), [6, 7, 4, 8]);
+    assert.deepEqual(result.uncertainties, ['两段首句待补。']);
+  }
+  assert.throws(() => parseTemplateDraft(
+    { ...good, maximumEvidence: '得分 / 25', criteria: criteria.slice(1) }, source,
+  ), /合计与满分不一致/);
+});
+
+test('a slash denominator needs a complete blank score field and consistent source evidence', () => {
+  for (const [quote, maximum = 25] of [
+    ['/ 25'], ['得分 25 / 25 分'], ['25/25分'], ['得分 / 25 / 25'], ['得分 / 25%'],
+    ['得分 / 2026', 2026], ['得分 / −25'], ['得分 / 0', 0], ['得分 / 151', 151],
+    ['得分 / 20–25分'], ['分项得分 / 25分'], ['得分 / 25（每小题）'], ['得分 / 250'],
+  ]) {
+    assert.equal(parseTemplateDraft({ ...good, maximum, maximumEvidence: quote }, source).maximum, null, quote);
+  }
+  const field = { ...good, maximumEvidence: '得分 / 25' };
+  for (const text of ['得分 / 250', '分项得分 / 25', '得分 / 25%', '得分 / 25–30', '得分 / 25\n满分30分']) {
+    const textOnly = { ...source, crop: null, materials: prompt + '\n' + text };
+    assert.equal(parseTemplateDraft(field, textOnly).maximum, null, text);
+  }
+  assert.equal(parseTemplateDraft(field, { ...source, materials: '得分 / 25；得分 / 30' }).maximum, null);
+  assert.equal(parseTemplateDraft(good, { ...source, materials: '得分 / 30' }).maximum, null);
+  assert.equal(parseTemplateDraft(field, { ...source, crop: null, materials: prompt + '\n得分　／　２５' }).maximum, 25);
+});
+
 test('draft rubric totals, duplicate dimensions and proposed origins are validated before display', async () => {
   for (const change of [
     { criteria: [{ ...good.criteria[0], weight: 19 }] },

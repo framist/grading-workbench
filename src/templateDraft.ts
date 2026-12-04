@@ -178,12 +178,22 @@ function evidenceForMaximum(quote: string, maximum: number, source: TemplateSour
   if (!quote || (!source.crop && !comparable(source.materials).includes(comparable(quote))))
     return false;
   const normalized = quote.normalize('NFKC');
+  const blankScoreField = /^得分[ \t]*\/[ \t]*(\d+)(?:[ \t]*分)?$/;
+  const blankDenominator = blankScoreField.exec(normalized)?.[1];
   const scoreUnits = /(?:满分|总分)\s*[:为是]?\s*\d|\d+(?:\.0+)?\s*(?:分(?!钟)|points?\b|marks?\b)/i;
-  if (!scoreUnits.test(normalized) || /[-−]\s*\d|\d\s*%/.test(normalized)) return false;
+  if (/\/\s*[+\-−]?\s*\d/.test(normalized)) {
+    if (blankDenominator !== String(maximum)) return false;
+  } else if (!scoreUnits.test(normalized)) return false;
+  if (/[-−]\s*\d|\d\s*%/.test(normalized)) return false;
   const numbers = normalized.match(/\d+(?:\.\d+)?/g) ?? [];
   if (!numbers.length || numbers.some((n) => Number(n) !== maximum)) return false;
   // If approved materials name competing maxima, a short model quotation cannot resolve them.
   const materials = source.materials.normalize('NFKC');
+  const scoreFields = materials.split(/[\r\n;。]+/).map((line) => line.trim())
+    .filter((line) => /^得分[ \t]*\//.test(line));
+  if (scoreFields.some((line) => blankScoreField.exec(line)?.[1] !== String(maximum))) return false;
+  // In text-only mode a substring of a larger field (e.g. a subscore) is not evidence.
+  if (blankDenominator && !source.crop && !scoreFields.length) return false;
   const explicit = [
     ...materials.matchAll(
       /(?:满分|总分|maximum(?:\s+(?:score|marks?|points?))?|total\s+(?:score|marks?|points?))\s*(?:is|of|[:为是=])?\s*(\d+(?:\.\d+)?)(?![\d.]|\s*(?:words?|characters?|minutes?|字|词|分钟))/gi,
