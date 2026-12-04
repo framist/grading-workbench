@@ -5,6 +5,7 @@ import type { Batch, Kind } from './types';
 
 /** One purpose only: prepare the task, never grade the answer in this call. */
 export interface TemplateSource {
+  scoringEnabled?: boolean;
   crop: { image: string; region: Region } | null;
   materials: string;
   answerRegion: Region | null;
@@ -208,7 +209,10 @@ function evidenceForMaximum(quote: string, maximum: number, source: TemplateSour
 }
 
 export function parseTemplateDraft(value: unknown, source: TemplateSource): TemplateDraft {
-  const data = record(value);
+  const raw = record(value);
+  const data = source.scoringEnabled === false
+    ? { ...raw, maximum: null, maximumEvidence: '', criteria: [] }
+    : raw;
   const title = textField(data.title, 120);
   let prompt = textField(data.prompt, 4000);
   const evidence = textField(data.maximumEvidence, 250);
@@ -230,7 +234,7 @@ export function parseTemplateDraft(value: unknown, source: TemplateSource): Temp
   const points = integerPoints(data.maximum);
   const maximum =
     points >= 1 && points <= 150 && evidenceForMaximum(evidence, points, source) ? points : null;
-  if (maximum === null) warnings.push('满分待补，请核对原题中的评分依据。');
+  if (source.scoringEnabled !== false && maximum === null) warnings.push('满分待补，请核对原题中的评分依据。');
 
   const criteria: Criterion[] = [];
   if (prompt && maximum !== null) {

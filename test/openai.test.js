@@ -73,3 +73,22 @@ test('full-page region is rejected before transport; custom model used for crop 
   assert.equal(called,0);const result=await gradeCrop('unit-only',req,'data:image/jpeg;base64,QQ==',options);
   assert.equal(result.requestedModel,'model-for-test');assert.equal(result.model,'model-for-test');assert.equal(called,1);
 });
+
+test('feedback-only requests omit scoring inputs and discard even malformed returned scores', async () => {
+  const unscored = { ...req, setup: { ...req.setup, scoringEnabled: false, rubric: [] } };
+  const result = await gradeCrop('unit-only', unscored, 'data:image/jpeg;base64,QQ==', {
+    fetcher: async (_, init) => {
+      const body = JSON.parse(init.body);
+      assert.match(body.instructions, /Do not score/);
+      assert.equal(body.text.format.name, 'essay_feedback');
+      assert.deepEqual(JSON.parse(body.input[0].content[0].text), { task: req.setup.task });
+      assert.ok(!Object.hasOwn(body.text.format.schema.properties, 'breakdown'));
+      return response({ ...input, score: 90, breakdown: 'invalid', summary: '90 points' });
+    },
+  });
+  assert.equal(result.grade, null);
+  assert.equal(result.scoreSpot, null);
+  assert.equal(result.transcript.text, input.transcript);
+  assert.equal(result.ink.length, 1);
+  assert.ok(!JSON.stringify(result).includes('90 points'));
+});

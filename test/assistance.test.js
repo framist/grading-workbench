@@ -116,3 +116,31 @@ test('100 job bounded queue continues past four independent errors and can cance
   assert.equal(stopped.filter(x=>x.status==='ready').length,4);
   assert.equal(stopped.filter(x=>x.status==='cancelled').length,96);
 });
+
+test('scoring changes revoke approval and old runs while preserving teacher ink, marks and saved scores', async () => {
+  const { next, request, result } = await reply(setupBatch(), 0);
+  const adopted = decide(next, 0, 'adopted', {
+    selections: { score: true, scoreValue: 19, scoreSpot: true, ink: [result.ink[0].mark.id] },
+  });
+  const saved = pageApproval(changePage(adopted, 0, { checked: true }), 0);
+  const off = reviseSetup(saved, { ...saved.setup, scoringEnabled: false });
+  assert.ok(!approved(off.pages[0], off));
+  assert.deepEqual(off.pages[0].marks, saved.pages[0].marks);
+  assert.deepEqual(off.pages[0].scoreSpot, saved.pages[0].scoreSpot);
+  assert.equal(off.pages[0].score, 19);
+  const late = setJob(off, 0, request.basis, 'ready', { result });
+  assert.equal(late.pages[0].aid.job.status, 'stale');
+  assert.equal(late.pages[0].aid.job.result, null);
+  assert.throws(() => decide(late, 0, 'adopted', { selections: { score: true, scoreValue: 20 } }), /过时/);
+  const local = await offlineProvider(asset.pages).run(Request(off, 0));
+  assert.equal(local.grade, null);
+  assert.equal(local.scoreSpot, null);
+  assert.ok(local.ink.length);
+  const unexpected = validateResult({ ...local, grade: result.grade, scoreSpot: result.scoreSpot }, Request(off, 0));
+  assert.equal(unexpected.grade, null);
+  assert.equal(unexpected.scoreSpot, null);
+  const on = reviseSetup(off, { ...off.setup, scoringEnabled: true });
+  assert.equal(on.pages[0].score, 19);
+  assert.deepEqual(on.pages[0].aid.criterionScores, saved.pages[0].aid.criterionScores);
+  assert.equal(checkStoredAssist(on), on);
+});

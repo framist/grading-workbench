@@ -3,6 +3,10 @@ import { interpretReview } from './interpret.ts';
 import { checkSetup, regionOk } from './assistance.ts';
 import {
   gradeSchema,
+  feedbackSchema,
+  feedbackInstructions,
+  taskOnlySchema,
+  taskOnlyInstructions,
   gradeInstructions,
   setupSchema,
   setupInstructions,
@@ -174,15 +178,20 @@ export async function gradeCrop(
 ) {
   if (!req.setup.confirmed || !isCrop(req.setup.region) || !image.startsWith('data:image/jpeg;base64,'))
     throw new Error('请先确认题目、作答裁片与费用。');
+  const scoring = req.setup.scoringEnabled !== false;
   const { value, usage, model, requestedModel } = await request(
     key,
-    'essay_review',
-    gradeSchema,
-    gradeInstructions,
+    scoring ? 'essay_review' : 'essay_feedback',
+    scoring ? gradeSchema : feedbackSchema,
+    scoring ? gradeInstructions : feedbackInstructions,
     [
       {
         type: 'input_text',
-        text: JSON.stringify({ task: req.setup.task, rubric: req.setup.rubric, maximum: req.maxScore }),
+        text: JSON.stringify(
+          scoring
+            ? { task: req.setup.task, rubric: req.setup.rubric, maximum: req.maxScore }
+            : { task: req.setup.task },
+        ),
       },
       { type: 'input_image', image_url: image, detail: 'high' },
     ],
@@ -240,6 +249,7 @@ function boxCoordinates(r: Region | null) {
 export async function draftTemplate(key: string, source: TemplateSource, settings: Options = {}) {
   validateTemplateSource(source);
   const consented: TemplateSource = {
+    scoringEnabled: source.scoringEnabled,
     materials: source.materials,
     crop: source.crop && { region: boxCoordinates(source.crop.region)!, image: source.crop.image },
     answerRegion: boxCoordinates(source.answerRegion),
@@ -252,11 +262,12 @@ export async function draftTemplate(key: string, source: TemplateSource, setting
   const content: Content[] = [{ type: 'input_text', text }];
   if (consented.crop)
     content.push({ type: 'input_image', image_url: consented.crop.image, detail: 'high' });
+  const scoring = source.scoringEnabled !== false;
   const { value, usage, model, requestedModel } = await request(
     key,
-    'batch_template_draft',
-    templateSchema,
-    templateInstructions,
+    scoring ? 'batch_template_draft' : 'batch_task_only',
+    scoring ? templateSchema : taskOnlySchema,
+    scoring ? templateInstructions : taskOnlyInstructions,
     content,
     settings,
   );

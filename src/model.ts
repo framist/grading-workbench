@@ -45,11 +45,13 @@ export function markOk(m: Mark) {
 export function pageId(batchId: string, index: number) {
   return `${batchId}:${index + 1}`;
 }
-export function ready(p: SourcePage, max: number) {
-  return p.checked && scoreOk(p.score, max);
+type ReviewSettings = { maxScore: number; setup?: { scoringEnabled?: boolean } };
+export function ready(p: SourcePage, settings: ReviewSettings | number) {
+  if (typeof settings === 'number') return p.checked && scoreOk(p.score, settings);
+  return p.checked && (settings.setup?.scoringEnabled === false || scoreOk(p.score, settings.maxScore));
 }
-export function approved(p: SourcePage, max: number) {
-  return ready(p, max) && p.approvedRevision === p.revision;
+export function approved(p: SourcePage, settings: ReviewSettings | number) {
+  return ready(p, settings) && p.approvedRevision === p.revision;
 }
 
 export function newBatch(
@@ -96,11 +98,13 @@ export function changePage<B extends SourceBatch>(
   pages[index] = { ...p, ...patch, revision: p.revision + 1, approvedRevision: null };
   return { ...batch, pages, revision: batch.revision + 1 };
 }
-export function pageApproval<B extends SourceBatch>(batch: B, index: number): B {
+export function pageApproval<B extends SourceBatch & ReviewSettings>(batch: B, index: number): B {
   const p = batch.pages[index];
   need(
-    p && ready(p, batch.maxScore),
-    '请先核对原页和方向，填入 0 到满分之间的分数（以 0.5 分为步长）。',
+    p && ready(p, batch),
+    batch.setup?.scoringEnabled === false
+      ? '请先核对原页和方向。'
+      : '请先核对原页和方向，填入 0 到满分之间的分数（以 0.5 分为步长）。',
   );
   const pages = batch.pages.slice();
   pages[index] = { ...p, approvedRevision: p.revision };
@@ -146,8 +150,9 @@ export function correctionBounds(kind: Mark['kind'] | 'score', start: Point, end
  * proposal to exact page bytes/index/geometry and the initiating teacher revision.
  * This pure gate never approves, edits a reviewed revision, or writes to storage.
  */
-export function applyProposal(batch: SourceBatch, idx: number, proposal: Proposal) {
+export function applyProposal(batch: SourceBatch & ReviewSettings, idx: number, proposal: Proposal) {
   const p = batch.pages[idx];
+  const scoring = batch.setup?.scoringEnabled !== false;
   need(
     p &&
       proposal &&
@@ -161,27 +166,25 @@ export function applyProposal(batch: SourceBatch, idx: number, proposal: Proposa
     !p.checked &&
       p.approvedRevision === null &&
       !p.marks.length &&
-      p.score === null &&
-      !p.scoreSpot &&
+      (!scoring || (p.score === null && !p.scoreSpot)) &&
       !p.comment,
     '已有教师进度，未覆盖。',
   );
   need(
-    scoreOk(proposal.score, batch.maxScore) &&
+    (!scoring || scoreOk(proposal.score, batch.maxScore)) &&
       Array.isArray(proposal.marks) &&
       proposal.marks.length <= 40 &&
       proposal.marks.every(markOk),
     '建议的分数或批注位置无效。',
   );
   need(new Set(proposal.marks.map((m) => m.id)).size === proposal.marks.length, '建议批注重复。');
-  const spot = proposal.scoreSpot ?? null;
+  const spot = scoring ? proposal.scoreSpot ?? null : null;
   need(
     !spot || (pointOk(spot.x) && pointOk(spot.y) && spot.x <= 0.88 && spot.y <= 0.95),
     '建议落分位置无效。',
   );
   const proposed = changePage(batch, idx, {
-    score: proposal.score,
-    scoreSpot: spot,
+    ...(scoring ? { score: proposal.score, scoreSpot: spot } : {}),
     marks: structuredClone(proposal.marks),
   });
   const upd = proposed.pages[idx];
@@ -236,7 +239,7 @@ export function validateBinding(batch: SourceBatch, sourceId: string, pageInfos:
 export function exportManifest(batch: Batch, sourceId: string, infos: PageGeometry[], mode: Mode) {
   need(['annotated', 'red'].includes(mode), '不支持的导出格式。');
   validateBinding(batch, sourceId, infos);
-  const remaining = batch.pages.filter((p) => !approved(p, batch.maxScore));
+  const remaining = batch.pages.filter((p) => !approved(p, batch));
   need(!remaining.length, `还有 ${remaining.length} 页未确认，不能导出批次。`);
   if (mode === 'red') {
     need(batch.kind !== 'photo', '原始照片未标定纸张尺寸，不能实体套印。');
@@ -245,18 +248,22 @@ export function exportManifest(batch: Batch, sourceId: string, infos: PageGeomet
       !unsafe,
       `第 ${(unsafe?.sourceIndex ?? 0) + 1} 页不是完整标准纸面（存在裁剪、非零原点或特殊尺寸单位），已阻止红色套印。`,
     );
-    const missing = batch.pages.find((p) => !p.scoreSpot);
-    need(
-      !missing,
-      `第 ${(missing?.sourceIndex ?? 0) + 1} 页未在纸面落分，已阻止红色套印。可用「落分」指定位置。`,
-    );
+    if (batch.setup?.scoringEnabled !== false) {
+      const missing = batch.pages.find((p) => !p.scoreSpot);
+      need(
+        !missing,
+        `第 ${(missing?.sourceIndex ?? 0) + 1} 页未在纸面落分，已阻止红色套印。可用「落分」指定位置。`,
+      );
+    }
   }
   return structuredClone({
     id: batch.id,
     revision: batch.revision,
     maxScore: batch.maxScore,
     mode,
-    pages: batch.pages,
+    pages: batch.setup?.scoringEnabled === false
+      ? batch.pages.map((p) => ({ ...p, score: null, scoreSpot: null }))
+      : batch.pages,
   });
 }
 

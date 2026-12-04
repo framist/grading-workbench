@@ -186,6 +186,9 @@ export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { d
         !value.task.prompt.startsWith('请录入本次考试的完整英文题干'),
       '请提供真实题名和完整题干，不能把占位提示当题目确认。',
     );
+  need(value.scoringEnabled === undefined || typeof value.scoringEnabled === 'boolean', '批次评分设置无效。');
+  need(regionOk(value.region), '答题框须在纸面内，宽和高至少各占 20%。');
+  if (value.scoringEnabled === false && Array.isArray(value.rubric) && !value.rubric.length) return value;
   need(
     Array.isArray(value.rubric) &&
       value.rubric.length >= 1 &&
@@ -207,21 +210,23 @@ export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { d
       '评分维度的名称、分值或说明无效。',
     );
   need(value.rubric.reduce((a, c) => a + c.weight, 0) === maxScore, '分项满分之和必须等于批次满分。');
-  need(regionOk(value.region), '答题框须在纸面内，宽和高至少各占 20%。');
   return value;
 }
 export function reviseSetup(b: Batch, value: SetupInput, maxScore = b.maxScore): Batch {
   need(Number.isInteger(maxScore) && maxScore >= 1 && maxScore <= 150, '满分须为 1–150 的整数。');
-  checkSetup(value, maxScore);
+  const scoringEnabled = value.scoringEnabled ?? b.setup.scoringEnabled ?? true;
+  checkSetup({ ...value, scoringEnabled }, maxScore);
   const previous = { task: b.setup.task, rubric: b.setup.rubric, region: b.setup.region };
   const next = { task: value.task, rubric: value.rubric, region: value.region };
-  if (b.setup.confirmed && maxScore === b.maxScore && JSON.stringify(previous) === JSON.stringify(next))
-    return b;
+  const sameSetup = maxScore === b.maxScore && JSON.stringify(previous) === JSON.stringify(next);
+  const sameMode = (b.setup.scoringEnabled !== false) === scoringEnabled;
+  if (b.setup.confirmed && sameMode && sameSetup) return b;
   return {
     ...b,
     revision: b.revision + 1,
     maxScore,
     setup: {
+      scoringEnabled,
       task: snap(value.task),
       rubric: snap(value.rubric),
       region: snap(value.region),
@@ -229,6 +234,9 @@ export function reviseSetup(b: Batch, value: SetupInput, maxScore = b.maxScore):
       legacy: false,
       revision: b.setup.revision + 1,
     },
+    runs: b.runs?.map((run) =>
+      run.status === 'running' || run.status === 'queued' ? { ...run, status: 'cancelled' } : run,
+    ),
     pages: b.pages.map((p) => ({
       ...p,
       revision: p.revision + 1,
@@ -237,7 +245,7 @@ export function reviseSetup(b: Batch, value: SetupInput, maxScore = b.maxScore):
       score: p.score !== null && p.score > maxScore ? null : p.score,
       aid: {
         ...p.aid,
-        criterionScores: null,
+        criterionScores: sameSetup ? p.aid.criterionScores : null,
         decision: null,
         job: p.aid?.job
           ? { ...p.aid.job, status: 'stale', result: null, error: '考试任务或模板已更新，请重新生成。' }
@@ -255,6 +263,8 @@ export function changeMeta(b: Batch, index: number, patch: Partial<Page['aid']>)
 }
 export function markedChange(b: Batch, index: number, patch: Partial<Page>): Batch {
   const p = b.pages[index];
+  if (b.setup.scoringEnabled === false && ('score' in patch || 'scoreSpot' in patch))
+    throw new Error('本批次已关闭评分。');
   const manualScore = Object.hasOwn(patch, 'score') && patch.score !== p.score;
   if (!manualScore) return changePage(b, index, patch);
   return changePage(b, index, {
@@ -342,7 +352,7 @@ function contextDecision(b: Batch, p: Page) {
 }
 export function gateMessage(b: Batch, p: Page, queueActive = false) {
   if (b.setup?.legacy && !b.setup.confirmed) return '';
-  if (!b.setup?.confirmed) return '先在「任务与模板」确认题干、评分细则与答题框。';
+  if (!b.setup?.confirmed) return '先在「任务与模板」确认任务与答题框。';
   const j = jobDisplay(b, p.sourceIndex);
   if (!contextDecision(b, p))
     return queueActive && ['queued', 'running'].includes(j?.status ?? '')
@@ -353,7 +363,7 @@ export function gateMessage(b: Batch, p: Page, queueActive = false) {
 export function onlyUnreviewed(b: Batch) {
   return b.pages
     .map((p, i) => ({ p, i }))
-    .filter(({ p }) => !approved(p, b.maxScore))
+    .filter(({ p }) => !approved(p, b))
     .map(({ i }) => i);
 }
 const labelDecision = (
@@ -391,7 +401,7 @@ function applyDecision(
   const p = b.pages[index];
   need(b.setup?.confirmed, '请先确认任务、评分细则及模板。');
   need(p?.aid && DISPOSITIONS.includes(status), '无法登记本页复核决定。');
-  need(!approved(p, b.maxScore), '本页已确认；先修改教师记录使确认失效，再处理新建议。');
+  need(!approved(p, b), '本页已确认；先修改教师记录使确认失效，再处理新建议。');
   if (status === 'manual') {
     need(validText(reason, 300) && !!trimmed(reason), '请填写人工处理原因。');
     return changePage(b, index, {
@@ -432,7 +442,7 @@ function applyDecision(
     patch.aid.transcript = s.transcriptText;
     fields.push('转写');
   }
-  if (s.score) {
+  if (s.score && b.setup.scoringEnabled !== false) {
     need(
       result.grade && p.score === null && scoreOk(s.scoreValue, b.maxScore),
       '没有可采用的新分数，或本页已有教师评分。',
@@ -488,6 +498,8 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
       basisEqual(result.basis, request?.basis),
     '助手结果与任务、来源页或修订版本不符。',
   );
+  if (request.setup.scoringEnabled === false && (result.grade !== null || result.scoreSpot !== null))
+    result = { ...result, grade: null, scoreSpot: null };
   const sc = result.scan;
   need(
     sc &&
@@ -595,7 +607,7 @@ export function checkStoredAssist(b: Batch) {
   return b;
 }
 export function batchReviewSummary(b: Batch) {
-  const scores = b.pages
+  const scores = (b.setup.scoringEnabled === false ? [] : b.pages)
     .map((p) => p.score)
     .filter((n): n is number => scoreOk(n, b.maxScore))
     .sort((a, c) => a - c);

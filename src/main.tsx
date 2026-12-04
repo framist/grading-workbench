@@ -85,8 +85,8 @@ function App() {
   const file = useRef<HTMLInputElement>(null);
   const interact = !busy && !desk.blocked;
   const job = batch ? jobDisplay(batch, index) : null,
-    n = batch?.pages.filter((v) => approved(v, batch.maxScore)).length ?? 0;
-  const redIssue = batch?.pages.find((v) => !v.meta.printSafe || !v.scoreSpot),
+    n = batch?.pages.filter((v) => approved(v, batch)).length ?? 0;
+  const redIssue = batch?.pages.find((v) => !v.meta.printSafe || (batch.setup.scoringEnabled !== false && !v.scoreSpot)),
     mixedIssues = batch ? batchReviewSummary(batch).mixed.length : 0;
   useEffect(() => {
     setPageReady(false);
@@ -111,7 +111,7 @@ function App() {
     if (!batch) return;
     for (let j = 1; j <= batch.pages.length; j++) {
       const i = (index + j) % batch.pages.length;
-      if (!approved(batch.pages[i], batch.maxScore)) {
+      if (!approved(batch.pages[i], batch)) {
         choose(i);
         break;
       }
@@ -165,6 +165,7 @@ function App() {
     const adopted = ai.templates.adopt(current.batch, v, max, requestId);
     if (commit(() => adopted)) {
       ai.stop();
+      if (v.scoringEnabled === false && tool === 'score') setTool('select');
       setShowRegion(true);
       if (afterSetup && !ai.connected) {
         setAfterConnect('grade');
@@ -201,7 +202,7 @@ function App() {
         label: '查看批阅进度',
         act: () => setModal('assist'),
       };
-    if (approved(p, batch.maxScore))
+    if (approved(p, batch))
       return {
         status: `已确认 ${n} / ${batch.pages.length} 页`,
         label: '前往待复核页',
@@ -445,6 +446,7 @@ function App() {
                 <div className="toolbar" aria-label="批注工具">
                   <div className="tools-left">
                     {Object.entries(BASE_TOOLS).map(([id, label]) => {
+                      if (id === 'score' && batch.setup.scoringEnabled === false) return null;
                       const Icon = ICONS[id as Tool];
                       return (
                         <button
@@ -633,15 +635,15 @@ function App() {
           ) : (
             <>
               <p>
-                五页虚构作答和随卷预设结果，可免 Key 查看。第 {index + 1} 页预设分数{' '}
-                {doc?.fixture?.[index]?.score} / 25。
+                五页虚构作答和随卷预设结果，可免 Key 查看。
+                {batch?.setup.scoringEnabled !== false && <>第 {index + 1} 页预设分数 {doc?.fixture?.[index]?.score} / 25。</>}
               </p>
               <nav className="reference-links">
                 {[
                   ['practice.pdf', '原始扫描件'],
                   ['graded-example.pdf', '预设批阅件'],
                   ['red-example.pdf', '预设红色套印层'],
-                ].map(([f, t]) => (
+                ].filter(([f]) => batch?.setup.scoringEnabled !== false || f === 'practice.pdf').map(([f, t]) => (
                   <a key={f} href={assetUrl(f)} target="_blank" rel="noopener noreferrer">
                     {t} ↗
                   </a>
@@ -863,6 +865,7 @@ function App() {
         <Modal name="按纸面坐标落笔" onClose={() => setModal(null)}>
           <CoordinatesPanel
             kind={tool}
+            scoringEnabled={batch?.setup.scoringEnabled !== false}
             onPlace={(entry) => {
               if (entry.kind === 'score') {
                 change({ scoreSpot: correctionBounds('score', entry, entry) });

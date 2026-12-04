@@ -145,7 +145,7 @@ export interface Manifest {
   mode: Mode;
   pages: Page[];
 }
-export type SetupInput = Pick<Setup, 'task' | 'rubric' | 'region'>;
+export type SetupInput = Pick<Setup, 'task' | 'rubric' | 'region' | 'scoringEnabled'>;
 export type Progress = { done: number; total: number };
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : '操作未完成，请重试。';

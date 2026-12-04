@@ -191,7 +191,7 @@ function storedDraft(batch: Batch): TemplateDraft | null {
   return {
     title: setup.task.title,
     prompt: setup.task.prompt,
-    maximum: batch.maxScore,
+    maximum: setup.rubric.length ? batch.maxScore : null,
     criteria: structuredClone(setup.rubric),
     answerRegion: { ...setup.region },
     uncertainties: [],
@@ -216,6 +216,7 @@ function TemplateEditor({
   onConfirm,
   onGenerate,
 }: TemplatePanelProps) {
+  const [scoring, setScoring] = useState(batch.setup.scoringEnabled !== false);
   const [existing] = useState(() => storedDraft(batch));
   const [fixed] = useState(() => fixedTemplateDraft(batch.kind));
   const [initialPlan] = useState(() => localTemplatePlan(batch, index));
@@ -402,6 +403,7 @@ function TemplateEditor({
   async function generate() {
     if (!consent || !canSend || requested.current) return;
     const source: TemplateSource = {
+      scoringEnabled: scoring,
       crop: includeCrop ? { image: preview, region: { ...promptRegion } } : null,
       materials: materials.trim(),
       answerRegion: { ...answerRegion },
@@ -451,13 +453,14 @@ function TemplateEditor({
     try {
       if (!draft.title.trim() || !draft.prompt.trim())
         throw new Error('题名或题干待补，请在任务草案中填写。');
-      const maximum = draft.maximum;
+      const maximum = scoring ? draft.maximum : batch.maxScore;
       if (maximum === null || !Number.isInteger(maximum) || maximum < 1 || maximum > 150)
         throw new Error('满分待核，请填写 1 至 150 的整数。');
-      if (!draft.criteria.length) throw new Error('请补充分项细则，或选择练习用细则。');
+      if (scoring && !draft.criteria.length) throw new Error('请补充分项细则，或选择练习用细则。');
       const setup: SetupInput = {
         task: { title: draft.title.trim(), prompt: draft.prompt.trim() },
-        rubric: draft.criteria,
+        scoringEnabled: scoring,
+        rubric: scoring ? draft.criteria : batch.setup.confirmed ? batch.setup.rubric : [],
         region: answerRegion,
       };
       checkSetup(setup, maximum);
@@ -499,19 +502,35 @@ function TemplateEditor({
         )}
       </div>
 
+      <label className="tpl-check">
+        <input type="checkbox" checked={scoring} onChange={(e) => {
+          invalidate();
+          beforeProposal.current = null;
+          setAdoptedRequest(undefined);
+          setScoring(e.target.checked);
+        }} />
+        启用评分
+      </label>
+      <p className="tpl-caption">
+        {scoring ? '本批次按细则给分。' : '本批次仅转写和批注，已有分数留存本机，导出时隐藏。'}
+        {batch.setup.confirmed && scoring !== (batch.setup.scoringEnabled !== false) &&
+          ' 确认切换后，已有批注保留，各页需重新复核。'}
+      </p>
       {proposal && (
         <section className="tpl-proposal" ref={resultBox} tabIndex={-1} aria-label="生成的任务草案">
           <span className="tpl-tag">AI 助手草案 · 待审阅</span>
           <h3>{proposal.draft.title || '题名待补'}</h3>
           <p className="tpl-prompt">{proposal.draft.prompt || '题干待补'}</p>
-          <p>
-            {proposal.draft.maximum === null ? '满分待核' : '满分 ' + proposal.draft.maximum + ' 分'} ·{' '}
-            {proposal.draft.criteria.length} 个分项
-          </p>
-          {proposal.draft.maximumEvidence && (
+          {scoring && (
+            <p>
+              {proposal.draft.maximum === null ? '满分待核' : '满分 ' + proposal.draft.maximum + ' 分'} ·{' '}
+              {proposal.draft.criteria.length} 个分项
+            </p>
+          )}
+          {scoring && proposal.draft.maximumEvidence && (
             <p className="tpl-caption">满分依据 · {proposal.draft.maximumEvidence}</p>
           )}
-          {proposal.draft.criteria.length > 0 && (
+          {scoring && proposal.draft.criteria.length > 0 && (
             <details>
               <summary>查看建议细则</summary>
               <ul>
@@ -764,6 +783,9 @@ function TemplateEditor({
                 ))}
               </ul>
             )}
+            {draft.uncertainties.length > 0 && (
+              <p className="tpl-caption">请对照左侧原页核对待补事项，在下方补齐批阅所需的题干后确认。</p>
+            )}
             <div className="tpl-title-grid">
               <label>
                 题名
@@ -775,22 +797,24 @@ function TemplateEditor({
                   onChange={(e) => changeDraft({ title: e.target.value })}
                 />
               </label>
-              <label>
-                批次满分
-                <input
-                  type="number"
-                  min="1"
-                  max="150"
-                  step="1"
-                  value={draft.maximum ?? ''}
-                  placeholder="待核"
-                  onChange={(e) =>
-                    changeDraft({ maximum: e.target.value === '' ? null : e.target.valueAsNumber })
-                  }
-                />
-              </label>
+              {scoring && (
+                <label>
+                  批次满分
+                  <input
+                    type="number"
+                    min="1"
+                    max="150"
+                    step="1"
+                    value={draft.maximum ?? ''}
+                    placeholder="待核"
+                    onChange={(e) =>
+                      changeDraft({ maximum: e.target.value === '' ? null : e.target.valueAsNumber })
+                    }
+                  />
+                </label>
+              )}
             </div>
-            {draft.maximumEvidence && origin === 'model' && (
+            {scoring && draft.maximumEvidence && origin === 'model' && (
               <p className="tpl-caption">草案满分依据 · {draft.maximumEvidence}</p>
             )}
             <label>
@@ -804,88 +828,92 @@ function TemplateEditor({
                 onChange={(e) => changeDraft({ prompt: e.target.value })}
               />
             </label>
-            <div className="tpl-section-head">
-              <h4>分项细则</h4>
-              <span>{draft.criteria.length ? '合计 ' + total + ' 分' : '待补'}</span>
-            </div>
-            {draft.criteria.map((c, i) => (
-              <div className="tpl-criterion" key={c.id}>
-                <div className="tpl-criterion-head">
-                  <input
-                    aria-label={'维度 ' + (i + 1) + ' 名称'}
-                    value={c.label}
-                    maxLength={40}
-                    placeholder="分项名称"
-                    onChange={(e) => changeCriterion(i, { label: e.target.value })}
-                  />
-                  <label>
-                    <input
-                      type="number"
-                      aria-label={'维度 ' + (i + 1) + ' 分值'}
-                      min="0"
-                      max={draft.maximum ?? 150}
-                      step="1"
-                      value={c.weight}
-                      onChange={(e) => changeCriterion(i, { weight: Number(e.target.value) })}
-                    />
-                    分
-                  </label>
-                  <button
-                    type="button"
-                    className="tpl-icon"
-                    aria-label={'删除分项 ' + (i + 1)}
-                    onClick={() => changeDraft({ criteria: draft.criteria.filter((_, j) => j !== i) })}
-                  >
-                    <Trash2 size={15} />
-                  </button>
+            {scoring && (
+              <>
+                <div className="tpl-section-head">
+                  <h4>分项细则</h4>
+                  <span>{draft.criteria.length ? '合计 ' + total + ' 分' : '待补'}</span>
                 </div>
-                <textarea
-                  rows={2}
-                  aria-label={'维度 ' + (i + 1) + ' 说明'}
-                  value={c.guidance}
-                  maxLength={350}
-                  placeholder="得分依据"
-                  onChange={(e) => changeCriterion(i, { guidance: e.target.value })}
-                />
-              </div>
-            ))}
-            <div className="tpl-actions">
-              <button
-                className="tpl-link"
-                type="button"
-                disabled={draft.criteria.length >= 10}
-                onClick={() =>
-                  changeDraft({
-                    criteria: [
-                      ...draft.criteria,
-                      { id: crypto.randomUUID(), label: '', weight: 0, guidance: '' },
-                    ],
-                  })
-                }
-              >
-                <Plus size={14} />
-                添加分项
-              </button>
-              {!draft.criteria.length && (
-                <button
-                  className="tpl-link"
-                  type="button"
-                  disabled={
-                    draft.maximum !== null &&
-                    (!Number.isInteger(draft.maximum) || draft.maximum < 1 || draft.maximum > 150)
-                  }
-                  onClick={() => {
-                    const max = draft.maximum ?? 25;
-                    changeDraft({
-                      maximum: max,
-                      criteria: suggestedRubric(max, draft.title, draft.prompt),
-                    });
-                  }}
-                >
-                  {draft.maximum === null ? '使用练习用 25 分细则' : '按此满分起草通用细则'}
-                </button>
-              )}
-            </div>
+                {draft.criteria.map((c, i) => (
+                  <div className="tpl-criterion" key={c.id}>
+                    <div className="tpl-criterion-head">
+                      <input
+                        aria-label={'维度 ' + (i + 1) + ' 名称'}
+                        value={c.label}
+                        maxLength={40}
+                        placeholder="分项名称"
+                        onChange={(e) => changeCriterion(i, { label: e.target.value })}
+                      />
+                      <label>
+                        <input
+                          type="number"
+                          aria-label={'维度 ' + (i + 1) + ' 分值'}
+                          min="0"
+                          max={draft.maximum ?? 150}
+                          step="1"
+                          value={c.weight}
+                          onChange={(e) => changeCriterion(i, { weight: Number(e.target.value) })}
+                        />
+                        分
+                      </label>
+                      <button
+                        type="button"
+                        className="tpl-icon"
+                        aria-label={'删除分项 ' + (i + 1)}
+                        onClick={() => changeDraft({ criteria: draft.criteria.filter((_, j) => j !== i) })}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      aria-label={'维度 ' + (i + 1) + ' 说明'}
+                      value={c.guidance}
+                      maxLength={350}
+                      placeholder="得分依据"
+                      onChange={(e) => changeCriterion(i, { guidance: e.target.value })}
+                    />
+                  </div>
+                ))}
+                <div className="tpl-actions">
+                  <button
+                    className="tpl-link"
+                    type="button"
+                    disabled={draft.criteria.length >= 10}
+                    onClick={() =>
+                      changeDraft({
+                        criteria: [
+                          ...draft.criteria,
+                          { id: crypto.randomUUID(), label: '', weight: 0, guidance: '' },
+                        ],
+                      })
+                    }
+                  >
+                    <Plus size={14} />
+                    添加分项
+                  </button>
+                  {!draft.criteria.length && (
+                    <button
+                      className="tpl-link"
+                      type="button"
+                      disabled={
+                        draft.maximum !== null &&
+                        (!Number.isInteger(draft.maximum) || draft.maximum < 1 || draft.maximum > 150)
+                      }
+                      onClick={() => {
+                        const max = draft.maximum ?? 25;
+                        changeDraft({
+                          maximum: max,
+                          criteria: suggestedRubric(max, draft.title, draft.prompt),
+                        });
+                      }}
+                    >
+                      {draft.maximum === null ? '使用练习用 25 分细则' : '按此满分起草通用细则'}
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
           </section>
         </div>
       </div>
@@ -904,7 +932,7 @@ function TemplateEditor({
         </button>
         <button type="submit" className="primary" disabled={pending || Boolean(proposal)}>
           <Check size={16} />
-          确认任务、细则与模板
+          {scoring ? '确认任务、细则与模板' : '确认任务与模板'}
         </button>
       </footer>
     </form>

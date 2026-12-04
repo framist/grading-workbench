@@ -34,7 +34,7 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
       };
       if (req.kind !== 'demo') {
         result.notes.push(
-          '只做本地像素验页；没有转写或评分真实试卷。请参照评分细则人工给分并定位批注。',
+          '本地验页已完成，请核对原页并定位批注。',
         );
         return validateResult(result, req);
       }
@@ -68,6 +68,7 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
         mark,
         reason: mark.note || '对照样例词句定位，结合评分标准判断。',
       }));
+      if (req.setup.scoringEnabled === false) return validateResult(result, req);
       result.scoreSpot = f.scoreSpot;
       const sameTask =
         normalize(req.setup.task.title) === normalize(DEMO_TASK.title) &&

@@ -1,6 +1,7 @@
 import type { Batch } from './types';
 
 export function TemplateHistory({ batch }: { batch: Batch }) {
+  const scoring = batch.setup.scoringEnabled !== false;
   const runs = batch.templateRuns ?? [];
   if (!runs.length) return null;
   return (
@@ -44,11 +45,11 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
             <details>
               <summary>教师确认的模板</summary>
               <strong>
-                {run.adoptedSetup.value.task.title} · {run.adoptedSetup.maximum} 分
+                {run.adoptedSetup.value.task.title}{scoring && run.adoptedSetup.value.scoringEnabled !== false && ' · ' + run.adoptedSetup.maximum + ' 分'}
               </strong>
               <pre>{run.adoptedSetup.value.task.prompt}</pre>
               <ul>
-                {run.adoptedSetup.value.rubric.map((c) => (
+                {scoring && run.adoptedSetup.value.scoringEnabled !== false && run.adoptedSetup.value.rubric.map((c) => (
                   <li key={c.id}>
                     {c.label}（{c.weight}） {c.guidance}
                   </li>
@@ -63,7 +64,7 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
               <strong>{run.draft.title || '题名待补'}</strong>
               <pre>{run.draft.prompt || '题干待补'}</pre>
               <ul>
-                {run.draft.criteria.map((c) => (
+                {scoring && run.draft.criteria.map((c) => (
                   <li key={c.id}>
                     {c.label}（{c.weight}） {c.guidance}
                   </li>

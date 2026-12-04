@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, PDFDict, PDFName, StandardFonts, rgb } from 'pdf-lib';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const field = (page, name) => page.getByLabel(name, { exact: true });
@@ -41,7 +41,7 @@ async function makePages(kinds) {
       continue;
     }
     p.drawText('Unit 3   Writing workshop', { x: 57, y: 680, size: 20, font: face });
-    p.drawText('Describe a garden. Full score: 20 points.', { x: 58, y: 535, size: 15, font: face });
+    p.drawText(kind === 'unscored' ? 'Describe a garden.' : 'Describe a garden. Full score: 20 points.', { x: 58, y: 535, size: 15, font: face });
     for (let n = 0; n < 8; n++)
       p.drawLine({ start: { x: 54, y: 395 - n * 35 }, end: { x: 485, y: 395 - n * 35 },
         color: rgb(.67, .73, .79), thickness: .65 });
@@ -106,14 +106,17 @@ async function mockTransport(ctx, origin) {
       assert.equal(b.instructions.includes(mockKey) || parts[0].text.includes(mockKey), false);
       assert.doesNotMatch(parts[0].text, /private-student|appendix-file|case-a|practice\.pdf/);
       const context = JSON.parse(parts[0].text);
-      if (expected.format === draftFormat) {
+      if ([draftFormat, 'batch_task_only'].includes(expected.format)) {
         assert.deepEqual(Object.keys(context).sort(), ['answerCandidate','materials','promptRegion']);
         assert.equal(context.materials, expected.materials);
         if (!expected.image) assert.equal(context.promptRegion, null);
+      } else if (expected.format === 'essay_feedback') {
+        assert.deepEqual(Object.keys(context), ['task']);
+        assert.ok(!Object.hasOwn(b.text.format.schema.properties, 'breakdown'));
       } else {
         assert.deepEqual(Object.keys(context).sort(), ['maximum','rubric','task']);
         assert.equal(context.task.title, 'Teacher-approved garden');
-        assert.equal(context.maximum, 20);
+        assert.equal(context.maximum, expected.maximum ?? 20);
       }
       audit.push({ path: url.pathname, format: b.text.format.name, model: b.model,
         imageSHA256: expected.image ? jpegHash(expected.image) : null,
@@ -525,5 +528,145 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     } finally {
       await mobile.close();
     }
+  }
+}
+
+export async function verifyFeedbackFlow({browser, origin, root, output}) {
+  const ctx = await browser.newContext({viewport: {width: 1440, height: 960}, serviceWorkers: 'block'});
+  const transport = await mockTransport(ctx, origin);
+  const page = await ctx.newPage();
+  const model = 'feedback-test', fileName = 'Feedback only.pdf';
+  const saved = () => page.getByText('本机工作台', {exact:true}).waitFor();
+  const mode = () => page.getByRole('checkbox', {name:'启用评分'});
+  const current = () => batchData(page, fileName);
+  const confirmPage = async () => {
+    await page.getByLabel(/已核对页码与正向/).check();
+    await button(page, '确认本页').last().click();
+    await saved();
+  };
+  const downloadInk = async (name) => {
+    const result = page.waitForEvent('download');
+    await button(page, name).click();
+    const bytes = await readFile(await (await result).path());
+    const pdf = await PDFDocument.load(bytes);
+    assert.equal(pdf.getPageCount(), 1);
+    const resources = pdf.getPage(0).node.Resources().lookup(PDFName.of('XObject'), PDFDict);
+    const images = resources.entries().map(([,ref]) => pdf.context.lookup(ref));
+    assert.equal(images.length, name === '下载 PDF' ? 2 : 1);
+    const layer = images.at(-1), mask = pdf.context.lookup(layer.dict.get(PDFName.of('SMask')));
+    return [sha(layer.contents), sha(mask.contents)];
+  };
+  const gradeSend = button(page, '发送 1 页并生成建议');
+  const approveCrop = async (options) => {
+    const img = page.getByAltText('将发送的答题框裁片');
+    await img.evaluate((el) => el.decode());
+    assert.equal(await gradeSend.isDisabled(), true);
+    await page.getByRole('checkbox', {name:/OpenAI/}).check();
+    const pending = transport.expect({model, image:await img.getAttribute('src'), ...options});
+    await gradeSend.click();
+    await pending.arrived;
+    return pending;
+  };
+  try {
+    await page.goto(root);
+    await button(page, '查看固定任务草案').waitFor();
+    await configure(page, model);
+    await upload(page, 'Feedback only', await makePages(['unscored']));
+    await button(page, '起草任务与模板').click();
+    assert.equal(await mode().isChecked(), true);
+    await mode().uncheck();
+    assert.equal(await field(page, '批次满分').count(), 0);
+    await openDraftPreview(page);
+    await sendDraft(page, transport, {
+      model, format:'batch_task_only', result:{title:'Teacher-approved garden', prompt:'Describe a garden.',
+        answerRegionCandidate:'local', uncertainties:[]},
+    });
+    await button(page, '将草案放入审阅区').click();
+    await button(page, '确认任务与模板').click();
+    await button(page, '批阅所选页').click();
+    const response = gradeResult({rubric:[]});
+    // An off-contract score may not enter the saved result, even from an otherwise usable response.
+    response.breakdown = [{id:'unrequested', points:99, reason:'Ignore this score.'}];
+    await approveCrop({format:'essay_feedback', result:response});
+    await field(page, '建议转写').waitFor();
+    assert.equal(await page.getByRole('checkbox', {name:'采用分数'}).count(), 0);
+    await page.locator('.annotation-option input:enabled').waitFor();
+    const before = await current();
+    assert.equal(before.runs[0].maximum, null);
+    assert.equal(before.runs[0].result.grade, null);
+    assert.equal(before.pages[0].marks.length, 0);
+    await button(page, '采用可用建议').click();
+    await close(page);
+    assert.equal(await field(page, '本页得分').count(), 0);
+    assert.equal(await button(page, '落分').count(), 0);
+    await confirmPage();
+    await button(page, '导出已确认批次').click();
+    assert.equal(await button(page, '下载套印').isDisabled(), true);
+    const baselineInk = await downloadInk('下载 PDF');
+    await button(page, '导出已确认批次').click();
+    await page.getByLabel(/我已核对要套印/).check();
+    assert.equal(await button(page, '下载套印').isDisabled(), true);
+    await page.getByLabel(/我已用废纸/).check();
+    assert.deepEqual(await downloadInk('下载套印'), baselineInk);
+    await page.reload();
+    await button(page, '导出已确认批次').waitFor();
+    await page.locator('.paper-loading').waitFor({state:'detached'});
+    const first = await current();
+    assert.equal(first.setup.scoringEnabled, false);
+    assert.equal(first.pages[0].score, null);
+    assert.equal(first.pages[0].marks.length, 1);
+    assert.equal(first.pages[0].aid.transcript, response.transcript);
+    await page.screenshot({path:resolve(output,'feedback-only-confirmed.png')});
+
+    await page.locator('.catalog-open').filter({hasText:'合成演示批次'}).click();
+    await page.locator('.batch-heading h2').getByText('合成演示批次', {exact:true}).waitFor();
+    await button(page, '任务与模板').click();
+    assert.equal(await mode().isChecked(), true);
+    await close(page);
+    await page.locator('.catalog-open').filter({hasText:'Teacher-approved garden'}).click();
+    await button(page, '导出已确认批次').waitFor();
+    assert.equal(await field(page, '本页得分').count(), 0);
+    await configure(page, model);
+    await button(page, '任务与模板').click();
+    await mode().check();
+    await button(page, '使用练习用 25 分细则').click();
+    await button(page, '确认任务、细则与模板').click();
+    await field(page, '本页得分').fill('16');
+    await button(page, '落分').click();
+    await page.locator('.paper').click({position:{x:80,y:75}});
+    await saved();
+    const scored = await current();
+    assert.ok(scored.pages[0].scoreSpot);
+    await button(page, '批阅所选页').click();
+    const late = await approveCrop({format:gradeFormat, maximum:25, delay:true});
+    await close(page);
+    await button(page, '任务与模板').click();
+    await mode().uncheck();
+    await button(page, '确认任务与模板').click();
+    late.release();
+    await saved();
+    await button(page, 'AI 助手').click();
+    await field(page, '备注或处理理由').fill('已核对原页批注。');
+    await button(page, '保留人工批阅').click();
+    await close(page);
+    await confirmPage();
+    await button(page, '导出已确认批次').click();
+    assert.deepEqual(await downloadInk('下载 PDF'), baselineInk);
+    const after = await current();
+    assert.equal(after.runs.at(-1).status, 'cancelled');
+    assert.equal(after.runs.at(-1).result, null);
+    assert.equal(after.pages[0].score, 16);
+    assert.deepEqual(after.pages[0].scoreSpot, scored.pages[0].scoreSpot);
+    assert.deepEqual(after.pages[0].marks, first.pages[0].marks);
+    await page.reload();
+    await button(page, '任务与模板').click();
+    assert.equal(await mode().isChecked(), false);
+    await mode().check();
+    await button(page, '确认任务、细则与模板').click();
+    assert.equal(await field(page, '本页得分').inputValue(), '16');
+    assert.equal(await page.getByLabel(/已核对页码与正向/).isChecked(), false);
+    transport.assertClean();
+  } finally {
+    await ctx.close();
   }
 }

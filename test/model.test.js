@@ -82,3 +82,22 @@ test('point marks fit within the allowed region at paper edges',()=>{
   assert.ok(Object.values(n).every(x=>x>=0&&x<=1));
   assert.ok(n.x2>n.x&&n.y2>n.y);
 });
+
+test('feedback exports omit stored scores and positions and keep paper and orientation checks', () => {
+  const off = { ...batch([a4]), setup: { scoringEnabled: false } };
+  assert.throws(() => pageApproval(off, 0), /核对/);
+  const confirmed = pageApproval(changePage(off, 0, { checked: true }), 0);
+  assert.ok(approved(confirmed.pages[0], confirmed));
+  assert.equal(exportManifest(confirmed, pdfId, [a4], 'red').pages[0].scoreSpot, null);
+  const scored = verified(off, 0, 17, { scoreSpot: spot });
+  for (const mode of ['red', 'annotated']) {
+    const exported = exportManifest(scored, pdfId, [a4], mode);
+    assert.equal(exported.pages[0].score, null);
+    assert.equal(exported.pages[0].scoreSpot, null);
+  }
+  assert.equal(scored.pages[0].score, 17);
+  assert.deepEqual(scored.pages[0].scoreSpot, spot);
+  assert.throws(() => exportManifest({ ...scored, kind:'photo' }, pdfId, [a4], 'red'), /标定/);
+  const unsafe = pageApproval(changePage({ ...batch([cropped]), setup: off.setup }, 0, { checked: true }), 0);
+  assert.throws(() => exportManifest(unsafe, pdfId, [cropped], 'red'), /完整标准纸面/);
+});

@@ -32,6 +32,8 @@ export interface Criterion {
   guidance: string;
 }
 export interface Setup {
+  /** Missing in older batches, where scoring is enabled. */
+  scoringEnabled?: boolean;
   task: Task;
   rubric: Criterion[];
   region: Region;

@@ -11,6 +11,7 @@ function describeUsage(run: Run) {
   return usage ? '输入 ' + usage.input + ' / 输出 ' + usage.output + ' tokens' : '未获得用量';
 }
 export function RunHistory({ batch, index, active }: { batch: Batch; index: number; active: boolean }) {
+  const scoring = batch.setup.scoringEnabled !== false;
   const runs = (batch.runs ?? []).filter((r) => r.basis.sourceIndex === index);
   const status = {
     queued: '排队中',
@@ -79,7 +80,7 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
               <p>{r.setup.task.title}</p>
               <pre>{r.setup.task.prompt}</pre>
               <ul>
-                {r.setup.rubric.map((c) => (
+                {scoring && r.setup.scoringEnabled !== false && r.setup.rubric.map((c) => (
                   <li key={c.id}>
                     {c.label}（{c.weight}） {c.guidance}
                   </li>
@@ -90,11 +91,11 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
           {r.result && (
             <details>
               <summary>当次模型建议</summary>
-              <p>
+              {scoring && r.setup?.scoringEnabled !== false && <p>
                 建议分数 {r.result.grade?.score ?? '未给分'} / {r.maximum ?? '—'}
-              </p>
+              </p>}
               <pre>{r.result.transcript?.text}</pre>
-              {r.result.grade?.breakdown.map((c) => (
+              {scoring && r.result.grade?.breakdown.map((c) => (
                 <p key={c.id}>
                   {c.id} · {c.points} · {c.reason}
                 </p>

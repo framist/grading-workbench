@@ -155,7 +155,7 @@ export function IntakePanel({
   const { job, scan, issue } = pages[index];
   const ready = pages.filter(({ job }) => job?.status === 'ready').length;
   const failed = pages.filter(({ job }) => job?.status === 'failed').length;
-  const pending = pages.some(({ job, p }) => job?.status !== 'ready' && !approved(p, batch.maxScore));
+  const pending = pages.some(({ job, p }) => job?.status !== 'ready' && !approved(p, batch));
 
   return (
     <div className="intake-pane">
@@ -173,7 +173,7 @@ export function IntakePanel({
           type="button"
           className="outline"
           onClick={onRunOne}
-          disabled={!!queue || !batch.setup.confirmed || approved(batch.pages[index], batch.maxScore)}
+          disabled={!!queue || !batch.setup.confirmed || approved(batch.pages[index], batch)}
         >
           重查当前页
         </button>
@@ -311,7 +311,7 @@ function PageSuggestions({
   const source = online ? '本轮 AI 建议' : batch.kind === 'demo' ? '合成固定建议' : '本地验页';
   const decision = p.aid.decision?.contextRevision === batch.setup.revision ? p.aid.decision : null;
   const decidedThisRound = !!decision && (!job || decision.attemptId === job.basis.attemptId);
-  const frozen = approved(p, batch.maxScore);
+  const frozen = approved(p, batch);
   const usable = !!result && batch.setup.confirmed && !decidedThisRound && !frozen;
   const [include, setInclude] = useState({
     score: false,
@@ -324,7 +324,7 @@ function PageSuggestions({
   const [edited, setEdited] = useState(result?.transcript?.text ?? '');
   const [humanScore, setHumanScore] = useState(String(result?.grade?.score ?? ''));
   const [previewReady, setPreviewReady] = useState(false);
-  const scoreAvailable = !!result?.grade && p.score === null;
+  const scoreAvailable = batch.setup.scoringEnabled !== false && !!result?.grade && p.score === null;
   const transcriptAvailable = !!result?.transcript?.text.trim() && !p.aid.transcript;
   const existing = new Set(p.marks.map((m) => m.id));
   const capacity = Math.max(0, 100 - existing.size);
@@ -448,7 +448,7 @@ function PageSuggestions({
           ))}
         </ul>
       )}
-      {result?.grade && (
+      {batch.setup.scoringEnabled !== false && result?.grade && (
         <section className="assist-section" aria-label="分数与分项依据">
           <div className="assist-heading">
             <h3>分数与分项依据</h3>
@@ -646,7 +646,7 @@ function PageSuggestions({
   );
 }
 
-export function CoordinatesPanel({ kind, onPlace }: { kind: Tool; onPlace: (p: Placement) => void }) {
+export function CoordinatesPanel({ kind, scoringEnabled, onPlace }: { kind: Tool; scoringEnabled: boolean; onPlace: (p: Placement) => void }) {
   const [mark, setMark] = useState<Placement>({
     kind: kind === 'select' ? 'underline' : kind,
     x: 20,
@@ -688,7 +688,7 @@ export function CoordinatesPanel({ kind, onPlace }: { kind: Tool; onPlace: (p: P
           value={mark.kind}
           onChange={(e) => setMark({ ...mark, kind: e.target.value as Placement['kind'] })}
         >
-          {Object.entries({ ...MARK_KINDS, score: '落分' }).map(([k, v]) => (
+          {Object.entries(scoringEnabled ? { ...MARK_KINDS, score: '落分' } : MARK_KINDS).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
             </option>

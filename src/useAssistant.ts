@@ -12,7 +12,7 @@ import {
   ReviewResponseError,
   validModel,
 } from './responses.ts';
-import { gradeInstructions } from './protocol.ts';
+import { gradeInstructions, feedbackInstructions } from './protocol.ts';
 import { digest } from './catalog';
 import { getSetting, setSetting } from './store';
 import type { ApiConfig, AuthorizedCrop } from './ApiPanels';
@@ -130,10 +130,10 @@ export function useAssistant(desk: Desk) {
             basis,
             model: credentials.model,
             promptVersion: PROMPT_VERSION,
-            instructions: gradeInstructions,
+            instructions: batch.setup.scoringEnabled === false ? feedbackInstructions : gradeInstructions,
             questionType: '英语作文',
             setup: structuredClone(batch.setup),
-            maximum: batch.maxScore,
+            maximum: batch.setup.scoringEnabled === false ? null : batch.maxScore,
             cropHash: await digest(bytes.buffer),
             startedAt: new Date().toISOString(),
             status: 'queued',

@@ -4,7 +4,7 @@ import type { Desk } from './useDesk';
 import type { Batch, SetupInput, TemplateRun } from './types';
 import type { TemplateSource } from './templateDraft';
 import { draftTemplate, ReviewResponseError } from './responses';
-import { templateInstructions, TEMPLATE_PROMPT_VERSION } from './protocol';
+import { templateInstructions, taskOnlyInstructions, TEMPLATE_PROMPT_VERSION } from './protocol';
 import { digest } from './catalog';
 import { displayAngle } from './model';
 import { reviseSetup } from './assistance';
@@ -63,6 +63,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       const inputHash = await hashText(
         JSON.stringify({
           cropHash,
+          scoringEnabled: source.scoringEnabled !== false,
           questionRegion: source.crop?.region ?? null,
           materials: source.materials,
           answerRegion: source.answerRegion,
@@ -77,7 +78,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
         requestedModel: credentials.model,
         startedAt: new Date().toISOString(),
         promptVersion: TEMPLATE_PROMPT_VERSION,
-        instructions: templateInstructions,
+        instructions: source.scoringEnabled === false ? taskOnlyInstructions : templateInstructions,
         pageIndex: index,
         sourceHash: doc.id,
         instance: batch.instance,

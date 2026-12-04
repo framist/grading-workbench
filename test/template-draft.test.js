@@ -335,3 +335,20 @@ test('request provenance uses the model actually sent even if the caller subsequ
   assert.equal(result.requestedModel, 'selected-at-send');
   assert.equal(result.model, 'returned-model-version');
 });
+
+test('a task-only draft needs no maximum and ignores unsolicited scoring fields', async () => {
+  const result = await draftTemplate('unit-only', { ...source, scoringEnabled: false }, {
+    fetcher: async (_, init) => {
+      const body = JSON.parse(init.body);
+      assert.equal(body.text.format.name, 'batch_task_only');
+      for (const field of ['maximum', 'maximumEvidence', 'criteria']) {
+        assert.ok(!Object.hasOwn(body.text.format.schema.properties, field));
+      }
+      return reply({ ...good, maximum: 100, criteria: 'not part of the feedback contract' });
+    },
+  });
+  assert.equal(result.draft.maximum, null);
+  assert.deepEqual(result.draft.criteria, []);
+  assert.deepEqual(result.draft.uncertainties, []);
+  assert.equal(result.draft.prompt, prompt);
+});

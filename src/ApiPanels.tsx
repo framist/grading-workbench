@@ -175,7 +175,7 @@ function AnswerSelection({ batch, doc, index, onSetup, onStart }: ConsentProps) 
   const [scope, setScope] = useState<Scope>('one');
   const [custom, setCustom] = useState<number[]>([index]);
   const pending = batch.pages
-    .filter((page) => !approved(page, batch.maxScore) && !page.aid.decision)
+    .filter((page) => !approved(page, batch) && !page.aid.decision)
     .map((page) => page.sourceIndex);
   const indices = scope === 'one' ? [index] : scope === 'all' ? pending : custom;
 
@@ -345,13 +345,13 @@ function CropReview({
         已预览 {viewed.length} / {indices.length} 页
       </p>
       <details className="run-history">
-        <summary>查看将发送的题干与细则</summary>
+        <summary>{batch.setup.scoringEnabled === false ? '查看将发送的题干' : '查看将发送的题干与细则'}</summary>
         <strong>
-          {batch.setup.task.title} · 满分 {batch.maxScore}
+          {batch.setup.task.title}{batch.setup.scoringEnabled !== false && ' · 满分 ' + batch.maxScore}
         </strong>
         <pre>{batch.setup.task.prompt}</pre>
         <ul>
-          {batch.setup.rubric.map((criterion) => (
+          {batch.setup.scoringEnabled !== false && batch.setup.rubric.map((criterion) => (
             <li key={criterion.id}>
               {criterion.label} · {criterion.weight} 分 · {criterion.guidance}
             </li>
@@ -359,10 +359,10 @@ function CropReview({
         </ul>
         <p>
           请求使用 <code>store: false</code>
-          。取消会停止后续页，已发出的请求仍可能计费。同一套题干、细则和裁片可生成类似建议，逐轮的分数与批注可能不同。
+          。取消会停止后续页，已发出的请求仍可能计费。逐轮生成的建议可能不同。
         </p>
       </details>
-      <p>向 OpenAI 发送题干、评分细则和所选作答裁片，每页一次，按用量计费。</p>
+      <p>向 OpenAI 发送题干{batch.setup.scoringEnabled !== false && '、评分细则'}和所选作答裁片，每页一次，按用量计费。</p>
       <label className="assist-check">
         <input
           type="checkbox"

@@ -21,6 +21,7 @@ export function interpretReview(
   v: unknown,
   usage: AssistanceResult['usage'] = null,
 ): AssistanceResult {
+  if (req.setup.scoringEnabled === false && object(v)) v = { ...v, breakdown: [], summary: '' };
   if (
     !object(v) ||
     typeof v.legible !== 'boolean' ||
@@ -107,7 +108,7 @@ export function interpretReview(
     }
   for (const u of v.uncertainties) addNote(u);
   if (!v.legible) addNote('字迹或内容不足，未给出分数和纸面批注。请人工复核或重扫。');
-  const grade = v.legible
+  const grade = req.setup.scoringEnabled !== false && v.legible
     ? {
         score: v.breakdown.reduce((sum, c) => sum + c.points, 0),
         breakdown: v.breakdown.map(({ id, points, reason }) => ({ id, points, reason })),

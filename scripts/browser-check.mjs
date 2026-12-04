@@ -1,5 +1,5 @@
 import {verifyAssistant,verifyMigration} from './v2-browser.mjs';
-import {verifyTemplateFlow} from './template-browser.mjs';
+import {verifyTemplateFlow,verifyFeedbackFlow} from './template-browser.mjs';
 
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -229,6 +229,7 @@ try {
     migration: async () => {
       for(const activeDemo of [false,true]) await verifyMigration({browser,root,activeDemo});
     },
+    feedback: () => verifyFeedbackFlow({browser,origin,root,output}),
     templates: () => verifyTemplateFlow({browser,origin,root,output}),
   };
   const names = process.argv.slice(2);

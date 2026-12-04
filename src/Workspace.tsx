@@ -159,7 +159,7 @@ export function PageRail({
   onNext: () => void;
   panelHidden: boolean;
 }) {
-  const n = batch.pages.filter((p) => approved(p, batch.maxScore)).length;
+  const n = batch.pages.filter((p) => approved(p, batch)).length;
   return (
     <aside className={'rail panel' + (panelHidden ? ' mobile-hide' : '')} aria-label="批次页序">
       <div className="rail-head">
@@ -177,7 +177,7 @@ export function PageRail({
       <progress value={n} max={batch.pages.length} aria-label="复核进度" />
       <ol className="page-list">
         {batch.pages.map((p, i) => {
-          const status = approved(p, batch.maxScore) ? 'approved' : p.checked ? 'checked' : 'pending';
+          const status = approved(p, batch) ? 'approved' : p.checked ? 'checked' : 'pending';
           const priority = jobDisplay(batch, i)?.result?.priority;
           return (
             <li key={p.id}>
@@ -286,8 +286,9 @@ export function Paper({
       h = Math.ceil(height * 2);
     c.width = w;
     c.height = h;
-    drawInk(c.getContext('2d')!, w, h, p, batch.maxScore, { preview, selected, hover });
-  }, [p, batch.maxScore, width, height, preview, selected, hover]);
+    const paperInk = batch.setup.scoringEnabled === false ? { ...p, score: null, scoreSpot: null } : p;
+    drawInk(c.getContext('2d')!, w, h, paperInk, batch.maxScore, { preview, selected, hover });
+  }, [p, batch.maxScore, batch.setup.scoringEnabled, width, height, preview, selected, hover]);
 
   function at(e: PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -476,13 +477,14 @@ export function Review({
   ready,
   panelHidden,
 }: ReviewProps) {
-  const isApproved = approved(p, batch.maxScore),
+  const isApproved = approved(p, batch),
     scopedId = 'paper-checkbox';
   const [scoreText, setScoreText] = useState(p.score === null ? '' : String(p.score));
   useEffect(() => {
     setScoreText(p.score === null ? '' : String(p.score));
   }, [p.id, p.score]);
-  const scoreInvalid = scoreText.trim() !== '' && !scoreOk(Number(scoreText), batch.maxScore);
+  const scoring = batch.setup.scoringEnabled !== false;
+  const scoreInvalid = scoring && scoreText.trim() !== '' && !scoreOk(Number(scoreText), batch.maxScore);
   const markCount = p.marks.length;
   const fixedSuggestion = job?.result?.provider === 'offline-assistant-v1' && batch.kind === 'demo';
   const gate = gateMessage(batch, p, queueActive);
@@ -507,30 +509,32 @@ export function Review({
         </div>
       </div>
       <div className="review-body">
-        <div className="score-card">
-          <div>
-            <label htmlFor="teacher-score">本页得分</label>
-            {p.score !== null && (
-              <small>{(p.aid.scoreOrigin && SCORE_ORIGIN[p.aid.scoreOrigin]) || '已保存的教师评分'}</small>
-            )}
+        {scoring && (
+          <div className="score-card">
+            <div>
+              <label htmlFor="teacher-score">本页得分</label>
+              {p.score !== null && (
+                <small>{(p.aid.scoreOrigin && SCORE_ORIGIN[p.aid.scoreOrigin]) || '已保存的教师评分'}</small>
+              )}
+            </div>
+            <div className="score-field">
+              <input
+                type="number"
+                min="0"
+                max={batch.maxScore}
+                step=".5"
+                inputMode="decimal"
+                id="teacher-score"
+                value={scoreText}
+                placeholder="—"
+                aria-invalid={scoreInvalid}
+                onChange={(e) => updateScore(e.target.value)}
+                disabled={!interact}
+              />
+              <span>/ {batch.maxScore}</span>
+            </div>
           </div>
-          <div className="score-field">
-            <input
-              type="number"
-              min="0"
-              max={batch.maxScore}
-              step=".5"
-              inputMode="decimal"
-              id="teacher-score"
-              value={scoreText}
-              placeholder="—"
-              aria-invalid={scoreInvalid}
-              onChange={(e) => updateScore(e.target.value)}
-              disabled={!interact}
-            />
-            <span>/ {batch.maxScore}</span>
-          </div>
-        </div>
+        )}
         {scoreInvalid && <p className="field-error">请输入 0–{batch.maxScore} 分，步长 0.5。</p>}
         <div className="assistant-inline" aria-live="polite">
           <div>
@@ -551,7 +555,7 @@ export function Review({
           <Sparkles size={15} />
           用我的 Key 重新批阅
         </button>
-        {p.aid.criterionScores && (
+        {scoring && p.aid.criterionScores && (
           <details className="score-breakdown">
             <summary>已采用分项</summary>
             <ul>
@@ -582,7 +586,7 @@ export function Review({
           <h3>
             纸面批注 <small>{String(markCount).padStart(2, '0')}</small>
           </h3>
-          {p.scoreSpot && (
+          {scoring && p.scoreSpot && (
             <button
               className="tiny"
               type="button"
@@ -648,7 +652,7 @@ export function Review({
               className="primary"
               type="button"
               onClick={next}
-              disabled={batch.pages.every((v) => approved(v, batch.maxScore))}
+              disabled={batch.pages.every((v) => approved(v, batch))}
             >
               <CheckCheck size={16} /> 下一待复核页
             </button>
@@ -658,7 +662,7 @@ export function Review({
             className="primary wide"
             type="button"
             onClick={onApprove}
-            disabled={!interact || !ready || !p.checked || p.score === null || scoreInvalid || !!gate}
+            disabled={!interact || !ready || !p.checked || (scoring && p.score === null) || scoreInvalid || !!gate}
           >
             <Check size={19} /> 确认本页
           </button>
