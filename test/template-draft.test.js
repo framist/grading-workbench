@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FULL_PAGE, newBatch } from '../src/model.ts';
 import { assistedNew, DEMO_TASK } from '../src/assistance.ts';
+import { getLocale, setLocale, instructionsForLanguage } from '../src/i18n.ts';
 import { draftTemplate, ENDPOINT, ReviewResponseError } from '../src/responses.ts';
-import { templateInstructions, TEMPLATE_PROMPT_VERSION } from '../src/protocol.ts';
+import { taskOnlyInstructions, templateInstructions, TEMPLATE_PROMPT_VERSION } from '../src/protocol.ts';
 import {
   chooseTemplatePage,
   fixedTemplateDraft,
@@ -28,7 +29,62 @@ const good = {
   reviewGuidance: 'Use evidence from the garden.',
   uncertainties: [],
 };
+test('English local warnings leave source evidence and the returned draft in their original language', () => {
+  const prior = getLocale();
+  try {
+    setLocale('en');
+    const original = {...good, title:'校园花园', reviewGuidance:'保留原句。', uncertainties:['看不清日期。']};
+    const draft = parseTemplateDraft(original, source);
+    assert.equal(draft.title, original.title);
+    assert.equal(draft.reviewGuidance, original.reviewGuidance);
+    assert.equal(draft.maximumEvidence, original.maximumEvidence);
+    assert.deepEqual(draft.uncertainties, original.uncertainties);
+    assert.equal(draft.criteria[0].guidance, original.criteria[0].guidance);
+    const missing = parseTemplateDraft({...original, maximum:null, maximumEvidence:'', criteria:[]}, source);
+    assert.ok(missing.uncertainties.includes('看不清日期。'));
+    assert.ok(missing.uncertainties.some(message => message.includes('maximum score is missing')));
+    assert.throws(() => validateTemplateSource({materials:'',crop:null}), /Preview a full page/);
+  } finally {
+    setLocale(prior);
+  }
+});
 const dimensions = { width: 595, height: 842, rotate: 0, printSafe: true };
+test('template request language can be reproduced without altering source material or the returned quotations', async () => {
+  const prior = getLocale();
+  const sentMaterials = materials + '\nKeep “Chinese” and 教师原话 verbatim.';
+  try {
+    for (const scoringEnabled of [true, false]) {
+      const request = {...source, scoringEnabled, materials:sentMaterials};
+      const instructions = scoringEnabled ? templateInstructions : taskOnlyInstructions;
+      const bodies = [];
+      const fetcher = async (_, init) => {
+        bodies.push(JSON.parse(init.body));
+        return reply({...good, uncertainties:['Teacher quoted “Chinese” · 请核实。']});
+      };
+      setLocale('zh');
+      const baseline = await draftTemplate('unit-only', request, {fetcher});
+      setLocale('en');
+      const language = getLocale();
+      const recordedInstructions = instructionsForLanguage(instructions, language);
+      setLocale('zh');
+      const candidate = await draftTemplate('unit-only', request, {language, fetcher});
+      assert.equal(bodies.length, 2);
+      const [{instructions: chinese, ...first}, {instructions: english, ...second}] = bodies;
+      assert.equal(chinese, instructions);
+      assert.deepEqual(first, second);
+      assert.deepEqual(JSON.parse(first.input[0].content[0].text), {materials:sentMaterials});
+      assert.equal(first.input[0].content[1].image_url, image);
+      assert.match(english, /teacher-facing feedback.*in English/);
+      assert.doesNotMatch(english, /\bChinese\b/);
+      assert.equal(english, recordedInstructions);
+      assert.equal(candidate.draft.prompt, baseline.draft.prompt);
+      assert.equal(candidate.draft.maximumEvidence, baseline.draft.maximumEvidence);
+      assert.deepEqual(candidate.draft.uncertainties, baseline.draft.uncertainties);
+    }
+  } finally {
+    setLocale(prior);
+  }
+});
 const batch = assistedNew(
   newBatch('opaque-document-id', 'private-file.pdf', 'upload', Array(7).fill(dimensions)),
 );

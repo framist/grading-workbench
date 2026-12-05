@@ -1,6 +1,7 @@
 import type { Mark, Region } from './provider-contract';
 import type { Page, Point } from './types';
 import { layoutProofInk, needsInkLayout, PAPER_WIDTH, PROOF_FONT } from './inkLayout.ts';
+import { scoreAdvance, SCORE_TILT } from './scorePlacement.ts';
 import type { InkSurface } from './inkSurface.ts';
 type Preview = (Region & Pick<Mark, 'id' | 'label' | 'kind'>) | (Point & { kind: 'score' });
 export const INK = '#ab323b';
@@ -127,12 +128,16 @@ export function drawInk(
   if (score && p.score !== null) {
     ctx.save();
     ctx.translate(score.x * width, score.y * height);
-    ctx.rotate(-0.085);
+    const scale = 'scale' in score && typeof score.scale === 'number' ? score.scale : 1;
+    ctx.scale(scale, scale);
+    ctx.rotate(SCORE_TILT);
     ctx.font = `italic bold ${24 * unit}px ${serif}`;
     ctx.textBaseline = 'top';
     const n = String(p.score);
-    ctx.fillText(n, 0, 0);
-    const w = ctx.measureText(n).width;
+    const measured = ctx.measureText(n).width;
+    const w = 'scale' in score ? Math.min(measured, scoreAdvance(p.score)*unit) : measured;
+    if ('scale' in score) ctx.fillText(n, 0, 0, w);
+    else ctx.fillText(n, 0, 0);
     ctx.lineWidth = 1.2 * unit;
     ctx.beginPath();
     ctx.moveTo(unit, 23 * unit);

@@ -1,10 +1,11 @@
+import { t } from './i18n';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { pageInputKey, previewPageInput, type PageInputPreview } from './pageInput';
 import type { Region } from './provider-contract';
 import type { Batch, DocumentView } from './types';
 import './page-mask.css';
 
-const edges = [['x', '左'], ['y', '上'], ['x2', '右'], ['y2', '下']] as const;
+const edges = [['x', '左', 'Left'], ['y', '上', 'Top'], ['x2', '右', 'Right'], ['y2', '下', 'Bottom']] as const;
 const emptyFields = { x: '', y: '', x2: '', y2: '' };
 type Point = { x: number; y: number };
 
@@ -31,8 +32,8 @@ export function PageMaskPreview({ doc, batch, index, cached, onReady, onUnavaila
   const key = pageInputKey(batch, index);
   const masks = batch.pages[index].privacyMasks ?? [];
   const [prepared, setPrepared] = useState<PageInputPreview | null>(null);
-  const [error, setError] = useState('');
-  const [maskError, setMaskError] = useState('');
+  const [error, setError] = useState<'' | 'generate' | 'display'>('');
+  const [maskError, setMaskError] = useState<'' | 'add' | 'undo'>('');
   const [attempt, retry] = useState(0);
   const [open, setOpen] = useState(false);
   const [zoomed, setZoomed] = useState(false);
@@ -47,7 +48,7 @@ export function PageMaskPreview({ doc, batch, index, cached, onReady, onUnavaila
     if (!cached || cached.inputKey !== key) {
       void previewPageInput(doc, batch, index, ctl.signal)
         .then(input => { if (!ctl.signal.aborted) setPrepared(input); })
-        .catch(() => { if (!ctl.signal.aborted) setError('整页图像生成失败，请重试。'); });
+        .catch(() => { if (!ctl.signal.aborted) setError('generate'); });
     }
     return () => ctl.abort();
   }, [key, doc, attempt]);
@@ -68,7 +69,7 @@ export function PageMaskPreview({ doc, batch, index, cached, onReady, onUnavaila
     setDrag(null);
     setFields({ x: String(region.x * 100), y: String(region.y * 100),
       x2: String(region.x2 * 100), y2: String(region.y2 * 100) });
-    setMaskError('遮挡未生效，请重新添加或取消修改。');
+    setMaskError('add');
     onEditing(true);
   }
   const coordinates = { x: Number(fields.x) / 100, y: Number(fields.y) / 100,
@@ -85,12 +86,12 @@ export function PageMaskPreview({ doc, batch, index, cached, onReady, onUnavaila
           setOpen(e.currentTarget.open);
           if (!e.currentTarget.open) clearDraft();
         }}>
-          <summary>遮挡身份信息（可选）</summary>
-          <p>拖动盖住预览中的姓名、考号等信息，也可输入边界百分比。遮挡仅用于发给 AI 的图像。</p>
+          <summary>{t('遮挡身份信息（可选）', 'Redact identifying details (optional)')}</summary>
+          <p>{t('拖动盖住预览中的姓名、考号等信息，也可输入边界百分比。遮挡仅用于发给 AI 的图像。', 'Drag over names or exam IDs, or enter the edges as percentages. Redaction applies only to the image sent to AI.')}</p>
           <div className="page-mask-fields">
-            {edges.map(([edge, label]) => (
-              <label key={edge}>{label} %
-                <input type="number" min="0" max="100" step="any" aria-label={'遮挡' + label + '边界 (%)'}
+            {edges.map(([edge, zh, en]) => (
+              <label key={edge}>{t(zh, en)} %
+                <input type="number" min="0" max="100" step="any" aria-label={t(`遮挡${zh}边界 (%)`, `${en} redaction edge (%)`)}
                   value={fields[edge]} onChange={e => {
                     const next = { ...fields, [edge]: e.target.value };
                     setFields(next);
@@ -105,26 +106,30 @@ export function PageMaskPreview({ doc, batch, index, cached, onReady, onUnavaila
           </div>
           <div className="page-mask-actions">
             <button type="button" className="outline" disabled={!image || !valid}
-              onClick={() => addMask(coordinates)}>添加遮挡</button>
-            {hasFields && <button type="button" className="outline" onClick={clearDraft}>取消坐标修改</button>}
+              onClick={() => addMask(coordinates)}>{t('添加遮挡', 'Add redaction')}</button>
+            {hasFields && <button type="button" className="outline" onClick={clearDraft}>{t('取消坐标修改', 'Cancel coordinate changes')}</button>}
             {masks.length > 0 && <button type="button" className="outline" onClick={() => {
               if (onChangeMasks(index, masks.slice(0, -1))) clearDraft();
-              else setMaskError('未能撤销，本页仍使用预览中的遮挡。');
-            }}>撤销上一个遮挡</button>}
+              else setMaskError('undo');
+            }}>{t('撤销上一个遮挡', 'Undo last redaction')}</button>}
           </div>
-          {maskError && <p role="alert">{maskError}</p>}
-          {hasFields && !maskError && <p role="status">{valid ? '添加遮挡后可发送。' : '请填写完整边界，右边界应大于左边界，下边界应大于上边界。'}</p>}
+          {maskError && <p role="alert">{maskError === 'add'
+            ? t('遮挡未生效，请重新添加或取消修改。', 'The redaction was not applied. Add it again or cancel the change.')
+            : t('未能撤销，本页仍使用预览中的遮挡。', 'Could not undo. The redaction shown in the preview still applies.')}</p>}
+          {hasFields && !maskError && <p role="status">{valid ? t('添加遮挡后可发送。', 'Apply the redaction before sending.') : t('请填写完整边界，右边界应大于左边界，下边界应大于上边界。', 'Enter all four edges. Right must exceed left, and bottom must exceed top.')}</p>}
         </details>
         {image && <button type="button" className="page-zoom" aria-pressed={zoomed}
-          onClick={() => setZoomed(v => !v)}>{zoomed ? '适合宽度' : '放大预览'}</button>}
+          onClick={() => setZoomed(v => !v)}>{zoomed ? t('适合宽度', 'Fit width') : t('放大预览', 'Zoom in')}</button>}
       </div>
-      {masks.length > 0 && <small className="page-mask-count">本页已遮挡 {masks.length} 处</small>}
+      {masks.length > 0 && <small className="page-mask-count">{t(`本页已遮挡 ${masks.length} 处`, `Redactions on this page: ${masks.length}`)}</small>}
       {error ? (
-        <p role="alert">{error} <button type="button" className="outline"
-          onClick={() => retry(n => n + 1)}>重试整页预览</button></p>
+        <p role="alert">{error === 'generate'
+          ? t('整页图像生成失败，请重试。', 'The full-page image could not be generated. Try again.')
+          : t('预览无法显示。', 'The preview could not be displayed.')} <button type="button" className="outline"
+          onClick={() => retry(n => n + 1)}>{t('重试整页预览', 'Retry full-page preview')}</button></p>
       ) : image ? (
         <div className="page-image-viewport" data-zoomed={zoomed}
-          tabIndex={zoomed ? 0 : undefined} aria-label={zoomed ? '放大的整页预览，可滚动查看' : undefined}>
+          tabIndex={zoomed ? 0 : undefined} aria-label={zoomed ? t('放大的整页预览，可滚动查看', 'Zoomed full-page preview. Scroll to explore.') : undefined}>
           <div className="page-mask-surface" data-editing={open}
             onPointerDown={e => {
               if (!open || !e.isPrimary || e.button !== 0) return;
@@ -143,10 +148,10 @@ export function PageMaskPreview({ doc, batch, index, cached, onReady, onUnavaila
             }}
             onLostPointerCapture={() => { if (anchor.current) clearDraft(); }}
           >
-            <img key={key} src={image.image} alt="将发送的整页 JPEG" draggable={false}
+            <img key={key} src={image.image} alt={t('将发送的整页 JPEG', 'Full-page JPEG to be sent')} draggable={false}
               onLoad={() => onReady(image)} onError={() => {
                 setPrepared(null);
-                setError('预览无法显示。');
+                setError('display');
                 onUnavailable();
               }} />
             {drag && <span aria-hidden="true" className="page-mask-drawing" style={{
@@ -155,7 +160,7 @@ export function PageMaskPreview({ doc, batch, index, cached, onReady, onUnavaila
             }} />}
           </div>
         </div>
-      ) : <p role="status">正在准备第 {index + 1} 页整页图像…</p>}
+      ) : <p role="status">{t(`正在准备第 ${index + 1} 页整页图像…`, `Preparing the full image for page ${index + 1}…`)}</p>}
     </div>
   );
 }

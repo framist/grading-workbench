@@ -1,9 +1,11 @@
+import { displaySystemMessage, getLocale, instructionsForLanguage } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useTemplateGeneration } from './useTemplateGeneration';
 import { basisCurrent, basisFor, jobDisplay, onlyUnreviewed, setJob } from './assistance.ts';
 import { displaySize } from './model.ts';
 import { FULL_PAGE, pageImageHash, pageInputCurrent, type PageInputPreview } from './pageInput';
 import { sampleScan } from './pdf.ts';
+import { getInkSurface } from './inkSurface.ts';
 import { analyzeScan } from './scan.ts';
 import { offlineProvider } from './provider.ts';
 import { ReviewPool, validReviewParallelism } from './reviewPool.ts';
@@ -140,6 +142,7 @@ export function useAssistant(desk: Desk) {
     const { batch, doc } = initial;
     // The authorization binds independent, immutable JPEG strings and snapshot fields.
     previews = previews?.map(preview => ({ ...preview }));
+    const language = getLocale();
     const requestSetup = { ...batch.setup, region: { ...FULL_PAGE } };
     const indices = previews
       ? previews.map((c) => c.index)
@@ -148,7 +151,7 @@ export function useAssistant(desk: Desk) {
         : onlyUnreviewed(batch).filter((i) => jobDisplay(batch, i)?.status !== 'ready');
     if (!indices.length) return;
     if (previews && (new Set(indices).size !== previews.length || previews.some(p => !pageInputCurrent(batch, p)))) {
-      desk.notify('所选页面、遮挡或任务已变更，请重新预览。', true);
+      desk.notify(displaySystemMessage('所选页面、遮挡或任务已变更，请重新预览。'), true);
       return;
     }
     const tasks = indices.map((i) => basisFor(batch, i, crypto.randomUUID())),
@@ -178,7 +181,7 @@ export function useAssistant(desk: Desk) {
             model: credentials.model,
             promptVersion: PROMPT_VERSION,
             reasoningEffort: requestEffort(credentials.model, credentials.reasoningEffort),
-            instructions: batch.setup.scoringEnabled === false ? feedbackInstructions : gradeInstructions,
+            instructions: instructionsForLanguage(batch.setup.scoringEnabled === false ? feedbackInstructions : gradeInstructions, language),
             questionType: '英语作文',
             setup: structuredClone(requestSetup),
             inputScope: 'whole-page',
@@ -213,10 +216,15 @@ export function useAssistant(desk: Desk) {
           const ensureCurrent = () => {
             const active = desk.live.current?.batch;
             if (!isLive() || !active || !basisCurrent(active, basis) || (preview && !pageInputCurrent(active, preview)))
-              throw new Error('本页、遮挡或配置已更新，请重新预览。');
+              throw new Error(displaySystemMessage('本页、遮挡或配置已更新，请重新预览。'));
           };
           ensureCurrent();
+          const page = batch.pages[basis.sourceIndex];
+          const inspectSpot = !!preview && batch.setup.scoringEnabled !== false && !page.scoreSpot;
+          const surface = inspectSpot ? await getInkSurface(doc.pdf, page).catch(() => null) : null;
+          signal.throwIfAborted();
           const req = {
+            scorePaper: surface ? { surface, marks:page.marks } : undefined,
             version: 1 as const,
             kind: batch.kind,
             basis,
@@ -231,18 +239,18 @@ export function useAssistant(desk: Desk) {
             if (!preview) return offline.run(req, { signal });
             try {
               const result = await gradePage(credentials.key, req, preview.image, {
-                signal, model: credentials.model, reasoningEffort: credentials.reasoningEffort,
+                signal, language, model: credentials.model, reasoningEffort: credentials.reasoningEffort,
                 onProgress(event) {
                   if (!isLive()) return;
                   if (event.phase === 'sending') {
                     const saved = desk.commit(b => {
                       if (!basisCurrent(b, basis) || b.pages[basis.sourceIndex].aid.job?.basis.attemptId !== basis.attemptId)
-                        throw new Error('本页批阅已变更，请重新预览。');
+                        throw new Error(displaySystemMessage('本页批阅已变更，请重新预览。'));
                       const next = setJob(b, basis.sourceIndex, basis, 'running');
                       return { ...next, runs: next.runs?.map(run => run.basis.attemptId === basis.attemptId
                         ? { ...run, status:'running', sent:true } : run) };
                     });
-                    if (!saved) throw new Error('未能登记本页发送，本页未发送。');
+                    if (!saved) throw new Error(displaySystemMessage('未能登记本页发送，本页未发送。'));
                   }
                   setQueue(q => updateQueuePage(q, basis.attemptId, { ...event, sent: true }));
                 },
@@ -280,7 +288,7 @@ export function useAssistant(desk: Desk) {
               const currentBasis = basisCurrent(b, task);
               const next = setJob(b, task.sourceIndex, task, currentBasis ? status : 'stale', {
                 result: currentBasis ? result : null,
-                error: currentBasis ? error : '教师已更新本页，本轮结果已过期。',
+                error: currentBasis ? error : displaySystemMessage('教师已更新本页，本轮结果已过期。'),
               });
               if (!previews) return next;
               const job = next.pages[task.sourceIndex]?.aid.job;
@@ -293,7 +301,7 @@ export function useAssistant(desk: Desk) {
                 runs: next.runs?.map(r => r.basis.attemptId !== task.attemptId ? r : {
                   ...r,
                   status: recorded,
-                  error: matching ? job.error : '教师已更新本页，本轮结果已过期。',
+                  error: matching ? job.error : displaySystemMessage('教师已更新本页，本轮结果已过期。'),
                   usage: result?.usage ?? usage ?? r.usage ?? null,
                   result: recorded === 'ready' ? result ?? null : null,
                 }),

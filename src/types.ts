@@ -1,3 +1,4 @@
+import { displaySystemMessage } from './i18n.ts';
 import type { Usage } from './billing';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { TemplateDraft } from './templateDraft';
@@ -8,6 +9,7 @@ import type {
   Mark,
   PageGeometry,
   Region,
+  ScoreSpot,
   Setup,
 } from './provider-contract';
 
@@ -56,7 +58,7 @@ export interface Page {
   revision: number;
   approvedRevision: number | null;
   score: number | null;
-  scoreSpot: Point | null;
+  scoreSpot: ScoreSpot | null;
   marks: Mark[];
   comment: string;
   aid: {
@@ -159,7 +161,7 @@ export interface Manifest {
 export type SetupInput = Pick<Setup, 'task' | 'rubric' | 'scoringEnabled'> & { region?: Region };
 export type Progress = { done: number; total: number };
 export const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : '操作未完成，请重试。';
+  error instanceof Error ? error.message : displaySystemMessage('操作未完成，请重试。');
 
 export type QueuePhase = 'queued' | 'sending' | 'waiting' | 'receiving' | 'completed' | 'failed' | 'cancelled';
 export interface ReviewQueuePage {

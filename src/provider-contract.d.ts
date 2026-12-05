@@ -5,6 +5,7 @@ export interface Region {
   x2: number;
   y2: number;
 }
+export interface ScoreSpot { x: number; y: number; scale?: number }
 export interface PageGeometry {
   width: number;
   height: number;
@@ -93,6 +94,8 @@ export interface AssistanceRequest {
   kind: 'demo' | 'photo' | 'upload';
   /** Local-only mask geometry for rejecting unsupported paper marks. */
   privacyMasks?: readonly Region[];
+  /** Local paper pixels and reserved marks. Never part of the provider payload or saved runs. */
+  scorePaper?: import('./scorePlacement').ScorePaper;
   setup: Setup;
   maxScore: number;
   scan: ScanReport;
@@ -113,7 +116,7 @@ export interface AssistanceResult {
   transcript: Transcript | null;
   grade: GradeSuggestion | null;
   ink: InkSuggestion[];
-  scoreSpot: { x: number; y: number } | null;
+  scoreSpot: ScoreSpot | null;
 }
 export interface AssistanceProvider {
   run(request: AssistanceRequest, options?: { signal?: AbortSignal }): Promise<AssistanceResult>;

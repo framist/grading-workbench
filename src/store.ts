@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import type { Batch, Run, Usage } from './types';
 import { attachRunReceipt, retainRunReceipts } from './reviewQueue';
 import type { Source } from './catalog';
@@ -14,7 +15,7 @@ function read<T>(req: IDBRequest<T>): Promise<T> {
 function complete(tx: IDBTransaction) {
   return new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('本地事务未完成。'));
+    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error(t('本地事务未完成。', 'The local storage operation did not finish.')));
   });
 }
 function database() {
@@ -23,7 +24,7 @@ function database() {
       const req = indexedDB.open('essay-grader-v1', 2);
       req.onblocked = () => {
         connection = undefined;
-        reject(new Error('请关闭仍在使用旧版批阅台的标签，再刷新。'));
+        reject(new Error(t('请关闭仍在使用旧版批阅台的标签，再刷新。', 'Close any tabs running the previous version of the workbench, then refresh.')));
       };
       req.onerror = () => {
         connection = undefined;
@@ -112,7 +113,7 @@ export async function getSource(key: string): Promise<Source | null> {
     read<Blob | undefined>(tx.objectStore('sources').get(key)),
   ]);
   if (!batch && !blob) return null;
-  if (!batch || !blob) throw new Error('此批次的本地记录不完整。');
+  if (!batch || !blob) throw new Error(t('此批次的本地记录不完整。', 'The local record for this batch is incomplete.'));
   return { batch, blob };
 }
 export interface BatchSummary {
@@ -160,7 +161,7 @@ export async function openOrCreate(key: string, batch: Batch, blob: Blob, expect
     tx.objectStore('settings').put(key, 'active');
   };
   await end;
-  if (removed) throw new Error('工作副本已在其他标签页删除或重置，请重新选择批次。');
+  if (removed) throw new Error(t('工作副本已在其他标签页删除或重置，请重新选择批次。', 'This working copy was deleted or reset in another tab. Select the batch again.'));
   return value;
 }
 export async function save(key: string, before: Batch, next: Batch, resetPage = false) {
@@ -182,7 +183,7 @@ export async function save(key: string, before: Batch, next: Batch, resetPage = 
     if (resetPage) tx.objectStore('settings').delete('page:' + key);
   };
   await end;
-  if (conflict) throw new Error('此批次已在其他标签页更新，请刷新后继续。');
+  if (conflict) throw new Error(t('此批次已在其他标签页更新，请刷新后继续。', 'Another tab updated this batch. Refresh to continue.'));
 }
 // A transport that finishes while the original batch is closing may still return
 // a receipt. Only attach the numbers to a matching existing attempt, atomically.
@@ -218,11 +219,11 @@ async function remove(key: string, before: Batch) {
     };
   };
   await end;
-  if (conflict) throw new Error('此批次已有新进度，请刷新后重试。');
+  if (conflict) throw new Error(t('此批次已有新进度，请刷新后重试。', 'More progress has been saved for this batch. Refresh and try again.'));
 }
 export async function resetBuiltin(key: string, before: Batch, fresh: Batch) {
   if (!builtin(key) || fresh.kind !== before.kind || fresh.id !== before.id)
-    throw new Error('仅可重置同一内置来源的工作副本。');
+    throw new Error(t('仅可重置同一内置来源的工作副本。', 'You can only reset a working copy of the same built-in source.'));
   const next = { ...fresh, instance: crypto.randomUUID(), runs: [] };
   await save(key, before, next, true);
   return next;
@@ -238,7 +239,7 @@ export async function rememberPage(key: string, instance: string | undefined, pa
   await end;
 }
 export function deleteUpload(key: string, batch: Batch) {
-  if (builtin(key) || batch.kind !== 'upload') throw new Error('内置来源不能删除。');
+  if (builtin(key) || batch.kind !== 'upload') throw new Error(t('内置来源不能删除。', 'Built-in sources cannot be deleted.'));
   return remove(key, batch);
 }
 export function restoreRuns(batch: Batch): Batch {

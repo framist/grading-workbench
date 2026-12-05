@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { PDFDocument } from 'pdf-lib';
 import { assistedNew, checkStoredAssist, withAssist } from './assistance.ts';
 import { newBatch, validateBinding } from './model.ts';
@@ -23,10 +24,17 @@ export const builtins = [
   },
 ] as const;
 export const builtin = (key: string) => builtins.find((item) => item.key === key);
+export function builtinDisplay(item: (typeof builtins)[number]) {
+  const early = item.key === EARLY;
+  return { ...item,
+    title: t(item.title, early ? 'Early writing sample' : 'Synthetic demo batch'),
+    detail: t(item.detail, early ? '1 page · anonymized original and earlier annotations' : '5 pages · originals, sample annotations and ink overlays'),
+  };
+}
 export const assetUrl = (file: string) => import.meta.env.BASE_URL + 'demo/' + file;
 export async function readAsset(file: string) {
   const response = await fetch(assetUrl(file), { credentials: 'same-origin' });
-  if (!response.ok) throw new Error('内置材料载入失败，请重试。');
+  if (!response.ok) throw new Error(t('内置材料载入失败，请重试。', 'The built-in material could not be loaded. Try again.'));
   return response;
 }
 export async function digest(bytes: ArrayBuffer) {
@@ -37,7 +45,7 @@ export async function digest(bytes: ArrayBuffer) {
 async function inspectPhoto(blob: Blob) {
   const bytes = await blob.arrayBuffer();
   const id = await digest(bytes);
-  if (id !== builtins[1].hash) throw new Error('照片与已发布的脱敏原稿不一致。');
+  if (id !== builtins[1].hash) throw new Error(t('照片与已发布的脱敏原稿不一致。', 'The photo does not match the published anonymized original.'));
   // A screen-coordinate PDF allows the same page rendering, ink and review pipeline.
   // The image aspect ratio is exact. This canvas has no physical calibration.
   const pdf = await PDFDocument.create();
@@ -68,7 +76,7 @@ export async function prepare(key: string, blob: Blob, name: string, stored?: Ba
   const item = builtin(key);
   const doc: DocumentView = key === EARLY ? await inspectPhoto(blob) : await inspectPDF(blob);
   try {
-    if (item && doc.id !== item.hash) throw new Error('内置来源校验失败。');
+    if (item && doc.id !== item.hash) throw new Error(t('内置来源校验失败。', 'The built-in source failed verification.'));
     const kind = key === EARLY ? 'photo' : key === SYNTHETIC ? 'demo' : 'upload';
     if (kind === 'demo') {
       const fixture = (await (await readAsset('results.json')).json()) as {
@@ -82,11 +90,11 @@ export async function prepare(key: string, blob: Blob, name: string, stored?: Ba
         fixture.pages.length !== doc.infos.length ||
         !fixture.pages.every((page, i) => page.sourceIndex === i)
       )
-        throw new Error('预设批注与原卷不匹配。');
+        throw new Error(t('预设批注与原卷不匹配。', 'The sample annotations do not match the original pages.'));
       doc.fixture = fixture.pages;
     }
     const batch = stored ? withAssist(stored) : freshBatch(key, doc, name);
-    if (batch.kind !== kind) throw new Error('批次来源与当前目录不匹配。');
+    if (batch.kind !== kind) throw new Error(t('批次来源与当前目录不匹配。', 'The batch source does not match this library entry.'));
     validateBinding(batch, doc.id, doc.infos);
     checkStoredAssist(batch);
     return { doc, batch };

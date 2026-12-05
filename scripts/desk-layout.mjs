@@ -81,7 +81,7 @@ export async function inspectDesk(page, mobile) {
     assert.ok(library.right <= paperColumn.x + 2 && paperColumn.right <= review.x + 2, 'Columns are out of order');
     assert.ok([library,paperColumn,review].every(r => r.y < height * .08), 'Workspace columns start too low');
     assert.equal(await button(page.locator('.desk-library'), '上传新批次').isVisible(), true);
-    assert.equal(await button(page.locator('.desk-library'), '连接 API').isVisible(), true);
+    assert.equal(await button(page.locator('.desk-library'), '网站设置').isVisible(), true);
     assert.equal(await button(page.locator('.desk-review'), 'AI 助手').isVisible(), true);
     assert.equal(await page.locator('.desk-review').getByLabel('本页得分').isVisible(), true);
   }

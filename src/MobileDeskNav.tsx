@@ -1,14 +1,15 @@
+import { t } from './i18n';
 import { useEffect, useRef } from 'react';
 import { Files, ListOrdered, NotebookPen, ScrollText } from 'lucide-react';
 
-const views = [
-  { id: 'library', label: '批次', name: '批次目录', icon: Files, heading: '.directory h1, .directory h2' },
-  { id: 'queue', label: '页序', name: '页序', icon: ListOrdered, heading: '.rail-head h2' },
-  { id: 'paper', label: '卷面', name: '扫描页', icon: ScrollText, heading: '.desk-paper h2' },
-  { id: 'review', label: '助手与复核', name: '复核表单', icon: NotebookPen, heading: '.desk-review h2' },
+const deskViews = () => [
+  { id: 'library', label: t('批次', 'Batches'), name: t('批次目录', 'Batch library'), icon: Files, heading: '.directory h1, .directory h2' },
+  { id: 'queue', label: t('页序', 'Pages'), name: t('页序', 'Pages'), icon: ListOrdered, heading: '.rail-head h2' },
+  { id: 'paper', label: t('卷面', 'Paper'), name: t('扫描页', 'Scanned page'), icon: ScrollText, heading: '.desk-paper h2' },
+  { id: 'review', label: t('助手与复核', 'Review'), name: t('复核表单', 'Review form'), icon: NotebookPen, heading: '.desk-review h2' },
 ] as const;
 
-export type DeskScreen = (typeof views)[number]['id'];
+export type DeskScreen = ReturnType<typeof deskViews>[number]['id'];
 
 interface Props {
   screen: string;
@@ -25,7 +26,7 @@ export function MobileDeskNav({ screen, onScreen, page, total }: Props) {
     if (screen === previous.current) return;
     previous.current = screen;
     if (!window.matchMedia('(max-width: 780px)').matches || document.querySelector('dialog[open]')) return;
-    const view = views.find(v => v.id === screen);
+    const view = deskViews().find(v => v.id === screen);
     if (!view) return;
     const root = document.querySelector('main[data-screen]');
     if (screen === 'queue') {
@@ -66,14 +67,14 @@ export function MobileDeskNav({ screen, onScreen, page, total }: Props) {
   }, []);
 
   return (
-    <nav className="mobile-desk-nav" aria-label="工作区视图" ref={nav}>
-      {views.map(({ id, label, name, icon: Icon }) => {
+    <nav className="mobile-desk-nav" aria-label={t('工作区视图', 'Workspace views')} ref={nav}>
+      {deskViews().map(({ id, label, name, icon: Icon }) => {
         const active = screen === id;
         return (
           <button key={id} type="button" aria-label={name} aria-pressed={active}
             aria-controls={id === 'queue' ? 'desk-library' : 'desk-' + id}
             disabled={id !== 'library' && !total}
-            title={id === 'queue' && total > 0 ? '页序 · 当前第 ' + page + ' 页，共 ' + total + ' 页' : name}
+            title={id === 'queue' && total > 0 ? t(`页序 · 当前第 ${page} 页，共 ${total} 页`, `Page list · page ${page} of ${total}`) : name}
             onClick={() => onScreen(id)}>
             <Icon size={18} strokeWidth={active ? 2.1 : 1.7} aria-hidden="true" />
             <span>{label}</span>

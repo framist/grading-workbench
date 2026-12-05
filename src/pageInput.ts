@@ -1,3 +1,4 @@
+import { displaySystemMessage } from './i18n.ts';
 import { digest } from './catalog';
 import { displayAngle, pageId } from './model.ts';
 import { renderReviewPage } from './pdf.ts';
@@ -15,7 +16,7 @@ export interface PageInputPreview {
 }
 
 export async function pageImageHash(image: string): Promise<string> {
-  if (!validPageImage(image)) throw new Error('整页图像无效，请重新预览。');
+  if (!validPageImage(image)) throw new Error(displaySystemMessage('整页图像无效，请重新预览。'));
   const decoded = atob(image.slice(image.indexOf(',') + 1));
   const bytes = new Uint8Array(decoded.length);
   for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
@@ -27,7 +28,7 @@ export async function pageImageHash(image: string): Promise<string> {
 export function pageInputKey(batch: Batch, index: number): string {
   const page = batch.pages[index];
   if (!Number.isInteger(index) || !page || page.sourceIndex !== index || page.id !== pageId(batch.id, index))
-    throw new Error('页面与批次不匹配，请重新选择。');
+    throw new Error(displaySystemMessage('页面与批次不匹配，请重新选择。'));
   return JSON.stringify([
     batch.kind, batch.id, batch.instance, index, page.revision, batch.setup.revision,
     displayAngle(page), page.meta.width, page.meta.height, page.meta.rotate,
@@ -42,7 +43,7 @@ export function pageInputCurrent(batch: Batch, input: PageInputPreview): boolean
 }
 
 export async function previewPageInput(doc: DocumentView, batch: Batch, index: number, signal: AbortSignal): Promise<PageInputPreview> {
-  if (doc.id !== batch.id) throw new Error('原稿与当前批次不匹配。');
+  if (doc.id !== batch.id) throw new Error(displaySystemMessage('原稿与当前批次不匹配。'));
   const inputKey = pageInputKey(batch, index);
   const page = batch.pages[index];
   signal.throwIfAborted();

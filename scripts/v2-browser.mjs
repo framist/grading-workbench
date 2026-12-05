@@ -240,7 +240,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await button(page, '预设结果与原卷').click();
   await page.getByText(/预设分数 19/).waitFor();
   await close(page);
-  await button(page, '连接 API').click();
+  await button(page, '网站设置').click();
   await page.getByLabel('个人项目 Key').fill(token);
   const test = button(page, '测试连接'),
     id = page.getByLabel('OpenAI 模型 ID');
@@ -360,7 +360,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await page.getByLabel('本页得分').fill('13.5');
   await expectSaved(page);
   assert.equal((await inspectLocal(page)).batches.find(b => b.kind === 'demo').pages[0].score, 13.5);
-  await button(page, '配置 AI 助手').click();
+  await button(page, '网站设置').click();
   await id.fill('mock-vision-b');
   await button(page, '在本标签页启用').click();
   await send();
@@ -403,7 +403,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await send();
   await arrived;
   await close(page);
-  await button(page, '配置 AI 助手').click();
+  await button(page, '网站设置').click();
   await id.fill('mock-vision-c');
   await button(page, '在本标签页启用').click();
   release();
@@ -566,7 +566,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await checkDirectory(page);
   assert.match(await page.locator('.sheet-index').innerText(), /03/);
   assert.equal(await page.getByLabel('本页得分').inputValue(), '8');
-  await button(page, '连接 API').click();
+  await button(page, '网站设置').click();
   assert.equal(await id.inputValue(), 'mock-vision-c');
   assert.equal(await page.getByLabel('个人项目 Key').inputValue(), '');
   await close(page);
@@ -676,9 +676,9 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
       borderInk: 0.01,
       contrast: 120,
       rotationHint: 'none',
-      quality: 'ok',
+      quality: 'check',
       proposedRegion: null,
-      evidence: [],
+      evidence: [{ title: '检查对比度与页边', detail: '浅字、边缘阴影或过密图案可能影响阅读。检查原页是否裁边、遮挡或曝光不足。', origin: 'local-geometry' }],
     },
     priority: 'normal',
     notes: [],
@@ -729,11 +729,34 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
   await checkDirectory(page);
   assert.equal(await page.getByLabel('本页得分').inputValue(), '12');
   await button(page, '重新打开').waitFor();
-  assert.equal(await page.getByLabel(/整页评语/).inputValue(), '原教师评语');
+  assert.equal(await page.getByLabel('工作台备注', { exact: true }).inputValue(), '原教师评语');
   await page.getByRole('button', { name: '编辑文字批注' }).click();
   assert.equal(await page.getByLabel('落在纸上的文字').inputValue(), '旧批注');
+  // Switching interface language preserves both the original note and paper text.
+  await button(page, '网站设置').click();
+  await page.getByLabel('网站语言', {exact:true}).selectOption('en');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByLabel('Workbench notes', {exact:true}).inputValue(), '原教师评语');
+  assert.equal(await page.getByLabel('Text on paper', {exact:true}).inputValue(), '旧批注');
+  await button(page, 'Page 1, Confirmed').waitFor();
+  await button(page, 'Site settings').click();
+  await page.getByLabel('Website language', {exact:true}).selectOption('zh');
+  await page.keyboard.press('Escape');
   await slot(page, '合成演示批次').click();
   await selected(page, '合成演示批次');
+  if (activeDemo) {
+    await button(page, '网站设置').click();
+    await page.getByLabel('网站语言', {exact:true}).selectOption('en');
+    await page.keyboard.press('Escape');
+    await button(page, 'Page checks and orientation').click();
+    await page.getByRole('heading', {name:'Page 1 · Check contrast and page edges', exact:true}).waitFor();
+    await page.getByText('Local check details', {exact:true}).click();
+    await page.getByText(/Pale writing, shadows or dense patterns/).waitFor();
+    await page.keyboard.press('Escape');
+    await button(page, 'Site settings').click();
+    await page.getByLabel('Website language', {exact:true}).selectOption('zh');
+    await page.keyboard.press('Escape');
+  }
   await button(page, 'AI 助手').click();
   await page.getByText('模型批阅记录 · 1 轮').click();
   await page.getByText(/第 1 轮 · gpt-6.2-sol.*未能估算/).click();

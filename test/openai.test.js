@@ -1,8 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {newBatch,FULL_PAGE} from '../src/model.ts';
-import {assistedNew,suggestSetup,reviseSetup,basisFor,validateResult} from '../src/assistance.ts';
+import {assistedNew,suggestSetup,reviseSetup,basisFor,validateResult,markedChange,setJob,decide} from '../src/assistance.ts';
 import {gradePage,draftRubric,SOURCE,ENDPOINT} from '../src/responses.ts';
+import {getLocale, setLocale, instructionsForLanguage} from '../src/i18n.ts';
+import {feedbackInstructions, gradeInstructions} from '../src/protocol.ts';
+import {ReviewPool} from '../src/reviewPool.ts';
 import {interpretReview} from '../src/interpret.ts';
 const meta={width:595,height:842,rotate:0,printSafe:true};
 const b=reviseSetup(assistedNew(newBatch('private-pdf-id','private-file.pdf','upload',[meta])),suggestSetup({kind:'upload',title:'Practice',prompt:'Describe an experience.',maxScore:25}));
@@ -13,6 +16,51 @@ const input={taskMatch:'match',taskEvidence:'The student describes an experience
   corrections:[{source:'student',line:1,edit:'replace',quote:'bring',context:'Everyone bring a book.',
     substitution:'brings',gapX:null,certain:true,left:.25,right:.4,top:.1,bottom:.15,reason:'主谓一致。'}]};
 const response=value=>Response.json({status:'completed',usage:{input_tokens:456,output_tokens:123},output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
+test('grading language changes only instructions and is bound across queued pages', async () => {
+  const originalLocale = getLocale();
+  const image = 'data:image/jpeg;base64,RXhhbQ==';
+  const task = {...req.setup.task, title:'中文与 Chinese', prompt:'Keep “Chinese” and 原稿 unchanged.'};
+  try {
+    for (const scoringEnabled of [true, false]) {
+      const request = {...req, setup:{...req.setup, task, scoringEnabled}};
+      const instructions = scoringEnabled ? gradeInstructions : feedbackInstructions;
+      const bodies = [];
+      const fetcher = async (_, init) => {
+        bodies.push(JSON.parse(init.body));
+        return response(input);
+      };
+      setLocale('zh');
+      await gradePage('unit-only', request, image, {fetcher});
+      const {instructions: chinese, ...chineseBody} = bodies[0];
+      assert.equal(chinese, instructions);
+      assert.match(chinese, /Chinese/);
+      assert.deepEqual(JSON.parse(chineseBody.input[0].content[0].text).task, task);
+      assert.equal(chineseBody.input[0].content[1].image_url, image);
+
+      setLocale('en');
+      const language = getLocale();
+      const pool = new ReviewPool(1);
+      const done = await pool.run([0, 1], index => async () => {
+        // The second page starts after the first has completed and the UI is in Chinese.
+        if (index === 1) assert.equal(getLocale(), 'zh');
+        const result = await gradePage('unit-only', request, image, {language, fetcher});
+        if (index === 0) setLocale('zh');
+        return result;
+      }, {signal:new AbortController().signal});
+      assert.deepEqual(done.map(event => event.status), ['ready', 'ready']);
+      assert.equal(bodies.length, 3);
+      for (const {instructions: english, ...body} of bodies.slice(1)) {
+        assert.deepEqual(body, chineseBody);
+        assert.match(english, /teacher-facing feedback.*in English/);
+        assert.doesNotMatch(english, /\bChinese\b/);
+        assert.match(english, /Preserve original quotations, transcriptions, evidence and criterion IDs/);
+        assert.equal(english, instructionsForLanguage(instructions, language));
+      }
+    }
+  } finally {
+    setLocale(originalLocale);
+  }
+});
 test('Responses API sends only the reviewed full page and teacher-confirmed task, fixed origin, no retries, logging or provider-controlled binding',async()=>{
   let calls=0;
   const r=await gradePage('unit-only',req,'data:image/jpeg;base64,VEVTVA==',{fetcher:async(url,options)=>{
@@ -497,4 +545,90 @@ test('a dense page retains each evidenced occurrence, beyond the former 12 and 4
   }))});
   assert.equal(result.ink.length,45);
   assert.equal(new Set(result.ink.map(e=>e.mark.id)).size,45);
+});
+
+test('a grounded location fits the entire editable grade and underline inside the designated source field', async () => {
+  const {scoreBounds,validScoreSpot,PAPER_WIDTH} = await import('../src/scorePlacement.ts');
+  const field = {kind:'score-field',evidence:'得分 / 25',left:.82,top:.038,right:.923,bottom:.0735};
+  const box = {x:field.left, y:field.top, x2:field.right, y2:field.bottom};
+  const printed = {x:.822,y:.078,x2:.885,y2:.084};
+  const overlap = (a,b) => Math.max(0,Math.min(a.x2,b.x2)-Math.max(a.x,b.x)) *
+    Math.max(0,Math.min(a.y2,b.y2)-Math.max(a.y,b.y));
+  const surface = (...occupied) => ({width:595, height:842, coverage(b) {
+    return occupied.reduce((sum,item)=>sum+overlap(b,item),0)/((b.x2-b.x)*(b.y2-b.y));
+  }});
+  const base = {...req, scorePaper:{surface:surface(printed),marks:[]}};
+  const candidate = {...input,scoreLocation:field};
+  const spot = interpretReview(base,candidate).scoreSpot;
+  assert.ok(spot && spot.scale>=.6 && spot.scale<=1);
+  for (const grade of [0,9.5,24.5,25]) {
+    const ink = scoreBounds(spot,grade,PAPER_WIDTH*842/595);
+    assert.ok(validScoreSpot(spot,842/595,grade));
+    assert.ok(ink.x>=box.x-1e-8 && ink.y>=box.y-1e-8 && ink.x2<=box.x2+1e-8 && ink.y2<=box.y2+1e-8);
+  }
+  const fieldNote={id:'local-teacher-note',kind:'note',label:'Keep',note:'',excerpt:'',...box};
+  for (const q of [
+    {...req}, {...req,scorePaper:{surface:surface(),marks:[]}},
+    {...base,privacyMasks:[box]},
+    {...req,scorePaper:{surface:surface(printed,{x:.835,y:.05,x2:.845,y2:.065}),marks:[]}},
+    {...req,scorePaper:{surface:surface(printed),marks:[fieldNote]}},
+    {...base,scan:{...req.scan,width:842,height:595}},
+  ]) {
+    const result=interpretReview(q,candidate);
+    assert.equal(result.scoreSpot,null);
+    assert.equal(result.grade.score,25);
+  }
+  for (const changes of [
+    {right:1.01}, {bottom:.039}, {left:.1}, {kind:'fixed'}, {evidence:''},
+    {evidence:'Structure score'}, {evidence:'Student ID'}, {evidence:'print box'},
+  ]) assert.equal(interpretReview(base,{...candidate,scoreLocation:{...field,...changes}}).scoreSpot,null);
+  assert.equal(interpretReview(base,{...candidate,taskMatch:'uncertain'}).scoreSpot,null);
+  assert.equal(interpretReview(base,{...candidate,legible:false}).scoreSpot,null);
+
+  let payload;
+  const result=await gradePage('unit-only',base,'data:image/jpeg;base64,VEVTVA==',{fetcher:async(_url,o)=>{
+    payload=JSON.parse(o.body);return response(candidate);
+  }});
+  assert.ok(result.scoreSpot);
+  assert.ok(payload.text.format.schema.required.includes('scoreLocation'));
+  assert.equal(JSON.stringify(payload).includes('scorePaper'),false);
+  const off={...base,setup:{...base.setup,scoringEnabled:false}};
+  const feedback=await gradePage('unit-only',off,'data:image/jpeg;base64,VEVTVA==',{fetcher:async(_url,o)=>{
+    payload=JSON.parse(o.body);return response(candidate);
+  }});
+  assert.equal(feedback.grade,null);
+  assert.equal(feedback.scoreSpot,null);
+  assert.equal(payload.text.format.schema.properties.scoreLocation,undefined);
+  assert.ok(!payload.instructions.includes('scoreLocation'));
+});
+
+test('an explicit blank margin can be used on an oriented page; a blank middle, masked space or guessed location cannot', () => {
+  const q={...req,scorePaper:{marks:[],surface:{width:842,height:595,coverage:()=>0}},
+    scan:{...req.scan,width:842,height:595}};
+  const margin={kind:'blank-margin',evidence:'clear right margin next to the response',
+    left:.86,top:.33,right:.98,bottom:.44};
+  assert.ok(interpretReview(q,{...input,scoreLocation:margin}).scoreSpot);
+  for(const scoreLocation of [null,undefined,{...margin,left:.33,right:.45}, {...margin,evidence:'Student ID box'},
+    {...margin,left:.998,right:1}, {...margin,bottom:NaN}]) {
+    assert.equal(interpretReview(q,{...input,scoreLocation}).scoreSpot,null);
+  }
+  assert.equal(interpretReview({...q,privacyMasks:[{x:.86,y:.33,x2:.98,y2:.44}]},
+    {...input,scoreLocation:margin}).scoreSpot,null);
+});
+
+test('only the verified paper position can be adopted alongside an existing teacher grade without replacing it or its origin', () => {
+  const teacher=markedChange(b,0,{score:16});
+  const basis=basisFor(teacher,0,'spot-only-attempt');
+  const q={...req,basis,scorePaper:{marks:[],surface:{width:595,height:842,coverage:()=>0}}};
+  const result=interpretReview(q,{...input,scoreLocation:{kind:'blank-margin',evidence:'clear outer margin',
+    left:.86,top:.33,right:.98,bottom:.44}});
+  assert.ok(result.scoreSpot);
+  const ready=setJob(setJob(teacher,0,basis,'queued'),0,basis,'ready',{result});
+  const saved=decide(ready,0,'adopted',{selections:{score:false,scoreSpot:true}});
+  assert.equal(saved.pages[0].score,16);
+  assert.equal(saved.pages[0].aid.scoreOrigin,teacher.pages[0].aid.scoreOrigin);
+  assert.equal(saved.pages[0].aid.criterionScores,teacher.pages[0].aid.criterionScores);
+  assert.deepEqual(saved.pages[0].scoreSpot,result.scoreSpot);
+  assert.equal(saved.pages[0].checked,false);
+  assert.match(saved.pages[0].aid.decision.reason,/落分位置/);
 });

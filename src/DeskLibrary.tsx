@@ -8,14 +8,14 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { Directory } from './registry';
+import { t } from './i18n';
 
 interface Props extends ComponentProps<typeof Directory> {
-  connected: boolean;
   saveStatus: string;
   canEdit: boolean;
   referenceLabel?: string;
   toolsAvailable: boolean;
-  onConnect(): void;
+  onSettings(): void;
   onReference(): void;
   onSetup(): void;
   onIntake(): void;
@@ -24,12 +24,11 @@ interface Props extends ComponentProps<typeof Directory> {
 }
 
 export function DeskLibrary({
-  connected,
   saveStatus,
   canEdit,
   toolsAvailable,
   referenceLabel,
-  onConnect,
+  onSettings,
   onReference,
   onSetup,
   onIntake,
@@ -37,38 +36,41 @@ export function DeskLibrary({
   children,
   ...directory
 }: Props) {
+  const reference = referenceLabel === '预设结果与原卷'
+    ? t('预设结果与原卷', 'Preset results and original')
+    : t('历史红批对照', 'Historical markings');
   return (
-    <aside id="desk-library" className="desk-library" aria-label="批次与页序">
+    <aside id="desk-library" className="desk-library" aria-label={t('批次与页序', 'Batches and pages')}>
       <div className="desk-identity">
         <div className="desk-brand">
           <NotebookPen size={22} aria-hidden="true" />
-          <span>批阅台</span>
+          <span>{t('批阅台', 'Grading Workbench')}</span>
         </div>
-        <button type="button" className="outline desk-connection" onClick={onConnect}>
-          <Settings2 size={16} />
-          {connected ? '配置 AI 助手' : '连接 API'}
+        <button type="button" className="outline desk-connection" onClick={onSettings}>
+          <Settings2 size={16} aria-hidden="true" />
+          {t('网站设置', 'Site settings')}
         </button>
       </div>
       <Directory {...directory} />
       {toolsAvailable && (
-        <nav className="desk-library-tools" aria-label="批次操作">
+        <nav className="desk-library-tools" aria-label={t('批次操作', 'Batch actions')}>
           <button type="button" className="outline" disabled={!canEdit} onClick={onSetup}>
             <SlidersHorizontal size={15} />
-            任务与模板
+            {t('任务与模板', 'Task and template')}
           </button>
           <button type="button" className="outline" disabled={!canEdit} onClick={onIntake}>
             <ScanLine size={15} />
-            验页与方向
+            {t('验页与方向', 'Page checks and orientation')}
           </button>
           {referenceLabel && (
-            <button type="button" className="outline" aria-label={referenceLabel} onClick={onReference}>
+            <button type="button" className="outline" aria-label={reference} onClick={onReference}>
               <BookOpen size={15} />
-              {referenceLabel === '预设结果与原卷' ? '预设与原卷' : referenceLabel}
+              {referenceLabel === '预设结果与原卷' ? t('预设与原卷', 'Presets and original') : reference}
             </button>
           )}
           <button type="button" className="outline" disabled={!canEdit} onClick={onExport}>
             <ArrowDownToLine size={15} />
-            导出批次
+            {t('导出批次', 'Export batch')}
           </button>
         </nav>
       )}

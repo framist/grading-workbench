@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import type { AssistanceProvider, AssistanceResult } from './provider-contract';
 import type { Fixture } from './types';
 import { ReviewPool, type QueueEvent } from './reviewPool.ts';
@@ -12,7 +13,7 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
   return {
     async run(req, { signal } = {}) {
       signal?.throwIfAborted();
-      if (req?.version !== 1) throw new Error('不支持该助手协议版本。');
+      if (req?.version !== 1) throw new Error(t('不支持该助手协议版本。', 'This assistant protocol version is unsupported.'));
       const result: AssistanceResult = {
         version: 1,
         basis: structuredClone(req.basis),
@@ -28,40 +29,40 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
       };
       if (req.kind !== 'demo') {
         result.notes.push(
-          '本地验页已完成，请核对原页并定位批注。',
+          t('本地验页已完成，请核对原页并定位批注。', 'Local page checks are complete. Verify the source page and place the annotations.'),
         );
         return validateResult(result, req);
       }
       const f = fixturesByPage[req.basis.sourceIndex];
       if (!f || f.sourceIndex !== req.basis.sourceIndex || typeof f.transcript !== 'string')
-        throw new Error('合成样页与预置证据不匹配；仍可人工批阅。');
+        throw new Error(t('合成样页与预置证据不匹配；仍可人工批阅。', 'The synthetic page does not match the preset evidence. You can review it manually.'));
       if (req.basis.angle !== 0) {
         result.priority = 'review';
-        result.notes.push('合成样页方向已改变，暂不返回可能错位的内容建议。');
+        result.notes.push(t('合成样页方向已改变，暂不返回可能错位的内容建议。', 'The sample page has been rotated. Content suggestions were withheld to avoid misplaced marks.'));
         return validateResult(result, req);
       }
-      result.notes.push('内容来自合成预置证据。');
+      result.notes.push(t('内容来自合成预置证据。', 'The content comes from preset synthetic sample evidence.'));
       const sameTask = normalize(req.setup.task.title) === normalize(DEMO_TASK.title) &&
         normalize(req.setup.task.prompt) === normalize(DEMO_TASK.prompt);
       if (!sameTask) {
         result.priority = 'urgent';
-        result.notes.push('当前批次任务与合成样页不匹配，请人工复核。');
+        result.notes.push(t('当前批次任务与合成样页不匹配，请人工复核。', 'The batch task does not match the synthetic sample. Review the page manually.'));
         return validateResult(result, req);
       }
       result.transcript = {
         origin: 'synthetic-fixture',
         text: f.transcript,
-        review: '文字来自生成扫描时的虚构稿。对照纸面核对标点及词语。',
+        review: t('文字来自生成扫描时的虚构稿。对照纸面核对标点及词语。', 'This text comes from the fictional source used to generate the scan. Check punctuation and words against the page.'),
       };
       if (req.setup.task.reviewGuidance?.trim() &&
           req.setup.task.reviewGuidance.trim() !== DEMO_TASK.reviewGuidance) {
         result.priority = 'review';
-        result.notes.push('本批批阅要求已改变，请按当前要求复核原稿。');
+        result.notes.push(t('本批批阅要求已改变，请按当前要求复核原稿。', 'The review requirements have changed. Check the source against the current requirements.'));
         return validateResult(result, req);
       }
       result.ink = f.marks.map((mark) => ({
         mark,
-        reason: mark.note || '对照样例词句定位，结合评分标准判断。',
+        reason: mark.note || t('对照样例词句定位，结合评分标准判断。', 'Locate the words on the sample page and evaluate them against the rubric.'),
       }));
       if (req.setup.scoringEnabled === false) return validateResult(result, req);
       result.scoreSpot = f.scoreSpot;
@@ -78,18 +79,18 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
       if (sameRubric) {
         result.grade = {
           score: f.score,
-          review: '先对照分项证据，确认总分或按自己的判断修改。',
+          review: t('先对照分项证据，确认总分或按自己的判断修改。', 'Check the evidence for each criterion, then confirm or adjust the total.'),
           breakdown: req.setup.rubric.map((c, i) => ({
             id: c.id,
             points: f.points[i],
-            reason: f.reasons?.[i] ?? '请人工复核。',
+            reason: f.reasons?.[i] ?? t('请人工复核。', 'Review manually.'),
           })),
         };
         if (f.score <= 18 && result.priority === 'normal') result.priority = 'review';
       } else {
         result.priority = 'review';
         result.scoreSpot = null;
-        result.notes.push('评分细则已变，请按当前批次规则人工评分。');
+        result.notes.push(t('评分细则已变，请按当前批次规则人工评分。', 'The rubric has changed. Score this page manually using the current batch criteria.'));
       }
       signal?.throwIfAborted();
       return validateResult(result, req);

@@ -1,3 +1,4 @@
+import { displaySystemMessage } from './i18n.ts';
 import type { JobStatus } from './types';
 
 export const MAX_REVIEW_PARALLELISM = 8;
@@ -21,7 +22,7 @@ export class ReviewPool {
   private limit: number;
   private wake: (() => void) | null = null;
   constructor(limit: number) {
-    if (!validReviewParallelism(limit)) throw new Error('并行页数须为 1 至 8 的整数。');
+    if (!validReviewParallelism(limit)) throw new Error(displaySystemMessage('并行页数须为 1 至 8 的整数。'));
     this.limit = limit;
   }
   setLimit(limit: number) {
@@ -38,7 +39,7 @@ export class ReviewPool {
       onEvent?: (event: QueueEvent<T, R>) => void;
     },
   ): Promise<QueueEvent<T, R>[]> {
-    if (this.wake || !Array.isArray(tasks) || tasks.length > 120) throw new Error('助手队列参数无效。');
+    if (this.wake || !Array.isArray(tasks) || tasks.length > 120) throw new Error(displaySystemMessage('助手队列参数无效。'));
     const results = new Array<QueueEvent<T,R>>(tasks.length);
     const ready = new Map<number,Send<R>>();
     let nextPrepare = 0, nextSend = 0, preparing = 0, inFlight = 0, done = 0;
@@ -51,9 +52,9 @@ export class ReviewPool {
       };
       const fail = (index: number, error: unknown) => {
         const cancelled = signal.aborted || (error instanceof Error && error.name === 'AbortError');
-        if (stopOnError && !halted) halted = '另一页批阅中止，本页未发送。';
+        if (stopOnError && !halted) halted = displaySystemMessage('另一页批阅中止，本页未发送。');
         finish(index, cancelled ? 'cancelled' : 'failed', {
-          error: cancelled ? '本次批阅已取消。' : String(error instanceof Error ? error.message : error).slice(0,220),
+          error: cancelled ? displaySystemMessage('本次批阅已取消。') : String(error instanceof Error ? error.message : error).slice(0,220),
         });
       };
       const preparePage = async (index: number) => {
@@ -75,7 +76,7 @@ export class ReviewPool {
         inFlight++;
         try {
           const result = await send();
-          if (signal.aborted) finish(index, 'cancelled', { error:'本次批阅已取消。' });
+          if (signal.aborted) finish(index, 'cancelled', { error:displaySystemMessage('本次批阅已取消。') });
           else finish(index, 'ready', { result });
         } catch (error) {
           fail(index, error);
@@ -111,7 +112,7 @@ export class ReviewPool {
         }
       };
       const abort = () => {
-        halted = '本次队列已停止，本页未发送。';
+        halted = displaySystemMessage('本次队列已停止，本页未发送。');
         pump();
       };
       this.wake = pump;

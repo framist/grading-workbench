@@ -1,3 +1,4 @@
+import { displaySystemMessage } from './i18n.ts';
 import type {
   AssistanceRequest,
   AssistanceResult,
@@ -14,13 +15,13 @@ import type {
   JobStatus,
   Kind,
   Page,
-  Point,
   ReviewOptions,
   Selections,
   SetupInput,
 } from './types';
 import type { SourceBatch } from './model.ts';
 type ValidationRequest = Pick<AssistanceRequest, 'basis' | 'kind' | 'setup' | 'maxScore'>;
+import { validScoreSpot } from './scorePlacement.ts';
 import { approved, changePage, displayAngle, displaySize, FULL_PAGE, markOk, scoreOk } from './model.ts';
 
 export const DEMO_TASK = {
@@ -72,7 +73,7 @@ export const clamp = (value: number, min: number, max: number) => Math.min(max, 
 export const round = (n: number) => Math.round(n * 10000) / 10000;
 export const regionOk = (r: Region | null | undefined): r is Region =>
   !!r && [r.x, r.y, r.x2, r.y2].every(inside) && r.x2 - r.x >= 0.2 && r.y2 - r.y >= 0.2;
-const spotOk = (s: Point) => s && inside(s.x) && inside(s.y) && s.x <= 0.88 && s.y <= 0.95;
+
 const geometryOk = (g: PageGeometry) =>
   g &&
   finite(g.width) &&
@@ -174,25 +175,25 @@ export function assistedNew(batch: SourceBatch): Batch {
 export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { draft = false } = {}) {
   need(
     value && value.task && validText(value.task.title, 120) && validText(value.task.prompt, 4000),
-    '题名或题干过长。',
+    displaySystemMessage('题名或题干过长。'),
   );
   need(value.task.reviewGuidance === undefined || validText(value.task.reviewGuidance, 1500),
-    '批阅要求须在 1500 字以内。');
+    displaySystemMessage('批阅要求须在 1500 字以内。'));
   if (!draft)
     need(
       trimmed(value.task.title) &&
         trimmed(value.task.prompt) &&
         !value.task.prompt.startsWith('请录入本次考试的完整英文题干'),
-      '请提供真实题名和完整题干，不能把占位提示当题目确认。',
+      displaySystemMessage('请提供真实题名和完整题干，不能把占位提示当题目确认。'),
     );
-  need(value.scoringEnabled === undefined || typeof value.scoringEnabled === 'boolean', '批次评分设置无效。');
+  need(value.scoringEnabled === undefined || typeof value.scoringEnabled === 'boolean', displaySystemMessage('批次评分设置无效。'));
   if (value.scoringEnabled === false && Array.isArray(value.rubric) && !value.rubric.length) return value;
   need(
     Array.isArray(value.rubric) &&
       value.rubric.length >= 1 &&
       value.rubric.length <= 10 &&
       new Set(value.rubric.map((r) => r?.id)).size === value.rubric.length,
-    '评分维度重复或数量不合适。',
+    displaySystemMessage('评分维度重复或数量不合适。'),
   );
   for (const c of value.rubric)
     need(
@@ -205,9 +206,9 @@ export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { d
         c.weight >= 0 &&
         c.weight <= maxScore &&
         validText(c.guidance, 350),
-      '评分维度的名称、分值或说明无效。',
+      displaySystemMessage('评分维度的名称、分值或说明无效。'),
     );
-  need(value.rubric.reduce((a, c) => a + c.weight, 0) === maxScore, '分项满分之和必须等于批次满分。');
+  need(value.rubric.reduce((a, c) => a + c.weight, 0) === maxScore, displaySystemMessage('分项满分之和必须等于批次满分。'));
   return value;
 }
 export function reviseSetup(b: Batch, value: SetupInput, maxScore = b.maxScore): Batch {
@@ -247,7 +248,7 @@ export function reviseSetup(b: Batch, value: SetupInput, maxScore = b.maxScore):
         criterionScores: sameSetup ? p.aid.criterionScores : null,
         decision: null,
         job: p.aid?.job
-          ? { ...p.aid.job, status: 'stale', result: null, error: '考试任务或模板已更新，请重新生成。' }
+          ? { ...p.aid.job, status: 'stale', result: null, error: displaySystemMessage('考试任务或模板已更新，请重新生成。') }
           : null,
       },
     })),
@@ -255,7 +256,7 @@ export function reviseSetup(b: Batch, value: SetupInput, maxScore = b.maxScore):
 }
 export function changeMeta(b: Batch, index: number, patch: Partial<Page['aid']>): Batch {
   const p = b.pages[index];
-  need(p?.aid, '找不到该页助手记录。');
+  need(p?.aid, displaySystemMessage('找不到该页助手记录。'));
   const pages = b.pages.slice();
   pages[index] = { ...p, aid: { ...p.aid, ...patch } };
   return { ...b, pages, revision: b.revision + 1 };
@@ -263,7 +264,7 @@ export function changeMeta(b: Batch, index: number, patch: Partial<Page['aid']>)
 export function markedChange(b: Batch, index: number, patch: Partial<Page>): Batch {
   const p = b.pages[index];
   if (b.setup.scoringEnabled === false && ('score' in patch || 'scoreSpot' in patch))
-    throw new Error('本批次已关闭评分。');
+    throw new Error(displaySystemMessage('本批次已关闭评分。'));
   const manualScore = Object.hasOwn(patch, 'score') && patch.score !== p.score;
   if (!manualScore) return changePage(b, index, patch);
   return changePage(b, index, {
@@ -273,7 +274,7 @@ export function markedChange(b: Batch, index: number, patch: Partial<Page>): Bat
 }
 export function basisFor(b: Batch, index: number, attemptId: string): Basis {
   const p = b.pages[index];
-  need(p && b.setup?.confirmed, '请先确认任务、评分细则及模板。');
+  need(p && b.setup?.confirmed, displaySystemMessage('请先确认任务、评分细则及模板。'));
   return {
     batchId: b.id,
     pageId: p.id,
@@ -319,15 +320,15 @@ export function setJob(
   status: JobStatus,
   { result = null, error = '' }: { result?: AssistanceResult | null; error?: string } = {},
 ): Batch {
-  need(JOB_STATES.includes(status), '无效任务状态。');
+  need(JOB_STATES.includes(status), displaySystemMessage('无效任务状态。'));
   const old = b.pages[index]?.aid?.job;
   if (status === 'queued') {
-    need(basisCurrent(b, basis), '当前页已变更，不能排队。');
+    need(basisCurrent(b, basis), displaySystemMessage('当前页已变更，不能排队。'));
   } else if (!old || !basisEqual(old.basis, basis)) return b;
   if (['ready', 'running'].includes(status) && !basisCurrent(b, basis)) {
     status = 'stale';
     result = null;
-    error = '该页在等待时被编辑，未覆盖新的教师版本。';
+    error = displaySystemMessage('该页在等待时被编辑，未覆盖新的教师版本。');
   }
   return changeMeta(b, index, {
     job: {
@@ -343,7 +344,7 @@ export function jobDisplay(batch: Batch, index: number): Job | null {
     j = p?.aid?.job;
   if (!j) return null;
   if (!basisCurrent(batch, j.basis) && !(p.aid.decision?.attemptId === j.basis.attemptId))
-    return { ...j, status: 'stale', error: '配置、几何或教师记录已更新，生成新建议后再采用。' };
+    return { ...j, status: 'stale', error: displaySystemMessage('配置、几何或教师记录已更新，生成新建议后再采用。') };
   return j;
 }
 function contextDecision(b: Batch, p: Page) {
@@ -351,12 +352,12 @@ function contextDecision(b: Batch, p: Page) {
 }
 export function gateMessage(b: Batch, p: Page, queueActive = false) {
   if (b.setup?.legacy && !b.setup.confirmed) return '';
-  if (!b.setup?.confirmed) return '先在「任务与模板」确认本批任务。';
+  if (!b.setup?.confirmed) return displaySystemMessage('先在「任务与模板」确认本批任务。');
   const j = jobDisplay(b, p.sourceIndex);
   if (!contextDecision(b, p))
     return queueActive && ['queued', 'running'].includes(j?.status ?? '')
-      ? '本页建议仍在生成中。可以等候，也可选择保留人工批阅。'
-      : '先在「AI 助手」采用、退回，或明确选择人工批阅。';
+      ? displaySystemMessage('本页建议仍在生成中。可以等候，也可选择保留人工批阅。')
+      : displaySystemMessage('先在「AI 助手」采用、退回，或明确选择人工批阅。');
   return '';
 }
 export function onlyUnreviewed(b: Batch) {
@@ -398,11 +399,11 @@ function applyDecision(
   { reason = '', selections }: ReviewOptions = {},
 ): Batch {
   const p = b.pages[index];
-  need(b.setup?.confirmed, '请先确认任务、评分细则及模板。');
-  need(p?.aid && DISPOSITIONS.includes(status), '无法登记本页复核决定。');
-  need(!approved(p, b), '本页已确认；先修改教师记录使确认失效，再处理新建议。');
+  need(b.setup?.confirmed, displaySystemMessage('请先确认任务、评分细则及模板。'));
+  need(p?.aid && DISPOSITIONS.includes(status), displaySystemMessage('无法登记本页复核决定。'));
+  need(!approved(p, b), displaySystemMessage('本页已确认；先修改教师记录使确认失效，再处理新建议。'));
   if (status === 'manual') {
-    need(validText(reason, 300) && !!trimmed(reason), '请填写人工处理原因。');
+    need(validText(reason, 300) && !!trimmed(reason), displaySystemMessage('请填写人工处理原因。'));
     return changePage(b, index, {
       aid: {
         ...p.aid,
@@ -416,12 +417,12 @@ function applyDecision(
     });
   }
   const job = p.aid.job;
-  need(job?.status === 'ready' && basisCurrent(b, job.basis), '建议已过时；请重新生成。');
+  need(job?.status === 'ready' && basisCurrent(b, job.basis), displaySystemMessage('建议已过时；请重新生成。'));
   const result = job.result;
-  need(result, '建议未完成。');
+  need(result, displaySystemMessage('建议未完成。'));
   validateResult(result, { basis: job.basis, kind: b.kind, maxScore: b.maxScore, setup: b.setup });
   if (status === 'rejected') {
-    need(validText(reason, 300) && !!trimmed(reason), '请给出退回依据。');
+    need(validText(reason, 300) && !!trimmed(reason), displaySystemMessage('请给出退回依据。'));
     return changePage(b, index, {
       aid: { ...p.aid, decision: labelDecision(status, result, reason, b.setup) },
     });
@@ -436,7 +437,7 @@ function applyDecision(
         !p.aid.transcript &&
         validText(s.transcriptText, 8000) &&
         trimmed(s.transcriptText),
-      '没有可采用的新转写，或本页已有教师转写。',
+      displaySystemMessage('没有可采用的新转写，或本页已有教师转写。'),
     );
     patch.aid.transcript = s.transcriptText;
     fields.push('转写');
@@ -444,7 +445,7 @@ function applyDecision(
   if (s.score && b.setup.scoringEnabled !== false) {
     need(
       result.grade && p.score === null && scoreOk(s.scoreValue, b.maxScore),
-      '没有可采用的新分数，或本页已有教师评分。',
+      displaySystemMessage('没有可采用的新分数，或本页已有教师评分。'),
     );
     patch.score = s.scoreValue;
     patch.aid.scoreOrigin =
@@ -455,28 +456,32 @@ function applyDecision(
           : 'model';
     patch.aid.criterionScores =
       s.scoreValue === result.grade.score ? snap(result.grade.breakdown) : null;
-    if (result.scoreSpot && !p.scoreSpot && s.scoreSpot) patch.scoreSpot = snap(result.scoreSpot);
     fields.push('分数');
+  }
+  if (s.scoreSpot && b.setup.scoringEnabled !== false && result.scoreSpot && !p.scoreSpot &&
+      scoreOk(patch.score ?? p.score, b.maxScore)) {
+    patch.scoreSpot = snap(result.scoreSpot);
+    fields.push('落分位置');
   }
   if (selectedInk.length) {
     need(
       new Set(selectedInk).size === selectedInk.length &&
         selectedInk.every((id) => typeof id === 'string' && result.ink.some((e) => e.mark.id === id)),
-      '选择了无效批注。',
+      displaySystemMessage('选择了无效批注。'),
     );
     // Appended suggestions cannot replace or stack on the same existing ink id.
     const ids = new Set(p.marks.map((m) => m.id));
     const taken = result.ink.filter((e) => selectedInk.includes(e.mark.id) && !ids.has(e.mark.id));
     need(
       taken.length === selectedInk.length && p.marks.length + taken.length <= 100,
-      '纸面已有对应批注，或超过 100 条。',
+      displaySystemMessage('纸面已有对应批注，或超过 100 条。'),
     );
     patch.marks = [...p.marks, ...taken.map((e) => snap(e.mark))];
     fields.push(`${taken.length} 条批注`);
   }
   const intakeOnly = s.intake === true;
   if (intakeOnly) fields.push('验页提醒');
-  need(fields.length > 0, '至少选择一项建议。');
+  need(fields.length > 0, displaySystemMessage('至少选择一项建议。'));
   patch.aid.decision = labelDecision(
     status,
     result,
@@ -495,14 +500,14 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
     result?.version === 1 &&
       (remote || result.provider === 'offline-assistant-v1') &&
       basisEqual(result.basis, request?.basis),
-    '助手结果与任务、来源页或修订版本不符。',
+    displaySystemMessage('助手结果与任务、来源页或修订版本不符。'),
   );
   if (result.taskMatch !== undefined) {
     need(remote && ['match', 'mismatch', 'uncertain'].includes(result.taskMatch)
-      && validText(result.taskEvidence, 250), '任务匹配信息无效。');
+      && validText(result.taskEvidence, 250), displaySystemMessage('任务匹配信息无效。'));
     if (result.taskMatch !== 'match') {
       need(result.grade === null && result.scoreSpot === null && result.transcript === null
-        && Array.isArray(result.ink) && !result.ink.length, '题目不匹配或待核实，请教师核对原页。');
+        && Array.isArray(result.ink) && !result.ink.length, displaySystemMessage('题目不匹配或待核实，请教师核对原页。'));
     }
   }
   if (request.setup.scoringEnabled === false && (result.grade !== null || result.scoreSpot !== null))
@@ -528,14 +533,14 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
       sc.evidence.every(
         (e) => e?.origin === 'local-geometry' && validText(e.title, 100) && validText(e.detail, 350),
       ),
-    '扫描检测结果无效。',
+    displaySystemMessage('扫描检测结果无效。'),
   );
   need(
     Array.isArray(result.notes) &&
       result.notes.length <= 10 &&
       result.notes.every((n) => validText(n, 350)) &&
       PRIORITIES.includes(result.priority),
-    '建议说明无效。',
+    displaySystemMessage('建议说明无效。'),
   );
   need(
     result.transcript === null ||
@@ -543,7 +548,7 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
         (!remote && request.kind === 'demo' && result.transcript?.origin === 'synthetic-fixture')) &&
         validText(result.transcript.text, 8000) &&
         validText(result.transcript.review, 350)),
-    '非合成页返回了不支持的转写。',
+    displaySystemMessage('非合成页返回了不支持的转写。'),
   );
   need(
     Array.isArray(result.ink) &&
@@ -551,11 +556,13 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
       new Set(result.ink.map((e) => e?.mark?.id)).size === result.ink.length &&
       result.ink.every((e) => markOk(e.mark) && validText(e.reason, 350)) &&
       (remote || request.kind === 'demo' || !result.ink.length),
-    '批注格式无效。',
+    displaySystemMessage('批注格式无效。'),
   );
   need(
-    result.scoreSpot === null || (request.kind === 'demo' && spotOk(result.scoreSpot)),
-    '建议落分位置无效。',
+    result.scoreSpot === null || (result.grade !== null &&
+      (remote ? result.taskMatch === 'match' && result.scoreSpot.scale !== undefined : request.kind === 'demo') &&
+      validScoreSpot(result.scoreSpot, sc.height/sc.width, result.grade.score)),
+    displaySystemMessage('建议落分位置无效。'),
   );
   if (result.grade !== null) {
     const ids = rubricById(request.setup);
@@ -572,7 +579,7 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
             Object.hasOwn(ids, c.id) && scoreOk(c.points, ids[c.id].weight) && validText(c.reason, 350),
         ) &&
         v.breakdown.reduce((a, c) => a + c.points, 0) === v.score,
-      '分项建议与评分细则不匹配。',
+      displaySystemMessage('分项建议与评分细则不匹配。'),
     );
   }
   return result;
@@ -586,12 +593,12 @@ export function checkStoredAssist(b: Batch) {
       v.revision >= 0 &&
       typeof v.confirmed === 'boolean' &&
       typeof v.legacy === 'boolean',
-    '找不到有效的批次模板数据。',
+    displaySystemMessage('找不到有效的批次模板数据。'),
   );
   checkSetup(v, b.maxScore, { draft: !v.confirmed });
   for (const p of b.pages) {
     const aid = p.aid;
-    need(aid && validText(aid.transcript, 8000), '教师转写记录格式无效。');
+    need(aid && validText(aid.transcript, 8000), displaySystemMessage('教师转写记录格式无效。'));
     if (aid.decision)
       need(
         DISPOSITIONS.includes(aid.decision.status) &&
@@ -599,7 +606,7 @@ export function checkStoredAssist(b: Batch) {
           aid.decision.contextRevision >= 0 &&
           aid.decision.contextRevision <= v.revision &&
           validText(aid.decision.reason, 300),
-        '助手采纳记录格式无效。',
+        displaySystemMessage('助手采纳记录格式无效。'),
       );
     if (aid.job)
       need(
@@ -608,7 +615,7 @@ export function checkStoredAssist(b: Batch) {
           JOB_STATES.includes(aid.job.status) &&
           sameGeo(aid.job.basis.geometry, p.meta) &&
           validText(aid.job.error, 240),
-        '助手队列记录格式无效。',
+        displaySystemMessage('助手队列记录格式无效。'),
       );
   }
   return b;

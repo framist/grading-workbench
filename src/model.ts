@@ -1,4 +1,6 @@
-import type { Mark, PageGeometry, Region } from './provider-contract';
+import { displaySystemMessage, t } from './i18n.ts';
+import { validScoreSpot } from './scorePlacement.ts';
+import type { Mark, PageGeometry, Region, ScoreSpot } from './provider-contract';
 import type { Batch, Kind, Mode, Page, Point } from './types';
 export type SourcePage = Omit<Page, 'aid'>;
 export type SourceBatch = Omit<Batch, 'pages' | 'setup'> & { pages: SourcePage[] };
@@ -9,7 +11,7 @@ interface Proposal {
   angle: number;
   score: number;
   marks: Mark[];
-  scoreSpot?: Point;
+  scoreSpot?: ScoreSpot;
   reference?: string;
   time?: string;
 }
@@ -20,6 +22,13 @@ export const MAX_PAGES = 120;
 export const MAX_MB = 140;
 export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '删除号', note: '文字', caret: '插入号', refine: '润色虚线' };
 export const BASE_TOOLS = { select: '选择', ...MARK_KINDS, score: '落分' };
+const toolNames: Record<keyof typeof BASE_TOOLS, string> = {
+  select: 'Select', underline: 'Underline', circle: 'Circle', strike: 'Strike through',
+  note: 'Text note', caret: 'Insertion mark', refine: 'Style suggestion', score: 'Place score',
+};
+export function toolLabel(id: keyof typeof BASE_TOOLS) {
+  return t(BASE_TOOLS[id], toolNames[id]);
+}
 
 function need(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -48,9 +57,9 @@ export function markOk(m: Mark) {
   );
 }
 export function validatePrivacyMasks(masks: unknown): asserts masks is Region[] {
-  need(Array.isArray(masks), '遮挡区域格式无效。');
+  need(Array.isArray(masks), displaySystemMessage('遮挡区域格式无效。'));
   for (const r of masks) {
-    need(r && [r.x, r.y, r.x2, r.y2].every(pointOk) && r.x2 > r.x && r.y2 > r.y, '遮挡区域须在纸面内且有正面积。');
+    need(r && [r.x, r.y, r.x2, r.y2].every(pointOk) && r.x2 > r.x && r.y2 > r.y, displaySystemMessage('遮挡区域须在纸面内且有正面积。'));
   }
 }
 
@@ -73,7 +82,7 @@ export function newBatch(
   pageInfos: PageGeometry[],
   maxScore = 25,
 ): SourceBatch {
-  need(pageInfos.length >= MIN_PAGES && pageInfos.length <= MAX_PAGES, `PDF 须有 1–${MAX_PAGES} 页。`);
+  need(pageInfos.length >= MIN_PAGES && pageInfos.length <= MAX_PAGES, t(`PDF 须有 1–${MAX_PAGES} 页。`, `The PDF must contain 1–${MAX_PAGES} pages.`));
   return {
     v: STORE_VERSION,
     id,
@@ -105,7 +114,7 @@ export function changePage<B extends SourceBatch>(
   patch: Partial<B['pages'][number]>,
 ): B {
   const p = batch.pages[index];
-  need(p && index === p.sourceIndex, '找不到对应原页。');
+  need(p && index === p.sourceIndex, displaySystemMessage('找不到对应原页。'));
   if ('privacyMasks' in patch) {
     validatePrivacyMasks(patch.privacyMasks);
     patch = { ...patch, privacyMasks: patch.privacyMasks.map(({ x, y, x2, y2 }) => ({ x, y, x2, y2 })) };
@@ -116,15 +125,15 @@ export function changePage<B extends SourceBatch>(
 }
 export function pageApproval<B extends SourceBatch & ReviewSettings>(batch: B, index: number): B {
   const p = batch.pages[index];
-  need(p && p.sourceIndex === index, '找不到对应原页。');
-  need(ready(p, batch), '请填入 0 到满分之间的分数（以 0.5 分为步长）。');
+  need(p && p.sourceIndex === index, displaySystemMessage('找不到对应原页。'));
+  need(ready(p, batch), displaySystemMessage('请填入 0 到满分之间的分数（以 0.5 分为步长）。'));
   const pages = batch.pages.slice();
   // Older clients also require the legacy flag to recognize an approved revision.
   pages[index] = { ...p, checked: true, approvedRevision: p.revision };
   return { ...batch, pages, revision: batch.revision + 1 };
 }
 export function setMaxScore<B extends SourceBatch>(batch: B, value: number): B {
-  need(Number.isInteger(value) && value >= 1 && value <= 150, '满分须为 1–150 的整数。');
+  need(Number.isInteger(value) && value >= 1 && value <= 150, displaySystemMessage('满分须为 1–150 的整数。'));
   if (value === batch.maxScore) return batch;
   return {
     ...batch,
@@ -141,7 +150,7 @@ export function setMaxScore<B extends SourceBatch>(batch: B, value: number): B {
 export function setPrivacyMasks(batch: Batch, index: number, masks: Region[]): Batch {
   validatePrivacyMasks(masks);
   const p = batch.pages[index];
-  need(p && p.sourceIndex === index, '找不到对应原页。');
+  need(p && p.sourceIndex === index, displaySystemMessage('找不到对应原页。'));
   const current = p.privacyMasks ?? [];
   if (masks.length === current.length && masks.every((r, i) => {
     const c = current[i];
@@ -153,7 +162,7 @@ export function setPrivacyMasks(batch: Batch, index: number, masks: Region[]): B
 export function rotatePage(batch: Batch, index: number): Batch {
   const p = batch.pages[index];
   // An existing paper mark is not silently remapped to a different orientation.
-  need(p.marks.length === 0 && p.scoreSpot === null, '请先移除本页纸面批注和落分位置，再调整方向。');
+  need(p.marks.length === 0 && p.scoreSpot === null, displaySystemMessage('请先移除本页纸面批注和落分位置，再调整方向。'));
   return changePage(batch, index, {
     angle: (p.angle + 90) % 360,
     checked: false,
@@ -192,7 +201,7 @@ export function applyProposal(batch: SourceBatch & ReviewSettings, idx: number, 
       proposal.baseRevision === p.revision &&
       JSON.stringify(proposal.geometry) === JSON.stringify(p.meta) &&
       proposal.angle === p.angle,
-    '建议对应其他页或已过时。',
+    displaySystemMessage('建议对应其他页或已过时。'),
   );
   need(
     !p.checked &&
@@ -200,20 +209,20 @@ export function applyProposal(batch: SourceBatch & ReviewSettings, idx: number, 
       !p.marks.length &&
       (!scoring || (p.score === null && !p.scoreSpot)) &&
       !p.comment,
-    '已有教师进度，未覆盖。',
+    displaySystemMessage('已有教师进度，未覆盖。'),
   );
   need(
     (!scoring || scoreOk(proposal.score, batch.maxScore)) &&
       Array.isArray(proposal.marks) &&
       proposal.marks.length <= 40 &&
       proposal.marks.every(markOk),
-    '建议的分数或批注位置无效。',
+    displaySystemMessage('建议的分数或批注位置无效。'),
   );
-  need(new Set(proposal.marks.map((m) => m.id)).size === proposal.marks.length, '建议批注重复。');
+  need(new Set(proposal.marks.map((m) => m.id)).size === proposal.marks.length, displaySystemMessage('建议批注重复。'));
   const spot = scoring ? proposal.scoreSpot ?? null : null;
   need(
-    !spot || (pointOk(spot.x) && pointOk(spot.y) && spot.x <= 0.88 && spot.y <= 0.95),
-    '建议落分位置无效。',
+    !spot || validScoreSpot(spot, displaySize(p).height/displaySize(p).width, proposal.score),
+    displaySystemMessage('建议落分位置无效。'),
   );
   const proposed = changePage(batch, idx, {
     ...(scoring ? { score: proposal.score, scoreSpot: spot } : {}),
@@ -236,7 +245,7 @@ export function validateBinding(batch: SourceBatch, sourceId: string, pageInfos:
       Number.isInteger(batch.maxScore) &&
       batch.maxScore >= 1 &&
       batch.maxScore <= 150,
-    '此批次与当前 PDF 不匹配，无法处理。',
+    displaySystemMessage('此批次与当前 PDF 不匹配，无法处理。'),
   );
   batch.pages.forEach((p, i) => {
     if (p.privacyMasks !== undefined) validatePrivacyMasks(p.privacyMasks);
@@ -244,7 +253,7 @@ export function validateBinding(batch: SourceBatch, sourceId: string, pageInfos:
       p.id === pageId(sourceId, i) &&
         p.sourceIndex === i &&
         JSON.stringify(p.meta) === JSON.stringify(pageInfos[i]),
-      `第 ${i + 1} 页的身份、顺序或纸面尺寸不匹配。`,
+      t(`第 ${i + 1} 页的身份、顺序或纸面尺寸不匹配。`, `Page ${i + 1} has a different identity, order or size.`),
     );
     need(
       [0, 90, 180, 270].includes(p.angle) &&
@@ -260,20 +269,17 @@ export function validateBinding(batch: SourceBatch, sourceId: string, pageInfos:
         p.marks.every(markOk) &&
         new Set(p.marks.map((m) => m.id)).size === p.marks.length &&
         (p.scoreSpot === null ||
-          (pointOk(p.scoreSpot?.x) &&
-            pointOk(p.scoreSpot?.y) &&
-            p.scoreSpot.x <= 0.88 &&
-            p.scoreSpot.y <= 0.95)),
-      `第 ${i + 1} 页的复核数据无效。`,
+          validScoreSpot(p.scoreSpot, displaySize(p).height/displaySize(p).width, p.score ?? 0)),
+      t(`第 ${i + 1} 页的复核数据无效。`, `Invalid review data on page ${i + 1}.`),
     );
   });
 }
 
 export function exportManifest(batch: Batch, sourceId: string, infos: PageGeometry[], mode: Mode) {
-  need(['annotated', 'red'].includes(mode), '不支持的导出格式。');
+  need(['annotated', 'red'].includes(mode), displaySystemMessage('不支持的导出格式。'));
   validateBinding(batch, sourceId, infos);
   const remaining = batch.pages.filter((p) => !approved(p, batch));
-  need(!remaining.length, `还有 ${remaining.length} 页未确认，不能导出批次。`);
+  need(!remaining.length, t(`还有 ${remaining.length} 页未确认，不能导出批次。`, `Confirm the remaining ${remaining.length} page(s) to export.`));
   return structuredClone({
     id: batch.id,
     revision: batch.revision,
@@ -290,7 +296,7 @@ export function sourceTitle(fileName: string) {
     fileName
       .replace(/\.pdf$/iu, '')
       .replace(/[/\\:*?"<>|\u0000-\u001f]/gu, '-')
-      .slice(0, 90) || '批阅批次'
+      .slice(0, 90) || displaySystemMessage('批阅批次')
   );
 }
 export function displayAngle(p: SourcePage) {

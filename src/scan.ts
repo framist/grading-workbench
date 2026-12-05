@@ -1,3 +1,4 @@
+import { displaySystemMessage } from './i18n.ts';
 import type { Evidence, ScanReport } from './provider-contract';
 type Dimensions = { width: number; height: number };
 import { clamp, round } from './assistance.ts';
@@ -12,7 +13,7 @@ export function analyzeScan(
 ): ScanReport {
   const { data, width: w, height: h } = image;
   if (!Number.isInteger(w) || !Number.isInteger(h) || w < 16 || h < 16 || data.length !== w * h * 4)
-    throw new Error('页面采样不足，无法检查扫描质量。');
+    throw new Error(displaySystemMessage('页面采样不足，无法检查扫描质量。'));
   const hist = new Uint32Array(256),
     luma = new Uint8Array(w * h);
   for (let i = 0; i < luma.length; i++) {

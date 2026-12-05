@@ -18,7 +18,7 @@ export async function verifyRangeGestures({ browser, origin, root, output }) {
     await button('任务与模板').click();
     if (await page.getByLabel('批次满分').inputValue() === '') await button('使用练习用 25 分细则').click();
     await button('确认任务、细则与模板').click();
-    await button('连接 API').click();
+    await button('网站设置').click();
     await page.getByLabel('个人项目 Key').fill('local-ui-test');
     await button('在本标签页启用').click();
     await button('查看待发送整页').click();

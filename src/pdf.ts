@@ -1,3 +1,4 @@
+import { displaySystemMessage, t } from './i18n.ts';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { DocumentView, Manifest, Page } from './types';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
@@ -15,10 +16,10 @@ const normalized = (n: number) => Math.round(n * 10000) / 10000;
 
 export async function inspectPDF(blob: Blob): Promise<DocumentView> {
   if (!(blob?.size > 0) || blob.size > MAX_MB * 1024 * 1024)
-    throw new Error(`请选择不超过 ${MAX_MB} MB 的 PDF。`);
+    throw new Error(t(`请选择不超过 ${MAX_MB} MB 的 PDF。`, `Choose a PDF of up to ${MAX_MB} MB.`));
   const bytes = await blob.arrayBuffer();
   if (!new TextDecoder().decode(bytes.slice(0, 1024)).includes('%PDF-'))
-    throw new Error('这不是有效的 PDF 文件。');
+    throw new Error(displaySystemMessage('这不是有效的 PDF 文件。'));
   const id = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (n) =>
     n.toString(16).padStart(2, '0'),
   ).join('');
@@ -44,11 +45,11 @@ export async function inspectPDF(blob: Blob): Promise<DocumentView> {
       pdf = await task.promise;
     } catch (e) {
       if (/password|destroyed|decrypt/i.test(String(e)))
-        throw new Error('暂不支持加密或有打开密码的 PDF。请导入解密后的扫描件。');
+        throw new Error(displaySystemMessage('暂不支持加密或有打开密码的 PDF。请导入解密后的扫描件。'));
       throw e;
     }
     if (pdf.numPages === 0 || pdf.numPages > MAX_PAGES)
-      throw new Error(`请导入 1–${MAX_PAGES} 页的 PDF；更大批次建议先拆分。`);
+      throw new Error(t(`请导入 1–${MAX_PAGES} 页的 PDF；更大批次建议先拆分。`, `Import 1–${MAX_PAGES} pages at a time. Split larger PDFs first.`));
     const geometry = await PDFDocument.load(bytes, {
       ignoreEncryption: false,
       updateMetadata: false,
@@ -62,7 +63,7 @@ export async function inspectPDF(blob: Blob): Promise<DocumentView> {
       const media = raw?.[i]?.getMediaBox(),
         crop = raw?.[i]?.getCropBox();
       if (![view.width, view.height].every((n) => Number.isFinite(n) && n >= 60 && n <= 2000))
-        throw new Error(`第 ${i + 1} 页纸面尺寸异常，无法安全画批注。`);
+        throw new Error(t(`第 ${i + 1} 页纸面尺寸异常，无法安全画批注。`, `Page ${i + 1} has invalid dimensions for annotations.`));
       const printSafe =
         !!media &&
         !!crop &&
@@ -102,7 +103,7 @@ async function renderForExport(pdf: PDFDocumentProxy, p: Page, width: number, he
   const scale = 192 / 72;
   const viewport = source.getViewport({ scale, rotation: displayAngle(p) });
   if (!eq(viewport.width / scale, width) || !eq(viewport.height / scale, height))
-    throw new Error(`第 ${p.sourceIndex + 1} 页纸面尺寸已不匹配。`);
+    throw new Error(t(`第 ${p.sourceIndex + 1} 页纸面尺寸已不匹配。`, `The dimensions of page ${p.sourceIndex + 1} have changed.`));
   const canvas = document.createElement('canvas');
   await makeRender(source, canvas, p, scale).promise;
   return canvas;
@@ -110,7 +111,7 @@ async function renderForExport(pdf: PDFDocumentProxy, p: Page, width: number, he
 function canvasBytes(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) =>
     canvas.toBlob(
-      (b) => (b ? b.arrayBuffer().then(resolve, reject) : reject(new Error('浏览器无法生成纸面图层。'))),
+      (b) => (b ? b.arrayBuffer().then(resolve, reject) : reject(new Error(displaySystemMessage('浏览器无法生成纸面图层。')))),
       type,
       quality,
     ),
@@ -245,7 +246,7 @@ export async function renderReviewPage(pdf: PDFDocumentProxy, page: Page, signal
     await task.promise;
     signal?.throwIfAborted();
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('浏览器无法生成整页图像。');
+    if (!ctx) throw new Error(displaySystemMessage('浏览器无法生成整页图像。'));
     ctx.fillStyle = '#000';
     for (const r of masks) {
       // Cover every touched pixel, including edges of sub-pixel or rotated masks.
@@ -256,7 +257,7 @@ export async function renderReviewPage(pdf: PDFDocumentProxy, page: Page, signal
       ctx.fillRect(left, top, right - left, bottom - top);
     }
     const image = canvas.toDataURL('image/jpeg', 0.91);
-    if (!image.startsWith('data:image/jpeg;base64,')) throw new Error('浏览器无法编码整页图像。');
+    if (!image.startsWith('data:image/jpeg;base64,')) throw new Error(displaySystemMessage('浏览器无法编码整页图像。'));
     return image;
   } finally {
     signal?.removeEventListener('abort', stop);

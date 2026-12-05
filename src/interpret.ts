@@ -1,3 +1,4 @@
+import { displaySystemMessage, t } from './i18n.ts';
 import type {
   AssistanceRequest,
   AssistanceResult,
@@ -7,6 +8,7 @@ import type {
   Region,
 } from './provider-contract';
 import { scoreOk } from './model.ts';
+import { fitScoreLocation } from './scorePlacement.ts';
 import { validateResult } from './assistance.ts';
 
 type ObjectValue = Record<string, unknown>;
@@ -101,10 +103,10 @@ function markPosition(edit: PaperEdit, box: Region, gapX: unknown, quote: string
 
 function editDescription(edit: PaperEdit, quote: string, substitution: string) {
   switch (edit) {
-    case 'delete': return '删除「' + quote + '」';
-    case 'insert-before': return '在「' + quote + '」前补「' + substitution + '」';
-    case 'insert-after': return '在「' + quote + '」后补「' + substitution + '」';
-    case 'optional': return '可选润色「' + quote + '」' + (substitution ? ' → ' + substitution : '');
+    case 'delete': return t(`删除「${quote}」`, `Delete “${quote}”`);
+    case 'insert-before': return t(`在「${quote}」前补「${substitution}」`, `Insert “${substitution}” before “${quote}”`);
+    case 'insert-after': return t(`在「${quote}」后补「${substitution}」`, `Insert “${substitution}” after “${quote}”`);
+    case 'optional': return t(`可选润色「${quote}」`, `Optional refinement: “${quote}”`) + (substitution ? ' → ' + substitution : '');
     case 'replace': return quote + ' → ' + substitution;
   }
 }
@@ -139,7 +141,7 @@ export function interpretReview(
   value: unknown,
   usage: AssistanceResult['usage'] = null,
 ): AssistanceResult {
-  if (!object(value)) throw new Error('模型输出不符合复核要求。');
+  if (!object(value)) throw new Error(displaySystemMessage('模型输出不符合复核要求。'));
   const evidence = str(value.taskEvidence, 250) ? value.taskEvidence.trim() : '';
   const match = value.taskMatch === 'mismatch' ? 'mismatch' :
     value.taskMatch === 'match' && evidence ? 'match' : 'uncertain';
@@ -160,8 +162,8 @@ export function interpretReview(
     scoreSpot: null,
   };
   if (match !== 'match') {
-    notes.push(match === 'mismatch' ? '这页与批次任务不匹配，请核对对应试题。' :
-      '这页与批次任务的对应关系待核，请检查原页。');
+    notes.push(match === 'mismatch' ? displaySystemMessage('这页与批次任务不匹配，请核对对应试题。') :
+      displaySystemMessage('这页与批次任务的对应关系待核，请检查原页。'));
     if (evidence) notes.push(evidence);
     return validateResult(result, req);
   }
@@ -173,17 +175,17 @@ export function interpretReview(
       !Array.isArray(v.uncertainties) || v.uncertainties.length > 12 ||
       !v.uncertainties.every(note => str(note, 350)) || !Array.isArray(v.breakdown) ||
       v.breakdown.length > 10 || !v.breakdown.every(breakdown))
-    throw new Error('模型输出不符合复核要求。');
+    throw new Error(displaySystemMessage('模型输出不符合复核要求。'));
 
   const addNote = (s: string) => {
     if (notes.length < 10 && s.trim() && !notes.includes(s)) notes.push(s.slice(0, 350));
   };
   const { text, lines, removedPrint } = studentTranscript(v.transcript, req.setup.task.prompt);
-  if (removedPrint) addNote('转写中与印刷题干相同的文字已略去，请人工复核评分依据。');
+  if (removedPrint) addNote(displaySystemMessage('转写中与印刷题干相同的文字已略去，请人工复核评分依据。'));
   const readable = v.legible && /[\p{L}\p{N}]/u.test(text.replaceAll('[?]', ''));
   if (text.trim()) {
     result.transcript = {
-      text, origin: 'model-page', review: '请对照整页原稿核对学生笔迹。[?] 表示未辨识部分。',
+      text, origin: 'model-page', review: displaySystemMessage('请对照整页原稿核对学生笔迹。[?] 表示未辨识部分。'),
     };
   }
 
@@ -196,7 +198,7 @@ export function interpretReview(
     const index = typeof c.line === 'number' && Number.isInteger(c.line) ? c.line - 1 : -1;
     const line = lines[index];
     if (c.source === 'printed' || line?.number === 0) {
-      addNote('印刷文字的修改候选已略去。');
+      addNote(displaySystemMessage('印刷文字的修改候选已略去。'));
       continue;
     }
     const { edit, quote, substitution, reason } = c;
@@ -204,12 +206,12 @@ export function interpretReview(
       ? locateQuote(line.text, quote, c.context) : -1;
     if (c.source !== 'student' || !str(quote, 140) || !quote.trim() ||
         !line || offset < 0) {
-      addNote('有一处候选无法唯一对应学生原词，请在原页核对。');
+      addNote(displaySystemMessage('有一处候选无法唯一对应学生原词，请在原页核对。'));
       continue;
     }
     if (!str(substitution, 120) || substitution !== substitution.trim() || /[\r\n]/.test(substitution) ||
         !str(reason, 180) || !reason.trim() || !validEdit(edit, quote, substitution)) {
-      addNote('有一处修改缺少依据，请对照学生原词复核。');
+      addNote(displaySystemMessage('有一处修改缺少依据，请对照学生原词复核。'));
       continue;
     }
     const box = pageBox(c);
@@ -219,13 +221,13 @@ export function interpretReview(
       ? { ...box, x: Math.min(box.x, position.x), x2: Math.max(box.x2, position.x) }
       : box;
     if (footprint && req.privacyMasks?.some(mask => overlaps(footprint, mask))) {
-      addNote('有一处候选与已遮挡位置相交，请人工核对。');
+      addNote(displaySystemMessage('有一处候选与已遮挡位置相交，请人工核对。'));
       continue;
     }
-    const explanation = ('第 ' + line.number + ' 行：' +
-      editDescription(edit, quote, substitution) + '。' + reason).slice(0, 300);
+    const explanation = (t(`第 ${line.number} 行：`, `Line ${line.number}: `) +
+      editDescription(edit, quote, substitution) + t('。', '. ') + reason).slice(0, 300);
     if (c.certain !== true || !box || !position) {
-      addNote('需人工定位：' + explanation);
+      addNote(t('需人工定位：', 'Check placement: ') + explanation);
       continue;
     }
     let target = 'word-' + offset + '-' + quote.length;
@@ -240,7 +242,7 @@ export function interpretReview(
         ? (adjacentLine?.text ?? '') + ' ' + nearby
         : nearby + ' ' + (adjacentLine?.text ?? '');
       if (isAdjacentText(surrounding.replace(/\s+/g, ' '), substitution, before)) {
-        addNote('转写中已有拟补内容，请对照原页复核。');
+        addNote(displaySystemMessage('转写中已有拟补内容，请对照原页复核。'));
         continue;
       }
       // Both sides of the same interword space refer to the same insertion.
@@ -254,7 +256,7 @@ export function interpretReview(
       if (previous.kind === position.kind && previous.label === substitution) continue;
       conflicts.add(id);
       proposals.delete(id);
-      addNote('同一处有不同的修改建议，请对照原页核对「' + quote + '」。');
+      addNote(displaySystemMessage('同一处有不同的修改建议，请对照原页核对「') + quote + t('」。', '”.'));
       continue;
     }
     proposals.set(id, {
@@ -266,21 +268,23 @@ export function interpretReview(
   }
   if (proposals.size > 100) {
     ink.push(...[...proposals.values()].slice(0, 100));
-    notes.unshift('本页有 ' + proposals.size + ' 处定位建议，超过纸面批注容量；已保留前 100 处，优先保留纠错，请核对余项。');
+    notes.unshift(displaySystemMessage('本页有 ') + proposals.size + displaySystemMessage(' 处定位建议，超过纸面批注容量；已保留前 100 处，优先保留纠错，请核对余项。'));
     notes.splice(10);
   } else {
     ink.push(...proposals.values());
   }
 
-  if (!readable) addNote('缺少可核对的学生作答，请人工复核或重扫。');
+  if (!readable) addNote(displaySystemMessage('缺少可核对的学生作答，请人工复核或重扫。'));
   for (const note of v.uncertainties) addNote(note);
   if (scoring && readable && !removedPrint) {
     const score = v.breakdown.reduce((sum, item) => sum + item.points, 0);
-    if (!scoreOk(score, req.maxScore)) throw new Error('模型分项总分不合法。');
+    if (!scoreOk(score, req.maxScore)) throw new Error(displaySystemMessage('模型分项总分不合法。'));
     result.grade = {
       score, breakdown: v.breakdown.map(({ id, points, reason }) => ({ id, points, reason })),
       review: v.summary,
     };
+    result.scoreSpot = fitScoreLocation(v.scoreLocation, req.scorePaper, req.privacyMasks ?? [],
+      ink.map(item => item.mark), req.maxScore, req.scan.height/req.scan.width);
   }
   result.priority = !readable || req.scan.quality === 'poor' ? 'urgent'
     : notes.length || ink.length || req.scan.quality === 'check' ? 'review' : 'normal';

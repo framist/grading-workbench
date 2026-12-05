@@ -178,7 +178,7 @@ async function openConnectedDemo(page,root) {
   if (await page.getByLabel('批次满分').inputValue() === '')
     await button(page,'使用练习用 25 分细则').click();
   await button(page,'确认任务、细则与模板').click();
-  await button(page,'连接 API').click();
+  await button(page,'网站设置').click();
   await page.getByLabel('个人项目 Key').fill(fakeKey);
   await button(page,'在本标签页启用').click();
 }
@@ -516,7 +516,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await activeBatch(page,'合成演示批次');
     const restored = (await readDemo(page)).runs;
     assert.deepEqual(restored.map(r=>r.sent),[true,true,true,true,true,true,true,false,true,true,false]);
-    await button(page,'连接 API').click();
+    await button(page,'网站设置').click();
     await page.getByLabel('个人项目 Key').fill(fakeKey);
     await button(page,'在本标签页启用').click();
     await choose(page,[0,1]);

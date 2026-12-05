@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { builtin, EARLY, freshBatch, prepare, readAsset, SYNTHETIC, digest } from './catalog';
 import {
@@ -26,7 +27,7 @@ export function useDesk() {
     live = useRef<Session | null>(null);
   const [batches, setBatches] = useState<BatchSummary[]>([]),
     [index, setIndex] = useState(0);
-  const [busy, setBusy] = useState('正在恢复批次…'),
+  const [busy, setBusy] = useState(t('正在恢复批次…', 'Restoring batch…')),
     [pending, setPending] = useState(0),
     [blocked, setBlocked] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
@@ -79,10 +80,10 @@ export function useDesk() {
       const stored = await getSource(key),
         item = builtin(key);
       const blob = stored?.blob ?? file ?? (item ? await (await readAsset(item.asset)).blob() : null);
-      if (!blob) throw new Error('本机没有此批次。');
+      if (!blob) throw new Error(t('本机没有此批次。', 'This batch is not on this device.'));
       const data = await prepare(key, blob, file?.name ?? item?.title ?? '', stored?.batch);
       unowned = data.doc;
-      if (!item && key !== data.doc.id) throw new Error('上传文件与存储来源不匹配。');
+      if (!item && key !== data.doc.id) throw new Error(t('上传文件与存储来源不匹配。', 'The uploaded file does not match the stored source.'));
       if (!alive.current) return;
       const saved = restoreRuns(withAssist(await openOrCreate(key, data.batch, blob, stored?.batch)));
       validateBinding(saved, data.doc.id, data.doc.infos);
@@ -125,7 +126,7 @@ export function useDesk() {
   }
   useEffect(() => {
     alive.current = true;
-    void operation('正在恢复批次…', async () => {
+    void operation(t('正在恢复批次…', 'Restoring batch…'), async () => {
       setBatches(await listBatches());
       const url = new URL(location.href),
         linked = url.searchParams.get('batch') === 'early';
@@ -143,13 +144,13 @@ export function useDesk() {
     };
   }, []);
   function select(key: string) {
-    if (key !== live.current?.key || failed.current) void operation('正在打开批次…', () => open(key));
+    if (key !== live.current?.key || failed.current) void operation(t('正在打开批次…', 'Opening batch…'), () => open(key));
   }
   function upload(file: File) {
-    void operation('正在核对上传的 PDF…', async () => {
-      if (file.size > 140 * 1024 * 1024 || !file.size) throw new Error('请选择不超过 140 MB 的 PDF。');
+    void operation(t('正在核对上传的 PDF…', 'Checking uploaded PDF…'), async () => {
+      if (file.size > 140 * 1024 * 1024 || !file.size) throw new Error(t('请选择不超过 140 MB 的 PDF。', 'Choose a PDF of up to 140 MB.'));
       await open(await digest(await file.arrayBuffer()), file);
-      notify('已打开上传批次，保留原 PDF 页序。');
+      notify(t('已打开上传批次，保留原 PDF 页序。', 'Uploaded batch opened in its original page order.'));
     });
   }
   function choose(page: number) {
@@ -166,8 +167,8 @@ export function useDesk() {
   function remove(key: string) {
     const current = live.current;
     if (current?.key !== key) return;
-    void operation('正在更新本机批次…', async () => {
-      if (failed.current) throw new Error('保存冲突，请刷新后重试。');
+    void operation(t('正在更新本机批次…', 'Updating local batch…'), async () => {
+      if (failed.current) throw new Error(t('保存冲突，请刷新后重试。', 'Save conflict. Refresh and try again.'));
       const before = live.current!.batch;
       if (builtin(key)) {
         const batch = await resetBuiltin(key, before, freshBatch(key, current.doc, before.fileName));

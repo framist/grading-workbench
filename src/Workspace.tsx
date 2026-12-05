@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import {
   useEffect,
   useLayoutEffect,
@@ -28,13 +29,13 @@ import {
   createLucideIcon,
   X,
 } from 'lucide-react';
-import { approved, correctionBounds, displaySize, MARK_KINDS, scoreOk } from './model.ts';
+import { approved, correctionBounds, displaySize, scoreOk, toolLabel } from './model.ts';
 import { jobDisplay, gateMessage } from './assistance.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
 import { hitInkText, needsInkLayout, type InkPlacement } from './inkLayout.ts';
 import { getInkSurface, type InkSurface } from './inkSurface.ts';
-import { ACTION_LABEL, JOB_LABEL, PRIORITY_LABEL } from './Assistant';
+import { reviewLabel } from './reviewLabels';
 import type { Mark, Region } from './provider-contract';
 import {
   messageOf,
@@ -91,12 +92,12 @@ export const ICONS = {
   note: Type,
   score: PenLine,
 };
-const STATUS = { approved: '已确认', pending: '待复核' };
-const SCORE_ORIGIN = {
-  preset: '教师采用 · 合成预设',
-  model: '教师采用 · 模型建议',
-  teacher: '教师填写',
-};
+function scoreOriginLabel(origin: Page['aid']['scoreOrigin']) {
+  if (origin === 'preset') return t('教师采用 · 合成预设', 'Teacher accepted · demo preset');
+  if (origin === 'model') return t('教师采用 · 模型建议', 'Teacher accepted · model suggestion');
+  if (origin === 'teacher') return t('教师填写', 'Entered by teacher');
+  return t('已保存的教师评分', 'Saved teacher score');
+}
 
 const bounded = (n: number) => Math.max(0, Math.min(1, n));
 
@@ -107,9 +108,9 @@ export function BoardLogo() {
         <BookOpen size={19} />
         <span />
       </span>
-      <span>批阅台</span>
+      <span>{t("批阅台", "Grading workbench")}</span>
       <b>／</b>
-      <span className="logoline">英语作文</span>
+      <span className="logoline">{t("英语作文", "English essays")}</span>
     </div>
   );
 }
@@ -170,23 +171,25 @@ export function PageRail({
 }) {
   const n = batch.pages.filter((p) => approved(p, batch)).length;
   return (
-    <aside className={'rail panel' + (panelHidden ? ' mobile-hide' : '')} aria-label="批次页序">
+    <aside className={'rail panel' + (panelHidden ? ' mobile-hide' : '')} aria-label={t("批次页序", "Batch pages")}>
       <div className="rail-head">
         <h2>
-          批次页序
+          {t("批次页序", "Batch pages")}
         </h2>
       </div>
       <div className="progress-row">
-        <span>已确认</span>
+        <span>{t("已确认", "Confirmed")}</span>
         <strong>
           {n}
-          <small> / {batch.pages.length} 页</small>
+          <small> / {batch.pages.length} {t("页", "pages")}</small>
         </strong>
       </div>
-      <progress value={n} max={batch.pages.length} aria-label="复核进度" />
+      <progress value={n} max={batch.pages.length} aria-label={t("复核进度", "Review progress")} />
       <ol className="page-list">
         {batch.pages.map((p, i) => {
           const status = approved(p, batch) ? 'approved' : 'pending';
+          const statusLabel = status === 'approved' ? t('已确认', 'Confirmed') : t('待复核', 'Awaiting review');
+          const pageNo = String(i + 1).padStart(2, '0');
           const priority = jobDisplay(batch, i)?.result?.priority;
           return (
             <li key={p.id}>
@@ -195,19 +198,21 @@ export function PageRail({
                 className={i === index ? 'page-card current' : 'page-card'}
                 aria-current={i === index ? 'page' : undefined}
                 onClick={() => onSelect(i)}
-                aria-label={`第 ${i + 1} 页，${STATUS[status]}`}
+                aria-label={t(`第 ${i + 1} 页，${statusLabel}`, `Page ${i + 1}, ${statusLabel}`)}
               >
                 <RailThumb doc={doc} p={p} />
                 <span className="page-line">
-                  <strong>第 {String(i + 1).padStart(2, '0')} 页</strong>
-                  {p.reference && <small>{p.reference}</small>}
+                  <strong>{t(`第 ${pageNo} 页`, `Page ${pageNo}`)}</strong>
+                  {p.reference && <small>{batch.kind === 'demo' && doc.fixture?.[i]?.reference === p.reference
+                    ? p.reference.replace(/^样卷 (\d+)$/, (_, n: string) => t('样卷 ' + n, 'Sample ' + n))
+                    : p.reference}</small>}
                   <span className={'state ' + status}>
                     <i />
-                    {STATUS[status]}
+                    {statusLabel}
                     {priority && priority !== 'normal' && (
-                      <b className="rail-priority" title={PRIORITY_LABEL[priority]}>
+                      <b className="rail-priority" title={reviewLabel(priority)}>
                         {' '}
-                        · 优先
+                        {t("· 优先", "· Priority")}
                       </b>
                     )}
                   </span>
@@ -225,7 +230,7 @@ export function PageRail({
           onClick={onNext}
           disabled={n === batch.pages.length}
         >
-          <ArrowRight size={16} /> 跳到待复核
+          <ArrowRight size={16} /> {t("跳到待复核", "Next page to review")}
         </button>
       </div>
     </aside>
@@ -282,7 +287,7 @@ export function Paper({
         }
       } catch (e) {
         if (active) {
-          onError('本页渲染失败：' + messageOf(e));
+          onError(t('本页渲染失败：', 'Page rendering failed: ') + messageOf(e));
           onReady(false);
         }
       }
@@ -377,7 +382,7 @@ export function Paper({
       onMark({ id: crypto.randomUUID(), kind: tool, ...bounds, label: '', note: '', excerpt: '' });
   }
   return (
-    <div className="paper-scroll" ref={shell} tabIndex={0} aria-label="扫描页预览区域">
+    <div className="paper-scroll" ref={shell} tabIndex={0} aria-label={t("扫描页预览区域", "Scanned page preview")}>
       <div
         className="paper-inner"
         style={{ width: `${zoom * 100}%`, '--max-paper': `${zoom * 680}px` } as CSSProperties}
@@ -395,7 +400,7 @@ export function Paper({
             setPreview(null);
             setHover(null);
           }}
-          aria-label={`第 ${p.sourceIndex + 1} 页扫描件，纸面批注预览`}
+          aria-label={t(`第 ${p.sourceIndex + 1} 页扫描件，纸面批注预览`, `Scanned page ${p.sourceIndex + 1}, annotation preview`)}
         >
           <canvas ref={original} className="paper-image" aria-hidden="true" />
           <canvas
@@ -406,7 +411,7 @@ export function Paper({
           />
           {!ready && (
             <div className="paper-loading" role="status">
-              <LoaderCircle className="spin" size={22} /> 正在渲染纸面
+              <LoaderCircle className="spin" size={22} /> {t("正在渲染纸面", "Rendering page…")}
             </div>
           )}
         </div>
@@ -438,14 +443,14 @@ function MarkCard({
         onClick={onSelect}
         aria-expanded={selected}
         type="button"
-        aria-label={`编辑${MARK_KINDS[m.kind]}批注`}
+        aria-label={t(`编辑${toolLabel(m.kind)}批注`, `Edit ${toolLabel(m.kind)} annotation`)}
       >
         <span className="mark-icon">
           <Icon size={15} />
         </span>
         <span>
-          <strong>{m.excerpt || MARK_KINDS[m.kind]}</strong>
-          {m.excerpt && <small>{MARK_KINDS[m.kind]}</small>}
+          <strong>{m.excerpt || toolLabel(m.kind)}</strong>
+          {m.excerpt && <small>{toolLabel(m.kind)}</small>}
         </span>
         <ChevronDown aria-hidden="true" size={15} />
       </button>
@@ -454,8 +459,9 @@ function MarkCard({
         <div className="mark-edit">
           {(m.kind === 'note' || m.kind === 'underline' || m.kind === 'refine' || m.kind === 'caret') && (
             <label>
-              落在纸上的文字
+              {t("落在纸上的文字", "Text on paper")}
               <textarea
+                aria-label={t('落在纸上的文字', 'Text on paper')}
                 maxLength={120}
                 rows={2}
                 value={m.label}
@@ -465,7 +471,7 @@ function MarkCard({
             </label>
           )}
           <label>
-            教师备注（仅在工作台显示）
+            {t("教师备注（仅在工作台显示）", "Teacher note (workbench only)")}
             <textarea
               maxLength={300}
               rows={2}
@@ -475,7 +481,7 @@ function MarkCard({
             />
           </label>
           <button className="del-button" type="button" onClick={onDelete} disabled={disabled}>
-            <Trash2 size={14} /> 删除标记
+            <Trash2 size={14} /> {t("删除标记", "Delete annotation")}
           </button>
         </div>
       )}
@@ -513,12 +519,12 @@ export function Review({
   const markCount = p.marks.length;
   const fixedSuggestion = job?.result?.provider === 'offline-assistant-v1' && batch.kind === 'demo';
   const gate = gateMessage(batch, p, queueActive);
-  const scoreHint = scoreInvalid ? `请输入 0–${batch.maxScore} 分，步长 0.5。`
-    : scoring && p.score === null ? '请填写本页得分。' : '';
+  const scoreHint = scoreInvalid ? t(`请输入 0–${batch.maxScore} 分，步长 0.5。`, `Enter a score from 0 to ${batch.maxScore} in steps of 0.5.`)
+    : scoring && p.score === null ? t("请填写本页得分。", "Enter a score for this page.") : '';
   const setupNeeded = !!gate && !batch.setup.confirmed;
   const reviewSuggestion = !!gate && !scoreInvalid && !!job && ['queued','running','ready'].includes(job.status);
   const showScoreHint = scoreInvalid || (scoreRequested && !!scoreHint);
-  const approvalHint = unavailable || (!ready ? '正在准备卷面，请待原页显示后确认。' : '')
+  const approvalHint = unavailable || (!ready ? t("正在准备卷面，请待原页显示后确认。", "Wait for the original page to load before confirming.") : '')
     || (setupNeeded || reviewSuggestion ? gate : scoreHint || gate);
   const hintAtField = showScoreHint && approvalHint === scoreHint;
   function confirmPage() {
@@ -544,16 +550,16 @@ export function Review({
   return (
     <aside
       className={'review panel' + (panelHidden ? ' mobile-hide' : '')}
-      aria-label="复核表单"
+      aria-label={t("复核表单", "Review form")}
       id="review-panel"
       tabIndex={-1}
     >
       <div className="review-head">
         <div className="title-line">
-          <h2>教师复核</h2>
+          <h2>{t("教师复核", "Teacher review")}</h2>
           <span className={`status-pill ${isApproved ? 'confirmed' : ''}`}>
             {isApproved ? <Check size={13} /> : <span className="status-dot" />}
-            {isApproved ? '已确认' : '待复核'}
+            {isApproved ? t("已确认", "Confirmed") : t("待复核", "Awaiting review")}
           </span>
         </div>
       </div>
@@ -561,9 +567,9 @@ export function Review({
         {scoring && (
           <div className="score-card">
             <div>
-              <label htmlFor="teacher-score">本页得分</label>
+              <label htmlFor="teacher-score">{t("本页得分", "Page score")}</label>
               {p.score !== null && (
-                <small>{(p.aid.scoreOrigin && SCORE_ORIGIN[p.aid.scoreOrigin]) || '已保存的教师评分'}</small>
+                <small>{scoreOriginLabel(p.aid.scoreOrigin)}</small>
               )}
             </div>
             <div className="score-field">
@@ -589,30 +595,30 @@ export function Review({
         {showScoreHint && <p id="teacher-score-hint" className="field-error action-hint" role="alert">{scoreHint}</p>}
         <div className="assistant-inline" aria-live="polite">
           <div>
-            <strong>{fixedSuggestion ? '固定演示建议' : '本页建议'}</strong>
+            <strong>{fixedSuggestion ? t("固定演示建议", "Preset suggestions") : t("本页建议", "Page suggestions")}</strong>
             <small>
               {p.aid.decision && (!job || job.basis.attemptId === p.aid.decision.attemptId)
-                ? ACTION_LABEL[p.aid.decision.status]
+                ? reviewLabel(p.aid.decision.status)
                 : job
-                  ? JOB_LABEL[job.status]
-                  : '未生成'}
+                  ? reviewLabel(job.status)
+                  : t("未生成", "No suggestions yet")}
             </small>
           </div>
           <button className="outline compact" type="button" onClick={onAssistant} disabled={!interact}>
-            <Sparkles size={14} /> AI 助手
+            <Sparkles size={14} /> {t("AI 助手", "AI assistant")}
           </button>
         </div>
         <button className="rerun" onClick={onRerun} disabled={!interact || queueActive}>
           <Sparkles size={15} />
-          查看待发送整页
+          {t("查看待发送整页", "Preview pages to send")}
         </button>
         {scoring && p.aid.criterionScores && (
           <details className="score-breakdown">
-            <summary>已采用分项</summary>
+            <summary>{t("已采用分项", "Accepted criterion scores")}</summary>
             <ul>
               {p.aid.criterionScores.map((c) => (
                 <li key={c.id}>
-                  {batch.setup.rubric.find((r) => r.id === c.id)?.label}：{c.points} 分
+                  {batch.setup.rubric.find((r) => r.id === c.id)?.label}{t(`：${c.points} 分`, `: ${c.points} points`)}
                 </li>
               ))}
             </ul>
@@ -620,7 +626,7 @@ export function Review({
         )}
         <div className="marks-head">
           <h3>
-            纸面批注 <small>{String(markCount).padStart(2, '0')}</small>
+            {t("纸面批注", "Paper annotations")} <small>{String(markCount).padStart(2, '0')}</small>
           </h3>
           {scoring && p.scoreSpot && (
             <button
@@ -628,9 +634,9 @@ export function Review({
               type="button"
               disabled={!interact}
               onClick={() => change({ scoreSpot: null })}
-              aria-label="取消纸面落分"
+              aria-label={t("取消纸面落分", "Remove score from paper")}
             >
-              移除落分
+              {t("移除落分", "Remove score placement")}
             </button>
           )}
         </div>
@@ -654,25 +660,26 @@ export function Review({
         </div>
         <details className="teacher-transcript">
           <summary>
-            教师转写{p.aid.transcript && <small> · 已录入</small>}
+            {t("教师转写", "Teacher transcript")}{p.aid.transcript && <small> {t("· 已录入", "· Recorded")}</small>}
           </summary>
           <textarea
-            aria-label="教师转写"
+            aria-label={t("教师转写", "Teacher transcript")}
             rows={5}
             maxLength={8000}
             value={p.aid.transcript}
             disabled={!interact}
             onChange={(e) => change({ aid: { ...p.aid, transcript: e.target.value } })}
-            placeholder="录入转写内容（仅工作台）"
+            placeholder={t("录入转写内容（仅工作台）", "Enter a transcript for the workbench.")}
           />
         </details>
         <label className="overall">
-          整页评语 <small>仅工作台</small>
+          {t('工作台备注', 'Workbench notes')}
           <textarea
+            aria-label={t('工作台备注', 'Workbench notes')}
             rows={2}
             value={p.comment}
             maxLength={300}
-            placeholder="填写评语"
+            placeholder={t("填写工作台备注", "Add a workbench note")}
             disabled={!interact}
             onChange={(e) => change({ comment: e.target.value })}
           />
@@ -683,7 +690,7 @@ export function Review({
         {isApproved ? (
           <div className="approval-actions">
             <button className="outline compact" type="button" disabled={!interact} onClick={onReopen}>
-              重新打开
+              {t("重新打开", "Reopen")}
             </button>
             <button
               className="primary"
@@ -691,7 +698,7 @@ export function Review({
               onClick={next}
               disabled={batch.pages.every((v) => approved(v, batch))}
             >
-              <CheckCheck size={16} /> 下一待复核页
+              <CheckCheck size={16} /> {t("下一待复核页", "Next page to review")}
             </button>
           </div>
         ) : (
@@ -703,7 +710,7 @@ export function Review({
             aria-describedby={hintAtField ? 'teacher-score-hint' : approvalHint ? 'approval-hint' : undefined}
             disabled={!interact || !ready}
           >
-            <Check size={19} /> 确认本页
+            <Check size={19} /> {t("确认本页", "Confirm page")}
           </button>
         )}
       </div>
@@ -766,7 +773,7 @@ export function Modal({
       <div className="modal-inner">
         <header>
           <h2>{name}</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="关闭">
+          <button type="button" className="icon-button" onClick={onClose} aria-label={t("关闭", "Close")}>
             <X size={20} />
           </button>
         </header>

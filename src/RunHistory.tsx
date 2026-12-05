@@ -1,21 +1,23 @@
+import { displaySystemMessage, t } from './i18n';
 import { amountLabel, formatUSD } from './billing';
 import { RequestCost } from './RequestCost';
 import { effortLabel } from './responses';
 import type { Batch, Run } from './types';
-const decisionLabels = { adopted: '已采用', rejected: '已退回', manual: '人工处理' };
+import { decisionReason, reviewLabel } from './reviewLabels';
 function regionText(run: Run) {
-  if (run.inputScope === 'whole-page') return run.maskCount ? `整页 · 遮挡 ${run.maskCount} 处` : '整页';
-  if (!run.setup?.region) return '旧版未记录';
+  if (run.inputScope === 'whole-page') return run.maskCount ? t(`整页 · 遮挡 ${run.maskCount} 处`, `Full page · ${run.maskCount} masked area(s)`) : t("整页", "Full page");
+  if (!run.setup?.region) return t("旧版未记录", "Not recorded in this version");
   const { x, y, x2, y2 } = run.setup.region;
   const percent = (n: number) => Math.round(n * 1000) / 10 + '%';
-  return '左 ' + percent(x) + ' · 上 ' + percent(y) + ' · 右 ' + percent(x2) + ' · 下 ' + percent(y2);
+  return t(`左 ${percent(x)} · 上 ${percent(y)} · 右 ${percent(x2)} · 下 ${percent(y2)}`,
+    `Left ${percent(x)} · Top ${percent(y)} · Right ${percent(x2)} · Bottom ${percent(y2)}`);
 }
 function describeUsage(run: Run) {
   const usage = run.usage ?? run.result?.usage;
-  if (usage) return '输入 ' + usage.input + ' / 输出 ' + usage.output + ' tokens';
-  if (run.sent === true) return '已发送，未获得用量回执，费用未知。';
-  if (run.sent === false) return '未发送。';
-  return '未获得用量';
+  if (usage) return t(`输入 ${usage.input} / 输出 ${usage.output} tokens`, `Input ${usage.input} / output ${usage.output} tokens`);
+  if (run.sent === true) return t("已发送，未获得用量回执，费用未知。", "Sent. No usage receipt was returned. Cost unknown.");
+  if (run.sent === false) return t("未发送。", "Not sent.");
+  return t("未获得用量", "No usage receipt");
 }
 export function RunHistory({ batch, index, active }: { batch: Batch; index: number; active: boolean }) {
   const scoring = batch.setup.scoringEnabled !== false;
@@ -25,81 +27,81 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
     return estimate ? [estimate.nanoUSD] : [];
   });
   const status = {
-    queued: '排队中',
-    running: '请求中',
-    cancelled: '已取消',
-    stale: '已过时',
-    failed: '失败',
-    ready: '已返回',
+    queued: t("排队中", "Queued"),
+    running: t("请求中", "Requesting"),
+    cancelled: t("已取消", "Cancelled"),
+    stale: t("已过时", "Out of date"),
+    failed: t("失败", "Failed"),
+    ready: t("已返回", "Returned"),
   };
   return (
     <details className="run-history">
-      <summary>模型批阅记录 · {runs.length} 轮</summary>
-      {!runs.length && <p>本页尚无模型调用记录。</p>}
-      {runs.length > 1 && <p>本页已知费用小计（USD） {amounts.length
-        ? formatUSD(amounts.reduce((sum, n) => sum + n, 0)) : '未能估算'} · 已估算 {amounts.length} / {runs.length} 轮</p>}
+      <summary>{t(`模型批阅记录 · ${runs.length} 轮`, `Model review history · ${runs.length} run${runs.length === 1 ? '' : 's'}`)}</summary>
+      {!runs.length && <p>{t("本页尚无模型调用记录。", "No model requests for this page.")}</p>}
+      {runs.length > 1 && <p>{t('本页已知费用小计（USD）', 'Known page subtotal (USD)')} {amounts.length
+        ? formatUSD(amounts.reduce((sum, n) => sum + n, 0)) : t("未能估算", "Estimate unavailable")} · {t(`已估算 ${amounts.length} / ${runs.length} 轮`, `Estimates for ${amounts.length} / ${runs.length} runs`)}</p>}
       {runs.map((r, i) => (
         <details key={r.basis.attemptId}>
           <summary>
-            第 {i + 1} 轮 · {r.model} ·{' '}
-            {!active && ['queued', 'running'].includes(r.status) ? '此会话未收到结果' : status[r.status]}
+            {t(`第 ${i + 1} 轮`, `Run ${i + 1}`)} · {r.model} ·{' '}
+            {!active && ['queued', 'running'].includes(r.status) ? t("此会话未收到结果", "No result received in this session") : status[r.status]}
             {' · '}{amountLabel(r.usage ?? r.result?.usage)}
           </summary>
           <dl>
-            <dt>模型</dt>
+            <dt>{t("模型", "Model")}</dt>
             <dd>
               {r.model}
               {r.result?.model && r.result.model !== r.model ? ' → ' + r.result.model : ''}
             </dd>
-            <dt>开始时间</dt>
+            <dt>{t("开始时间", "Start time")}</dt>
             <dd>
               {r.startedAt
-                ? new Date(r.startedAt).toLocaleString('zh-CN', { hour12: false })
-                : '旧版未记录'}
+                ? new Date(r.startedAt).toLocaleString(t('zh-CN', 'en-US'), { hour12: false })
+                : t("旧版未记录", "Not recorded in this version")}
             </dd>
-            <dt>教师决定</dt>
+            <dt>{t("教师决定", "Teacher decision")}</dt>
             <dd>
-              {r.decision ? decisionLabels[r.decision.status] + ' · ' + r.decision.reason : '尚未采用'}
+              {r.decision ? reviewLabel(r.decision.status) + ' · ' + decisionReason(r.decision) : t("尚未采用", "Not applied")}
             </dd>
-            <dt>用量</dt>
+            <dt>{t("用量", "Usage")}</dt>
             <dd>{describeUsage(r)}</dd>
             <RequestCost usage={r.usage ?? r.result?.usage} />
           </dl>
           <details>
-            <summary>任务版本与发送记录</summary>
+            <summary>{t("任务版本与发送记录", "Task version and request details")}</summary>
             <dl>
-              <dt>任务</dt>
+              <dt>{t("任务", "Task")}</dt>
               <dd>
-                {r.questionType} · 模板 v{r.basis.contextRevision} · 纸面 v{r.basis.pageRevision} ·{' '}
+                {r.questionType === '英语作文' ? t('英语作文', 'English essay') : r.questionType} · {t('模板', 'Template')} v{r.basis.contextRevision} · {t('纸面', 'Page')} v{r.basis.pageRevision} ·{' '}
                 {r.promptVersion}
               </dd>
-              <dt>{r.inputScope === 'whole-page' ? '发送范围' : '原答题裁片'}</dt>
+              <dt>{r.inputScope === 'whole-page' ? t("发送范围", "Pages sent") : t("原答题裁片", "Original answer crop")}</dt>
               <dd>
                 {regionText(r)} · {r.basis.angle}°
               </dd>
-              <dt>图像 SHA-256</dt>
-              <dd>{r.cropHash ?? '旧版未记录'}</dd>
-              <dt>请求推理强度</dt><dd>{effortLabel(r.reasoningEffort)}</dd>
-              <dt>轮次 ID</dt>
+              <dt>{t("图像 SHA-256", "Image SHA-256")}</dt>
+              <dd>{r.cropHash ?? t("旧版未记录", "Not recorded in this version")}</dd>
+              <dt>{t("请求推理强度", "Requested reasoning effort")}</dt><dd>{effortLabel(r.reasoningEffort)}</dd>
+              <dt>{t("轮次 ID", "Run ID")}</dt>
               <dd>{r.basis.attemptId}</dd>
             </dl>
           </details>
           {r.instructions && (
             <details>
-              <summary>当次系统提示词</summary>
+              <summary>{t("当次系统提示词", "System instructions for this run")}</summary>
               <pre>{r.instructions}</pre>
             </details>
           )}
           {r.setup && (
             <details>
-              <summary>当次题干与评分标准</summary>
+              <summary>{t("当次题干与评分标准", "Task and rubric for this run")}</summary>
               <p>{r.setup.task.title}</p>
               <pre>{r.setup.task.prompt}</pre>
-              {r.setup.task.reviewGuidance && <p>批阅要求 · {r.setup.task.reviewGuidance}</p>}
+              {r.setup.task.reviewGuidance && <p>{t('批阅要求', 'Review guidance')} · {r.setup.task.reviewGuidance}</p>}
               <ul>
                 {scoring && r.setup.scoringEnabled !== false && r.setup.rubric.map((c) => (
                   <li key={c.id}>
-                    {c.label}（{c.weight}） {c.guidance}
+                    {c.label}{t(`（${c.weight}）`, ` (${c.weight})`)} {c.guidance}
                   </li>
                 ))}
               </ul>
@@ -107,9 +109,9 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
           )}
           {r.result && (
             <details>
-              <summary>当次模型建议</summary>
+              <summary>{t("当次模型建议", "Model suggestions for this run")}</summary>
               {scoring && r.setup?.scoringEnabled !== false && <p>
-                建议分数 {r.result.grade?.score ?? '未给分'} / {r.maximum ?? '—'}
+                {t('建议分数', 'Suggested score')} {r.result.grade?.score ?? t("未给分", "No score")} / {r.maximum ?? '—'}
               </p>}
               <pre>{r.result.transcript?.text}</pre>
               {scoring && r.result.grade?.breakdown.map((c) => (
@@ -122,7 +124,7 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
               ))}
             </details>
           )}
-          {r.error && <p>{r.error}</p>}
+          {r.error && <p>{displaySystemMessage(r.error)}</p>}
         </details>
       ))}
     </details>

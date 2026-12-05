@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { responseUsage, type Usage } from './billing.ts';
 
 export type GradeProgress =
@@ -59,9 +60,9 @@ function visibleOutputMeter(report?: (progress: GradeProgress) => void) {
   };
 }
 
-const interrupted = () => new ReviewResponseError('流式响应中断，未收到终态回执。已发送的请求仍可能计费。');
+const interrupted = () => new ReviewResponseError(t('流式响应中断，未收到终态回执。已发送的请求仍可能计费。', 'The response stream ended before a final receipt arrived. The request may still incur charges.'));
 const malformed = (response?: unknown) =>
-  new ReviewResponseError('流式响应格式无效，请核对此轮用量。', responseUsage(response));
+  new ReviewResponseError(t('流式响应格式无效，请核对此轮用量。', 'The response stream has an invalid format. Check usage for this request.'), responseUsage(response));
 
 // The terminal response alone supplies the grade, transcript and receipt. A closing
 // socket, [DONE], or output_text.done cannot substitute for that envelope.
@@ -111,7 +112,7 @@ export async function readResponseStream(
         if (!event.response || event.response.status !== event.type.slice('response.'.length)) throw malformed(event.response);
         return event.response;
       case 'error':
-        throw new ReviewResponseError('服务报告流式请求失败，请核对此轮用量。', responseUsage(event.response));
+        throw new ReviewResponseError(t('服务报告流式请求失败，请核对此轮用量。', 'The service reported a streaming failure. Check usage for this request.'), responseUsage(event.response));
     }
   }
 

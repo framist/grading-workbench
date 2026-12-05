@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import './page-range.css';
 
@@ -86,20 +87,20 @@ export function PageRangePicker({ children, count, current, preview, selected, p
 
   return (
     <fieldset className="page-range-picker" disabled={disabled}>
-      <legend>批阅页码</legend>
+      <legend>{t('批阅页码', 'Pages to review')}</legend>
       <div className="range-toolbar">
-        <div className="range-count">共 {count} 页 · <strong aria-live="polite">已选 {selected.length} 页</strong></div>
+        <div className="range-count">{t(`共 ${count} 页`, `${count} page${count === 1 ? '' : 's'}`)} · <strong aria-live="polite">{t(`已选 ${selected.length} 页`, `${selected.length} selected`)}</strong></div>
         <div className="range-shortcuts">
           <button type="button" onClick={() => {
             anchor.current = { index: current, include: true };
             onSelect([current]);
             onPreview(current);
-          }}>仅当前页</button>
-          <button type="button" onClick={() => setRange(pending)}>全部待处理页</button>
-          <button type="button" disabled={!selected.length} onClick={() => setRange([])}>清空</button>
+          }}>{t('仅当前页', 'Current page only')}</button>
+          <button type="button" onClick={() => setRange(pending)}>{t('全部待处理页', 'All pending pages')}</button>
+          <button type="button" disabled={!selected.length} onClick={() => setRange([])}>{t('清空', 'Clear')}</button>
         </div>
       </div>
-      <p className="range-instructions">点页码选取或取消。<span>拖动可连续选页，方向键可翻页预览。</span></p>
+      <p className="range-instructions">{t('点页码选取或取消。', 'Click a page number to select or deselect it.')}<span>{t('拖动可连续选页，方向键可翻页预览。', 'Drag to select a range. Use the arrow keys to preview pages.')}</span></p>
       <div className="range-pages" ref={grid} onPointerDown={beginDrag} onPointerMove={moveDrag}
         onPointerUp={() => { suppressClick.current = !!drag.current?.moved; drag.current = null; }}
         onPointerCancel={() => { if (drag.current?.moved) onSelect(drag.current.base); drag.current = null; }}
@@ -114,8 +115,9 @@ export function PageRangePicker({ children, count, current, preview, selected, p
         {Array.from({ length: count }, (_, i) => (
           <label key={i} className="range-page" data-page-index={i} data-select-index={i}
             data-selected={selected.includes(i)} data-preview={preview === i} data-current={current === i}
-            title={`第 ${i + 1} 页${current === i ? ' · 当前工作页' : ''}${preview === i ? ' · 正在预览' : ''}`}>
-            <input type="checkbox" aria-label={`选择第 ${i + 1} 页`} aria-current={current === i ? 'page' : undefined}
+            title={t(`第 ${i + 1} 页${current === i ? ' · 当前工作页' : ''}${preview === i ? ' · 正在预览' : ''}`,
+              `Page ${i + 1}${current === i ? ' · Current work page' : ''}${preview === i ? ' · Previewing' : ''}`)}>
+            <input type="checkbox" aria-label={t(`选择第 ${i + 1} 页`, `Select page ${i + 1}`)} aria-current={current === i ? 'page' : undefined}
               checked={selected.includes(i)}
               onChange={e => selectOne(i, e.nativeEvent instanceof MouseEvent && e.nativeEvent.shiftKey)}
               onKeyDown={e => {
@@ -130,10 +132,10 @@ export function PageRangePicker({ children, count, current, preview, selected, p
         ))}
       </div>
       <div className="range-viewer">
-        <label>预览页码 <input type="number" min={1} max={count} value={preview + 1}
+        <label>{t('预览页码', 'Preview page')} <input type="number" min={1} max={count} value={preview + 1}
           onFocus={e => e.currentTarget.select()}
           onChange={e => { const n = e.currentTarget.valueAsNumber; if (Number.isInteger(n) && n >= 1 && n <= count) onPreview(n - 1); }} /></label>
-        <span> / {count} · 工作页 {current + 1}</span>
+        <span> / {count} · {t(`工作页 ${current + 1}`, `Working on page ${current + 1}`)}</span>
         {children}
       </div>
     </fieldset>

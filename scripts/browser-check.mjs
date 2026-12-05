@@ -5,6 +5,7 @@ import {verifyBlockerHints} from './blockers-browser.mjs';
 import {verifyProofreadingTools} from './proofreading-browser.mjs';
 import {verifyRangeGestures} from './range-browser.mjs';
 import {verifyMotion} from './motion-browser.mjs';
+import {verifySiteSettings} from './settings-browser.mjs';
 import {verifyTemplateFlow,verifyFeedbackFlow} from './template-browser.mjs';
 
 import assert from 'node:assert/strict';
@@ -311,6 +312,7 @@ try {
   browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
   const root=origin+prefix;
   const cases = {
+    settings: () => verifySiteSettings({browser,origin,root,output}),
     blockers: () => verifyBlockerHints({browser,origin,root,output}),
     motion: () => verifyMotion({browser,origin,root}),
     desk: () => verifyDesk(browser,root),
@@ -333,7 +335,7 @@ try {
   }
   if (!names.length) {
     const files=['home-desktop.png','home-320.png','home-390.png','batch-directory-390.png','assistant-390.png',
-      'approved-whole-page-390.png','whole-page-adopted-mark.png','teacher-review-390.png','layout-geometry.json',
+      'site-settings-en-320.png','approved-whole-page-390.png','whole-page-adopted-mark.png','teacher-review-390.png','layout-geometry.json',
       'annotated.pdf','red.pdf','calibration.pdf','mixed.pdf','mixed-red.pdf','mock-audit.json','template-mock-audit.json',
       'queue-stream-desktop.png','queue-stream-mobile.png','queue-paper-mobile.png','queue-wire-check.json'];
     const artifacts=Object.fromEntries(await Promise.all(files.map(async name => [

@@ -1,3 +1,4 @@
+import { getLocale, instructionsForLanguage, t } from './i18n.ts';
 import { useRef, type RefObject } from 'react';
 import type { ApiConfig } from './ApiPanels';
 import type { Desk } from './useDesk';
@@ -10,7 +11,7 @@ import { FULL_PAGE, pageImageHash, pageInputKey } from './pageInput';
 import { displayAngle } from './model';
 import { reviseSetup } from './assistance';
 
-const changed = () => new Error('批次、模板或 API 配置已改变，请重新预览并起草。');
+const changed = () => new Error(t('批次、模板或 API 配置已改变，请重新预览并起草。', 'The batch, template, or API settings have changed. Preview the inputs and draft again.'));
 const hashText = (s: string) => digest(new TextEncoder().encode(s).buffer);
 export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) {
   const pending = useRef<AbortController | null>(null);
@@ -64,6 +65,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
     try {
       const cropHash = source.crop ? await pageImageHash(source.crop.image) : null;
       const reasoningEffort = requestEffort(credentials.model, credentials.reasoningEffort);
+      const language = getLocale();
       const inputHash = await hashText(
         JSON.stringify({
           cropHash,
@@ -74,7 +76,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
           answerRegion: source.answerRegion,
           model: credentials.model,
           reasoningEffort,
-          promptVersion: TEMPLATE_PROMPT_VERSION,
+          language, promptVersion: TEMPLATE_PROMPT_VERSION,
         }),
       );
       if (!(await desk.flush()) || !live()) throw changed();
@@ -85,7 +87,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
         reasoningEffort,
         startedAt: new Date().toISOString(),
         promptVersion: TEMPLATE_PROMPT_VERSION,
-        instructions: source.scoringEnabled === false ? taskOnlyInstructions : templateInstructions,
+        instructions: instructionsForLanguage(source.scoringEnabled === false ? taskOnlyInstructions : templateInstructions, language),
         pageIndex: index,
         sourceHash: doc.id,
         instance: batch.instance,
@@ -114,7 +116,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       expectedBatch = desk.live.current!.batch;
       if (!(await desk.flush()) || !live()) throw changed();
       const result = await draftTemplate(credentials.key, source, {
-        signal, model: credentials.model, reasoningEffort: credentials.reasoningEffort,
+        signal, language, model: credentials.model, reasoningEffort: credentials.reasoningEffort,
       });
       if (!live()) throw new ReviewResponseError(changed().message, result.usage);
       if (!finish({ status: 'ready', usage: result.usage, model: result.model, draft: result.draft }))
@@ -135,7 +137,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
           live()
             ? {
                 status: 'failed',
-                error: e instanceof Error ? e.message : '起草失败，请重试。',
+                error: e instanceof Error ? e.message : t('起草失败，请重试。', 'Drafting failed. Try again.'),
                 usage: e instanceof ReviewResponseError ? e.usage : null,
               }
             : { status: 'cancelled', usage: e instanceof ReviewResponseError ? e.usage : null },
@@ -153,7 +155,8 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
     const over = b.pages.find((p) => p.score !== null && p.score > max);
     if (over)
       throw new Error(
-        '第 ' + (over.sourceIndex + 1) + ' 页已有分数超过新满分，请调整满分或先复核该页。',
+        t(`第 ${over.sourceIndex + 1} 页已有分数超过新满分，请调整满分或先复核该页。`,
+          `The existing score on page ${over.sourceIndex + 1} exceeds the new maximum. Adjust the maximum or review that page first.`),
       );
     const next = reviseSetup(b, setup, max);
     const displayTitle = b.kind === 'upload' ? setup.task.title.trim() : b.displayTitle;

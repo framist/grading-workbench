@@ -1,3 +1,5 @@
+import { displaySystemMessage, t } from './i18n';
+import { decisionReason, localEvidenceText, reviewLabel } from './reviewLabels';
 import type { RenderTask } from 'pdfjs-dist';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, ScanLine } from 'lucide-react';
@@ -13,7 +15,7 @@ import type {
   Tool,
 } from './types';
 import { batchReviewSummary, jobDisplay } from './assistance.ts';
-import { approved, displayAngle, displaySize, MARK_KINDS, scoreOk } from './model.ts';
+import { approved, displayAngle, displaySize, MARK_KINDS, scoreOk, toolLabel } from './model.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
 import { needsInkLayout } from './inkLayout.ts';
@@ -21,17 +23,6 @@ import { getInkSurface } from './inkSurface.ts';
 
 type Placement = Region & { kind: Exclude<Tool, 'select'>; label: string };
 
-export const PRIORITY_LABEL = { normal: '正常顺序', review: '建议优先复核', urgent: '优先核对原页' };
-export const QUALITY_LABEL = { ok: '未见明显扫描异常', check: '建议人工检查', poor: '疑似异常' };
-export const JOB_LABEL = {
-  queued: '排队中',
-  running: '生成中',
-  ready: '建议已生成',
-  failed: '生成失败',
-  stale: '建议已过时',
-  cancelled: '已取消',
-};
-export const ACTION_LABEL = { adopted: '已采用', rejected: '已退回', manual: '人工处理' };
 const edges = ['x', 'y', 'x2', 'y2'] as const;
 
 function evidenceTitle(e: ScanReport['evidence'][number]) {
@@ -43,8 +34,8 @@ function EvidenceList({ report }: { report: ScanReport }) {
     <ul className="evidence-list">
       {report.evidence.map((e) => (
         <li key={e.title}>
-          <strong>{evidenceTitle(e)}</strong>
-          <span>{e.detail}</span>
+          <strong>{localEvidenceText(evidenceTitle(e))}</strong>
+          <span>{localEvidenceText(e.detail)}</span>
         </li>
       ))}
     </ul>
@@ -52,12 +43,12 @@ function EvidenceList({ report }: { report: ScanReport }) {
 }
 function scanIssue(report?: ScanReport) {
   if (!report || report.quality === 'ok') return '';
-  if (report.quality === 'poor') return '疑似空白或过暗';
-  if (report.rotationHint === 'check-quarter-turn') return '方向待核对';
-  return (
+  if (report.quality === 'poor') return localEvidenceText('疑似空白或过暗');
+  if (report.rotationHint === 'check-quarter-turn') return t("方向待核对", "Check orientation");
+  return localEvidenceText(
     report.evidence.map(evidenceTitle).find((title) =>
       ['检查对比度与页边', '混合纸面尺寸', '答题框内信号稀少', '实体套印前建议核对'].includes(title),
-    ) ?? '扫描质量待核对'
+    ) ?? "扫描质量待核对"
   );
 }
 
@@ -92,8 +83,8 @@ export function IntakePanel({
     const scan = job?.status === 'ready' ? job.result?.scan : undefined;
     const issue =
       scanIssue(scan) ||
-      (stats.mixed.includes(i) ? '与首页尺寸不同' : '') ||
-      (stats.extremes.includes(i) ? '分数偏离批次中位数' : '');
+      (stats.mixed.includes(i) ? t("与首页尺寸不同", "Different size from page 1") : '') ||
+      (stats.extremes.includes(i) ? t("分数偏离批次中位数", "Score differs from the batch median") : '');
     return { p, job, scan, issue };
   });
   const { job, scan, issue } = pages[index];
@@ -111,7 +102,7 @@ export function IntakePanel({
           disabled={!!queue || (batch.setup.confirmed && !pending)}
         >
           <ScanLine size={16} />
-          {batch.setup.confirmed ? '检查未完成的页' : '先确认任务与模板'}
+          {batch.setup.confirmed ? t("检查未完成的页", "Check remaining pages") : t("先确认任务与模板", "Confirm the task and template first")}
         </button>
         <button
           type="button"
@@ -119,22 +110,23 @@ export function IntakePanel({
           onClick={onRunOne}
           disabled={!!queue || !batch.setup.confirmed || approved(batch.pages[index], batch)}
         >
-          重查当前页
+          {t("重查当前页", "Recheck current page")}
         </button>
         {queue && !onlineQueueActive && (
           <button type="button" className="outline" onClick={onStop}>
-            停止队列
+            {t("停止队列", "Stop queue")}
           </button>
         )}
         <span role="status">
           {queue && !onlineQueueActive
-            ? `正在检查 ${queue.done} / ${queue.total} 页`
-            : `已检查 ${ready} / ${pages.length} 页${failed ? '，失败 ' + failed + ' 页' : ''}`}
+            ? t(`正在检查 ${queue.done} / ${queue.total} 页`, `Checking ${queue.done} / ${queue.total} pages`)
+            : t(`已检查 ${ready} / ${pages.length} 页${failed ? '，失败 ' + failed + ' 页' : ''}`,
+                `Checked ${ready} / ${pages.length} pages${failed ? ', failed: ' + failed : ''}`)}
         </span>
       </div>
       <div className="intake-grid">
         <div>
-          <h3>逐页筛查</h3>
+          <h3>{t("逐页筛查", "Page checks")}</h3>
           <ol className="intake-list">
             {pages.map(({ p, job, scan, issue }, i) => (
               <li key={p.id}>
@@ -144,12 +136,12 @@ export function IntakePanel({
                   onClick={() => onSelect(i)}
                   aria-current={i === index ? 'page' : undefined}
                 >
-                  <strong>第 {i + 1} 页</strong>
+                  <strong>{t(`第 ${i + 1} 页`, `Page ${i + 1}`)}</strong>
                   <small>
-                    {displayAngle(p)}° · {approved(p, batch) ? '已确认' : '待复核'}
+                    {displayAngle(p)}° · {approved(p, batch) ? t("已确认", "Confirmed") : t("待复核", "Awaiting review")}
                   </small>
                   <span className={'assist-priority ' + (issue ? 'review' : 'normal')}>
-                    {issue || (scan ? '已检查' : job ? JOB_LABEL[job.status] : '未检查')}
+                    {issue || (scan ? t("已检查", "Checked") : job ? reviewLabel(job.status) : t("未检查", "Not checked"))}
                   </span>
                 </button>
               </li>
@@ -158,32 +150,32 @@ export function IntakePanel({
         </div>
         <div className="assist-section">
           <h3>
-            第 {index + 1} 页 · {issue || (scan ? '未见明显异常' : '待检查')}
+            {t(`第 ${index + 1} 页`, `Page ${index + 1}`)} · {issue || (scan ? t("未见明显异常", "No issues detected") : t("待检查", "Not checked yet"))}
           </h3>
           {job?.error && (
             <p className="modal-warn" role="status">
-              {job.error}
+              {displaySystemMessage(job.error)}
             </p>
           )}
           <div className="assist-actions left">
             <button type="button" className="outline compact" onClick={() => onViewPage(index)}>
-              查看第 {index + 1} 页 <ArrowRight size={14} />
+              {t(`查看第 ${index + 1} 页`, `View page ${index + 1}`)} <ArrowRight size={14} />
             </button>
             {scan && (
               <button type="button" className="outline compact" onClick={onReview}>
-                查看本页建议
+                {t("查看本页建议", "View page suggestions")}
               </button>
             )}
           </div>
           {scan && (
             <details>
-              <summary>本地检查详情</summary>
+              <summary>{t("本地检查详情", "Local check details")}</summary>
               <EvidenceList report={scan} />
             </details>
           )}
           {pages.some((page, i) => i !== index && page.issue) && (
             <div className="aside-topic">
-              <h3>其他待核对的页</h3>
+              <h3>{t("其他待核对的页", "Other pages to check")}</h3>
               <ul className="evidence-list">
                 {pages.map(
                   ({ p, issue }, i) =>
@@ -192,7 +184,7 @@ export function IntakePanel({
                       <li key={p.id}>
                         {issue} ·{' '}
                         <button type="button" className="outline compact" onClick={() => onViewPage(i)}>
-                          查看第 {i + 1} 页
+                          {t(`查看第 ${i + 1} 页`, `View page ${i + 1}`)}
                         </button>
                       </li>
                     ),
@@ -200,7 +192,7 @@ export function IntakePanel({
               </ul>
             </div>
           )}
-          {stats.median !== null && <p className="assist-hint">批次分数中位数 {stats.median}</p>}
+          {stats.median !== null && <p className="assist-hint">{t('批次分数中位数', 'Batch median score')} {stats.median}</p>}
         </div>
       </div>
     </div>
@@ -242,7 +234,7 @@ export function SuggestionPanel(props: SuggestionProps) {
   return (
     <>
       <span className="visually-hidden" role="status">
-        {!props.hasOnlineQueue && job?.status === 'ready' ? `第 ${p.sourceIndex + 1} 页的建议已就绪。` : ''}
+        {!props.hasOnlineQueue && job?.status === 'ready' ? t(`第 ${p.sourceIndex + 1} 页的建议已就绪。`, `Suggestions for page ${p.sourceIndex + 1} are ready.`) : ''}
       </span>
       <PageSuggestions key={round} {...props} />
     </>
@@ -268,7 +260,7 @@ function PageSuggestions({
   const result =
     job?.status === 'ready' && batch.setup.revision === job.basis.contextRevision ? job.result : null;
   const online = !!result && result.provider !== 'offline-assistant-v1';
-  const source = online ? '本轮 AI 建议' : batch.kind === 'demo' ? '合成固定建议' : '本地验页';
+  const source = online ? t("本轮 AI 建议", "AI suggestions for this run") : batch.kind === 'demo' ? t("合成固定建议", "Preset demo suggestions") : t("本地验页", "Local page check");
   const decision = p.aid.decision?.contextRevision === batch.setup.revision ? p.aid.decision : null;
   const decidedThisRound = !!decision && (!job || decision.attemptId === job.basis.attemptId);
   const frozen = approved(p, batch);
@@ -293,9 +285,11 @@ function PageSuggestions({
       : result?.ink.filter(({mark}) => existing.has(mark.id)) ?? [],
     [usable, marksToAdd, selectedInk, capacity, result, existing]);
   const score = usable && scoreAvailable && (draft.score ?? true);
+  const canPlaceScore = usable && batch.setup.scoringEnabled !== false && !!result?.scoreSpot &&
+    !p.scoreSpot && (score || p.score !== null);
   const include = {
     score,
-    scoreSpot: score && !!result?.scoreSpot && !p.scoreSpot && (draft.scoreSpot ?? true),
+    scoreSpot: canPlaceScore && (draft.scoreSpot ?? true),
     transcript: usable && transcriptAvailable && (draft.transcript ?? true),
     intake: usable && (draft.intake ?? false),
     ink: usable ? previewInk.map(({mark}) => mark.id) : [],
@@ -308,14 +302,14 @@ function PageSuggestions({
     setDraft(next);
     if (attempt) drafts.set(pageKey, { attempt, draft: next });
   }
-  const selected = include.intake || include.score || include.transcript || include.ink.length > 0;
+  const selected = include.intake || include.score || include.scoreSpot || include.transcript || include.ink.length > 0;
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const [needsReason, setNeedsReason] = useState(false);
-  const adoptionHint = !selected ? '请勾选要采用的建议，或选择保留人工批阅。'
+  const adoptionHint = !selected ? t("请勾选要采用的建议，或选择保留人工批阅。", "Select suggestions to apply, or keep your own review.")
     : include.score && (!humanScore.trim() || !scoreOk(Number(humanScore), batch.maxScore))
-      ? `请填写 0–${batch.maxScore} 分的采用分数，步长 0.5。`
-    : include.transcript && !edited.trim() ? '请补全所选转写，或取消采用转写。'
-    : include.ink.length && !previewReady ? '请在纸面预览中核对所选批注；载入失败时可重试或取消该项。'
+      ? t(`请填写 0–${batch.maxScore} 分的采用分数，步长 0.5。`, `Enter a score from 0 to ${batch.maxScore} in steps of 0.5.`)
+    : include.transcript && !edited.trim() ? t("请补全所选转写，或取消采用转写。", "Complete the selected transcript or deselect it.")
+    : (include.ink.length > 0 || include.scoreSpot) && !previewReady ? t("请在纸面预览中核对所选批注；载入失败时可重试或取消该项。", "Check the selected changes in the page preview. If it fails to load, retry or deselect them.")
     : '';
   const showDecision = !!decision && (decidedThisRound || !result);
   const busy = job?.status === 'queued' || job?.status === 'running';
@@ -343,7 +337,7 @@ function PageSuggestions({
   return (
     <div className="suggestion-pane">
       <div className="assist-heading suggestions-page">
-        <h3>第 {p.sourceIndex + 1} 页</h3>
+        <h3>{t(`第 ${p.sourceIndex + 1} 页`, `Page ${p.sourceIndex + 1}`)}</h3>
         {result && <span className="assist-tag">{source}</span>}
         <button
           type="button"
@@ -351,7 +345,7 @@ function PageSuggestions({
           onClick={onPrev}
           disabled={p.sourceIndex === 0}
         >
-          上页
+          {t("上页", "Previous page")}
         </button>
         <button
           type="button"
@@ -359,29 +353,29 @@ function PageSuggestions({
           onClick={onNext}
           disabled={p.sourceIndex === batch.pages.length - 1}
         >
-          下页
+          {t("下页", "Next page")}
         </button>
       </div>
       {job?.error && (
         <p role="status" className="modal-warn">
-          {job.error}
+          {displaySystemMessage(job.error)}
         </p>
       )}
-      {busy && !hasOnlineQueue && <p role="status">{queue && job ? JOB_LABEL[job.status] : '上次处理已中断，请重试。'}</p>}
+      {busy && !hasOnlineQueue && <p role="status">{queue && job ? reviewLabel(job.status) : t("上次处理已中断，请重试。", "The previous run was interrupted. Retry when ready.")}</p>}
       {showDecision && (
         <p className="modal-good" role="status">
-          <Check size={15} /> {ACTION_LABEL[decision.status]}
-          {decision.reason !== '教师选择人工批阅' && ` · ${decision.reason}`}
+          <Check size={15} /> {reviewLabel(decision.status)}
+          {decision.reason !== '教师选择人工批阅' && ` · ${decisionReason(decision)}`}
         </p>
       )}
-      {frozen && <p className="assist-hint">本页已确认，回到教师复核可重新打开。</p>}
+      {frozen && <p className="assist-hint">{t("本页已确认，回到教师复核可重新打开。", "This page is confirmed. Reopen it in Teacher review.")}</p>}
       {!result && !frozen && !busy && (
         <p>
           {!batch.setup.confirmed
-            ? '先确认本批次任务。'
+            ? t("先确认本批次任务。", "Confirm the batch task first.")
             : batch.kind === 'demo'
-              ? '查看这页的固定建议，或用自己的 Key 重新批阅。'
-              : '使用 AI 助手批阅所选整页，也可以保留人工批阅。'}
+              ? t("查看这页的固定建议，或用自己的 Key 重新批阅。", "View the preset suggestions, or use your API key to review this page again.")
+              : t("使用 AI 助手批阅所选整页，也可以保留人工批阅。", "Review the selected pages with the AI assistant, or keep your own review.")}
         </p>
       )}
       {!frozen && !(hasOnlineQueue && queue) && (
@@ -394,14 +388,14 @@ function PageSuggestions({
           >
             <ScanLine size={16} />
             {!batch.setup.confirmed
-              ? '打开任务与模板'
+              ? t("打开任务与模板", "Open task and template")
               : batch.kind === 'demo'
-                ? '生成本页离线建议'
-                : '本地检查这页'}
+                ? t("生成本页离线建议", "Generate offline suggestions for this page")
+                : t("本地检查这页", "Check this page locally")}
           </button>
           {queue && !hasOnlineQueue && (
             <button type="button" className="outline" onClick={onStop}>
-              停止队列
+              {t("停止队列", "Stop queue")}
             </button>
           )}
         </div>
@@ -409,16 +403,16 @@ function PageSuggestions({
       {notes && notes.length > 0 && (
         <ul className="proposal-notes">
           {notes.map((n, i) => (
-            <li key={i}>{n}</li>
+            <li key={i}>{online ? n : localEvidenceText(n)}</li>
           ))}
         </ul>
       )}
       {batch.setup.scoringEnabled !== false && result?.grade && (
-        <section className="assist-section" aria-label="分数与分项依据">
+        <section className="assist-section" aria-label={t("分数与分项依据", "Score and supporting evidence")}>
           <div className="assist-heading">
-            <h3>分数与分项依据</h3>
+            <h3>{t("分数与分项依据", "Score and supporting evidence")}</h3>
             <strong>
-              建议 {result.grade.score} / {batch.maxScore}
+              {t('建议', 'Suggested')} {result.grade.score} / {batch.maxScore}
             </strong>
           </div>
           {online && <p>{result.grade.review}</p>}
@@ -443,13 +437,13 @@ function PageSuggestions({
                 checked={include.score}
                 onChange={() => toggle('score')}
               />
-              采用分数{p.score !== null ? `（已有教师分数 ${p.score}）` : ''}
+              {t("采用分数", "Use suggested score")}{p.score !== null ? t(`（已有教师分数 ${p.score}）`, ` (teacher score: ${p.score})`) : ''}
             </label>
             {scoreAvailable && (
               <input
                 className="suggested-score"
                 type="number"
-                aria-label="采用分数值"
+                aria-label={t("采用分数值", "Score to apply")}
                 value={humanScore}
                 min="0"
                 max={batch.maxScore}
@@ -459,28 +453,29 @@ function PageSuggestions({
               />
             )}
           </div>
-          {scoreAvailable && result.scoreSpot && !p.scoreSpot && (
+          {result.scoreSpot && !p.scoreSpot && (
             <label className="assist-check">
               <input
                 type="checkbox"
-                disabled={!usable || !include.score}
-                checked={include.score && include.scoreSpot}
+                disabled={!canPlaceScore}
+                checked={include.scoreSpot}
                 onChange={() => toggle('scoreSpot')}
               />
-              在样张的分数格落下该分数
+              {online ? t('采用建议的纸面落分位置', 'Use suggested score position')
+                : t('在样张的分数格落下该分数', 'Place the score in the sample score box')}
             </label>
           )}
         </section>
       )}
-      {!!result?.ink.length && (
-        <section className="assist-section" aria-label="原位批注">
+      {result && (result.ink.length > 0 || (batch.setup.scoringEnabled !== false && result.grade && result.scoreSpot)) && (
+        <section className="assist-section" aria-label={t("原位批注", "On-page suggestions")}>
           <div className="assist-heading">
-            <h3>原位批注</h3>
-            <span>{result.ink.length} 条建议</span>
+            <h3>{result.ink.length ? t("原位批注", "On-page suggestions") : t("纸面落分预览", "Score placement preview")}</h3>
+            <span>{result.ink.length > 0 && t(`${result.ink.length} 条建议`, `${result.ink.length} suggestion${result.ink.length === 1 ? '' : 's'}`)}</span>
           </div>
           <InkPreview doc={doc} p={p} ink={previewInk} max={batch.maxScore}
             score={batch.setup.scoringEnabled === false ? null :
-              (include.score && scoreOk(Number(humanScore), batch.maxScore) ? Number(humanScore) : p.score)}
+              (include.score && humanScore.trim() && scoreOk(Number(humanScore), batch.maxScore) ? Number(humanScore) : p.score)}
             scoreSpot={batch.setup.scoringEnabled === false ? null : include.scoreSpot ? result.scoreSpot : p.scoreSpot}
             onReady={setPreviewReady} />
           {result.ink.map(({ mark, reason }) => (
@@ -497,24 +492,24 @@ function PageSuggestions({
               />
               <span>
                 <strong>
-                  {MARK_KINDS[mark.kind]} · {mark.excerpt || mark.label || '笔迹'}
+                  {toolLabel(mark.kind)} · {mark.excerpt || mark.label || t("笔迹", "Mark")}
                 </strong>
                 <small>
                   {reason}
-                  {existing.has(mark.id) ? '（已在纸面）' : ''}
+                  {existing.has(mark.id) ? t("（已在纸面）", " (already on paper)") : ''}
                 </small>
               </span>
             </label>
           ))}
           {marksToAdd.length > capacity && (
-            <p className="modal-warn">本页还可添加 {capacity} 条批注，可取消已选项后改选。</p>
+            <p className="modal-warn">{t(`本页还可添加 ${capacity} 条批注，可取消已选项后改选。`, `Room for ${capacity} more annotations. Deselect an item to choose another.`)}</p>
           )}
         </section>
       )}
       {result?.transcript && (
         <section className="assist-section">
           <div className="assist-heading">
-            <h3>作答转写</h3>
+            <h3>{t("作答转写", "Response transcript")}</h3>
           </div>
           <label className="assist-check">
             <input
@@ -523,12 +518,12 @@ function PageSuggestions({
               checked={include.transcript}
               onChange={() => toggle('transcript')}
             />
-            采用并核对转写{p.aid.transcript ? '（已有教师转写）' : ''}
+            {t("采用并核对转写", "Use and verify transcript")}{p.aid.transcript ? t("（已有教师转写）", " (teacher transcript already recorded)") : ''}
           </label>
           <textarea
             className="transcript-box"
             readOnly={!usable || !include.transcript}
-            aria-label="建议转写"
+            aria-label={t("建议转写", "Suggested transcript")}
             rows={3}
             maxLength={8000}
             value={edited}
@@ -538,7 +533,7 @@ function PageSuggestions({
       )}
       {result && (
         <details className="assist-section" open={!hasContent || undefined}>
-          <summary>纸面检查 · {QUALITY_LABEL[result.scan.quality]}</summary>
+          <summary>{t('纸面检查', 'Page check')} · {reviewLabel(result.scan.quality)}</summary>
           <EvidenceList report={result.scan} />
           <label className="assist-check">
             <input
@@ -547,14 +542,14 @@ function PageSuggestions({
               checked={include.intake}
               onChange={() => toggle('intake')}
             />
-            采用验页提醒，继续人工核对
+            {t("采用验页提醒，继续人工核对", "Keep the page-check reminder for manual review")}
           </label>
         </details>
       )}
       {batch.setup.confirmed && !frozen && !showDecision && (
         <>
           <label className="reason-label">
-            备注或处理理由
+            {t("备注或处理理由", "Note or reason")}
             <textarea
               maxLength={300}
               rows={1}
@@ -563,10 +558,10 @@ function PageSuggestions({
               ref={reasonField}
               aria-invalid={needsReason && !reason.trim()}
               aria-describedby={needsReason && !reason.trim() ? 'reject-hint' : undefined}
-              placeholder="退回时请填写理由"
+              placeholder={t("退回时请填写理由", "Give a reason when rejecting suggestions")}
             />
           </label>
-          {needsReason && !reason.trim() && <p id="reject-hint" className="assist-hint action-hint" role="alert">请填写退回理由。</p>}
+          {needsReason && !reason.trim() && <p id="reject-hint" className="assist-hint action-hint" role="alert">{t("请填写退回理由。", "Enter a reason for rejecting the suggestions.")}</p>}
           {usable && adoptionHint && <p id="adoption-hint" className="assist-hint action-hint" role="status">{adoptionHint}</p>}
           <footer className="assist-actions assistant-apply">
             <button
@@ -574,7 +569,7 @@ function PageSuggestions({
               className="outline"
               onClick={() => decide('manual', { reason: reason.trim() || '教师选择人工批阅' })}
             >
-              保留人工批阅
+              {t("保留人工批阅", "Keep teacher review")}
             </button>
             {result && (
               <button
@@ -587,7 +582,7 @@ function PageSuggestions({
                   reasonField.current?.focus();
                 }}
               >
-                退回本页建议
+                {t("退回本页建议", "Reject page suggestions")}
               </button>
             )}
             {result && (
@@ -599,7 +594,7 @@ function PageSuggestions({
                 onClick={adopt}
               >
                 <Check size={16} />
-                采用所选项
+                {t("采用所选项", "Apply selected items")}
               </button>
             )}
           </footer>
@@ -608,7 +603,7 @@ function PageSuggestions({
       {(showDecision || frozen) && (
         <footer className="assist-actions">
           <button type="button" className="primary" onClick={onClose}>
-            回到教师复核 <ArrowRight size={16} />
+            {t("回到教师复核", "Back to teacher review")} <ArrowRight size={16} />
           </button>
         </footer>
       )}
@@ -650,36 +645,36 @@ export function CoordinatesPanel({ kind, scoringEnabled, onPlace }: { kind: Tool
         onPlace(s);
       }}
     >
-      <p>从纸面左上角起，输入批注的横向和纵向百分比。</p>
+      <p>{t("从纸面左上角起，输入批注的横向和纵向百分比。", "Enter coordinates as percentages from the top-left corner of the page.")}</p>
       <label>
-        工具
+        {t("工具", "Tool")}
         <select
-          aria-label="坐标批注工具"
+          aria-label={t("坐标批注工具", "Annotation tool")}
           value={mark.kind}
           onChange={(e) => setMark({ ...mark, kind: e.target.value as Placement['kind'] })}
         >
-          {Object.entries(scoringEnabled ? { ...MARK_KINDS, score: '落分' } : MARK_KINDS).map(([k, v]) => (
+          {Object.keys(scoringEnabled ? { ...MARK_KINDS, score: true } : MARK_KINDS).map((k) => (
             <option key={k} value={k}>
-              {v}
+              {toolLabel(k as Placement['kind'])}
             </option>
           ))}
         </select>
       </label>
       <div className="region-inputs">
-        {number('起点横向 %', 'x')}
-        {number('起点纵向 %', 'y')}
+        {number(t("起点横向 %", "Start X (%)"), 'x')}
+        {number(t("起点纵向 %", "Start Y (%)"), 'y')}
         {mark.kind !== 'score' && mark.kind !== 'caret' && (
           <>
-            {number('终点横向 %', 'x2')}
-            {number('终点纵向 %', 'y2')}
+            {number(t("终点横向 %", "End X (%)"), 'x2')}
+            {number(t("终点纵向 %", "End Y (%)"), 'y2')}
           </>
         )}
       </div>
       {['note', 'caret', 'refine', 'underline'].includes(mark.kind) && (
         <label>
-          {mark.kind === 'caret' ? '插入的文字' : '纸面文字'}
+          {mark.kind === 'caret' ? t("插入的文字", "Text to insert") : t("纸面文字", "Text on paper")}
           <input
-            aria-label="坐标批注文字"
+            aria-label={t("坐标批注文字", "Annotation text")}
             maxLength={120}
             value={mark.label}
             onChange={(e) => setMark({ ...mark, label: e.target.value })}
@@ -689,7 +684,7 @@ export function CoordinatesPanel({ kind, scoringEnabled, onPlace }: { kind: Tool
       )}
       <footer className="assist-actions">
         <button className="primary" type="submit">
-          <Check size={16} /> 添加到当前页
+          <Check size={16} /> {t("添加到当前页", "Add to current page")}
         </button>
       </footer>
     </form>
@@ -800,27 +795,27 @@ function InkPreview({
   return (
     <figure className="assist-proposal-preview">
       <label>
-        预览批注位置
+        {t("预览批注位置", "Preview annotation location")}
         <select value={focus} onChange={(event) => setFocus(event.target.value)}>
-          <option value="">整页</option>
+          <option value="">{t("整页", "Full page")}</option>
           {ink.map(({ mark }, i) => (
             <option key={mark.id} value={mark.id}>
-              第 {i + 1} 条 · {MARK_KINDS[mark.kind]}{paperHints.has(mark.id) && ` · ${paperHints.get(mark.id)}`}
+              {t(`第 ${i + 1} 条`, `Suggestion ${i + 1}`)} · {toolLabel(mark.kind)}{paperHints.has(mark.id) && ` · ${localEvidenceText(paperHints.get(mark.id)!)}`}
             </option>
           ))}
         </select>
       </label>
-      {paper && !error && <canvas ref={preview} aria-label="原位批注预览" />}
-      {paper && paperHints.size > 0 && <figcaption>词旁留白不足时，先将改词排在同一行页边。完整建议见下方逐条说明。</figcaption>}
+      {paper && !error && <canvas ref={preview} aria-label={t("原位批注预览", "On-page annotation preview")} />}
+      {paper && paperHints.size > 0 && <figcaption>{t("词旁留白不足时，先将改词排在同一行页边。完整建议见下方逐条说明。", "When a correction cannot fit beside the word, look in the margin on the same line. See the suggestions below for details.")}</figcaption>}
       {error ? (
         <div role="status">
-          原稿预览加载失败。{' '}
+          {t("原稿预览加载失败。", "The original page preview could not be loaded.")}{' '}
           <button type="button" className="outline compact" onClick={() => setAttempt((v) => v + 1)}>
-            重新加载预览
+            {t("重新加载预览", "Reload preview")}
           </button>
         </div>
       ) : (
-        !paper && <span role="status">正在加载原稿…</span>
+        !paper && <span role="status">{t("正在加载原稿…", "Loading original page…")}</span>
       )}
     </figure>
   );

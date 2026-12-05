@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { MAX_REVIEW_PARALLELISM } from './reviewQueue';
 
 export function ParallelismSelect({ pages, value, onChange }: {
@@ -9,7 +10,7 @@ export function ParallelismSelect({ pages, value, onChange }: {
   if (limit < 2) return null;
   return (
     <label className="parallelism-field">
-      并行页数
+      {t('并行页数', 'Pages in parallel')}
       <select value={Math.min(value, limit)} onChange={e => onChange(Number(e.currentTarget.value))}>
         {Array.from({length: limit}, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
       </select>

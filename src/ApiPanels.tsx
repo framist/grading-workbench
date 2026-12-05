@@ -1,3 +1,4 @@
+import { displaySystemMessage, t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, KeyRound, ScanLine } from 'lucide-react';
 import { approved } from './model.ts';
@@ -22,10 +23,12 @@ export function ConnectionPanel({
   config,
   onSave,
   onClear,
+  allowPreferencesOnly = false,
 }: {
   config: ApiConfig;
   onSave: (c: ApiConfig) => void;
   onClear: () => void;
+  allowPreferencesOnly?: boolean;
 }) {
   const [key, setKey] = useState(config.key);
   const [model, setModel] = useState(config.model);
@@ -56,8 +59,12 @@ export function ConnectionPanel({
   const keyInvalid = /\s/.test(key.trim());
   const modelInvalid = !!model.trim() && (!validModel(model.trim()) || model.trim() === key.trim());
   const valid = !!key.trim() && !!model.trim() && !keyInvalid && !modelInvalid;
-  const missingConfig = !key.trim() ? '请填写个人项目 Key 后启用。'
-    : !model.trim() ? '请填写 OpenAI 模型 ID 后启用。' : '';
+  const saveWithoutKey = allowPreferencesOnly && !config.key && !key.trim();
+  const canSave = valid || (saveWithoutKey && !!model.trim() && !modelInvalid);
+  const missingConfig = allowPreferencesOnly && config.key && !key.trim()
+    ? t('要移除现有 Key，请点「断开并清除 Key」。', 'Use “Disconnect and clear key” to remove the saved key.')
+    : !key.trim() && !saveWithoutKey ? t('请填写个人项目 Key 后启用。', 'Enter your project API key to enable the connection.')
+    : !model.trim() ? t('请填写 OpenAI 模型 ID 后启用。', 'Enter an OpenAI model ID to continue.') : '';
 
   async function test() {
     invalidate();
@@ -79,11 +86,11 @@ export function ConnectionPanel({
       className="setup-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) onSave({ key: key.trim(), model: model.trim(), reasoningEffort: effort });
+        if (canSave) onSave({ key: key.trim(), model: model.trim(), reasoningEffort: effort });
       }}
     >
       <label className="reason-label">
-        个人项目 Key
+        {t('个人项目 Key', 'Project API key')}
         <input
           type="password"
           autoComplete="off"
@@ -101,14 +108,14 @@ export function ConnectionPanel({
       </label>
       {keyInvalid && (
         <p id="key-validation" role="alert">
-          Key 中含有空格，请重新粘贴。
+          {t('Key 中含有空格，请重新粘贴。', 'The key contains spaces. Paste it again.')}
         </p>
       )}
       <p className="assist-hint" id="key-memory">
-        Key 仅存在本标签页内存中，刷新即清除。
+        {t('Key 仅存在本标签页内存中，刷新即清除。', 'The key stays in this tab’s memory and clears when you refresh.')}
       </p>
       <label className="reason-label">
-        OpenAI 模型 ID
+        {t('OpenAI 模型 ID', 'OpenAI model ID')}
         <input
           autoComplete="off"
           autoCapitalize="none"
@@ -127,12 +134,12 @@ export function ConnectionPanel({
       </label>
       {modelInvalid && (
         <p id="model-validation" role="alert">
-          请填写 OpenAI 模型 ID。此处只接受模型名称。
+          {t('请填写 OpenAI 模型 ID。此处只接受模型名称。', 'Enter an OpenAI model ID. This field accepts only model names.')}
         </p>
       )}
       <label className="reason-label">
-        推理强度
-        <select aria-label="推理强度" value={selectableEffort ? effort : 'auto'} disabled={!selectableEffort}
+        {t('推理强度', 'Reasoning effort')}
+        <select aria-label={t('推理强度', 'Reasoning effort')} value={selectableEffort ? effort : 'auto'} disabled={!selectableEffort}
           onChange={e => {
             const next = e.target.value;
             if (validEffort(next)) {
@@ -142,42 +149,41 @@ export function ConnectionPanel({
             }
           }}>
           {selectableEffort ? <>
-            <option value="medium">中（medium）</option>
-            <option value="high">高（high）</option>
-          </> : <option value="auto">由模型决定</option>}
+            <option value="medium">{t('中（medium）', 'Medium')}</option>
+            <option value="high">{t('高（high）', 'High')}</option>
+          </> : <option value="auto">{t('由模型决定', 'Model default')}</option>}
         </select>
       </label>
       <p className="assist-hint">
         {selectableEffort
-          ? '适用于模板起草和逐页批阅。高强度可能增加用量，每次最多等待 475 秒。'
-          : '目前仅 gpt-6.2-sol 可选推理强度。其他模型沿用服务端默认设置。'}
+          ? t('适用于模板起草和逐页批阅。高强度可能增加用量，每次最多等待 475 秒。', 'Applies to template drafts and page reviews. High effort can use more tokens. Each request may take up to 475 seconds.')
+          : t('目前仅 gpt-6.2-sol 可选推理强度。其他模型沿用服务端默认设置。', 'Reasoning effort is configurable for gpt-6.2-sol. Other models use their provider defaults.')}
       </p>
       <div className="connection-test">
         <button type="button" className="outline" disabled={!valid || testing} onClick={test}>
           <KeyRound size={15} aria-hidden="true" />
-          {testing ? '正在测试…' : '测试连接'}
+          {testing ? t('正在测试…', 'Testing…') : t('测试连接', 'Test connection')}
         </button>
-        <span className="assist-hint">仅向 OpenAI 查询模型信息，无需发送卷面。</span>
+        <span className="assist-hint">{t('仅向 OpenAI 查询模型信息，无需发送卷面。', 'This checks model information with OpenAI. No page is sent.')}</span>
       </div>
       <p className="assist-hint connection-status" role="status">
-        {testing ? '正在查询模型…' : status}
+        {testing ? t('正在查询模型…', 'Checking model information…') : displaySystemMessage(status)}
       </p>
       <details className="run-history">
-        <summary>如何选择模型与 Key</summary>
+        <summary>{t('如何选择模型与 Key', 'Choosing a model and API key')}</summary>
         <p>
-          使用可信设备和可撤销的项目 Key。起草和批阅需要支持图像输入与结构化输出的模型。限权 Key
-          可跳过模型信息检查，直接启用。
+          {t('使用可信设备和可撤销的项目 Key。起草和批阅需要支持图像输入与结构化输出的模型。限权 Key 可跳过模型信息检查，直接启用。', 'Use a trusted device and a revocable project key. Drafting and review require image input and structured output. Restricted keys can be enabled without the model information check.')}
         </p>
       </details>
       {missingConfig && <p id="connection-hint" className="assist-hint action-hint">{missingConfig}</p>}
       <footer className="assist-actions">
         {config.key && (
           <button className="outline" type="button" onClick={onClear}>
-            断开并清除 Key
+            {t('断开并清除 Key', 'Disconnect and clear key')}
           </button>
         )}
-        <button className="primary" disabled={!valid} aria-describedby={missingConfig ? 'connection-hint' : undefined}>
-          在本标签页启用
+        <button className="primary" disabled={!canSave} aria-describedby={missingConfig ? 'connection-hint' : undefined}>
+          {saveWithoutKey ? t('保存模型设置', 'Save model settings') : t('在本标签页启用', 'Enable in this tab')}
         </button>
       </footer>
     </form>
@@ -204,9 +210,9 @@ export function ReviewRequestPanel(props: ReviewRequestProps) {
   if (!batch.setup.confirmed) {
     return (
       <>
-        <p>先确认本批次的任务与批阅规则，再选择批阅页。</p>
+        <p>{t('先确认本批次的任务与批阅规则，再选择批阅页。', 'Confirm the batch task and review rules, then select pages to review.')}</p>
         <button className="primary" onClick={onSetup}>
-          打开任务与模板
+          {t('打开任务与模板', 'Open task and template')}
         </button>
       </>
     );
@@ -232,11 +238,11 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, p
   const viewed = indices.filter(i => currentPreview(i));
   const nextUnseen = indices.find(i => i !== index && !viewed.includes(i));
   const firstUnseen = indices.find(i => !viewed.includes(i));
-  const sendHint = editingMask ? '请先应用或取消本页遮挡。'
-    : !indices.length ? '请选择至少一页。'
+  const sendHint = editingMask ? t('请先应用或取消本页遮挡。', 'Apply or cancel this page’s redaction first.')
+    : !indices.length ? t('请选择至少一页。', 'Select at least one page.')
     : firstUnseen === undefined ? '' : firstUnseen === index
-      ? '请待当前整页预览显示；载入失败时可在预览区重试。'
-      : `请先预览第 ${firstUnseen + 1} 页。可使用「下一页预览」。`;
+      ? t('请待当前整页预览显示；载入失败时可在预览区重试。', 'Wait for the full-page preview. If it fails to load, retry in the preview.')
+      : t(`请先预览第 ${firstUnseen + 1} 页。可使用「下一页预览」。`, `Preview page ${firstUnseen + 1} first. Use “Preview next page” to continue.`);
   const ready = !sendHint;
   function send() {
     if (!ready || sending.current) return;
@@ -252,7 +258,7 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, p
         {nextUnseen !== undefined && (
           <button type="button" className="outline" disabled={editingMask || !currentPreview(index)}
             onClick={() => setIndex(nextUnseen)}>
-            下一页预览 <ChevronRight size={15} aria-hidden="true" />
+            {t('下一页预览', 'Preview next page')} <ChevronRight size={15} aria-hidden="true" />
           </button>
         )}
       </PageRangePicker>
@@ -267,39 +273,39 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, p
             })}
             onEditing={setEditingMask} onChangeMasks={onChangeMasks} />
           {indices.length > 1 && (
-            <p className="send-page-count" role="status">已预览 {viewed.length} / {indices.length} 页</p>
+            <p className="send-page-count" role="status">{t(`已预览 ${viewed.length} / ${indices.length} 页`, `Previewed ${viewed.length} of ${indices.length} selected`)}</p>
           )}
         </div>
         <div className="send-page-options">
           <details className="run-history">
-            <summary>{batch.setup.scoringEnabled === false ? '查看将发送的题干' : '查看将发送的题干与细则'}</summary>
+            <summary>{batch.setup.scoringEnabled === false ? t('查看将发送的题干', 'View the prompt to be sent') : t('查看将发送的题干与细则', 'View the prompt and rubric to be sent')}</summary>
             <strong>
-              {batch.setup.task.title}{batch.setup.scoringEnabled !== false && ' · 满分 ' + batch.maxScore}
+              {batch.setup.task.title}{batch.setup.scoringEnabled !== false && t(` · 满分 ${batch.maxScore}`, ` · Maximum ${batch.maxScore}`)}
             </strong>
             <pre>{batch.setup.task.prompt}</pre>
-            {batch.setup.task.reviewGuidance && <p>批阅重点与例外 · {batch.setup.task.reviewGuidance}</p>}
+            {batch.setup.task.reviewGuidance && <p>{t('批阅重点与例外 ·', 'Review priorities and exceptions ·')} {batch.setup.task.reviewGuidance}</p>}
             <ul>
               {batch.setup.scoringEnabled !== false && batch.setup.rubric.map((criterion) => (
                 <li key={criterion.id}>
-                  {criterion.label} · {criterion.weight} 分 · {criterion.guidance}
+                  {criterion.label} · {criterion.weight} {t('分', 'pts')} · {criterion.guidance}
                 </li>
               ))}
             </ul>
             <p>
-              请求使用 <code>store: false</code>。
+              {t('请求使用 ', 'Requests use ')}<code>store: false</code>{t('。', '.')}
             </p>
           </details>
-          <p>模型 {model} · 推理强度 {effortLabel(requestEffort(model, reasoningEffort))}</p>
+          <p>{t('模型', 'Model')} {model} · {t('推理强度', 'Reasoning effort')} {effortLabel(requestEffort(model, reasoningEffort))}</p>
           <ParallelismSelect pages={indices.length} value={parallelism} onChange={onParallelismChange} />
-          <p>将所选 {indices.length} 张整页 JPEG 与已确认的批次任务发送至 OpenAI，按用量计费。</p>
+          <p>{t(`将所选 ${indices.length} 张整页 JPEG 与已确认的批次任务发送至 OpenAI，按用量计费。`, `OpenAI will receive the confirmed task and ${indices.length} full-page JPEG${indices.length === 1 ? '' : 's'}. Usage charges apply.`)}</p>
           {sendHint && <p className="assist-hint action-hint" id="send-page-hint" role="status">{sendHint}</p>}
           <footer className="assist-actions">
             <button className="outline" onClick={onSetup}>
-              调整批次任务
+              {t('调整批次任务', 'Edit batch task')}
             </button>
             <button className="primary" disabled={!ready} aria-describedby={sendHint ? 'send-page-hint' : undefined} onClick={send}>
               <ScanLine size={16} aria-hidden="true" />
-              批阅 {indices.length} 页
+              {t(`批阅 ${indices.length} 页`, `Review ${indices.length} page${indices.length === 1 ? '' : 's'}`)}
             </button>
           </footer>
         </div>

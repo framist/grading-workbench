@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { CRITERIA, DEMO_TASK } from './assistance.ts';
 import { displaySize, FULL_PAGE } from './model.ts';
 import type { Criterion, Region, ScanReport } from './provider-contract';
@@ -43,7 +44,7 @@ export function fixedTemplateDraft(kind: Kind): TemplateDraft | null {
       criteria: [],
       reviewGuidance: '区分给定段首和学生续写。核对与原故事的衔接，保留有文本依据的不同续写。',
       answerRegion: { ...FULL_PAGE },
-      uncertainties: ['原稿未提供可核实的满分和评分细则，请补充评分依据。'],
+      uncertainties: [t('原稿未提供可核实的满分和评分细则，请补充评分依据。', 'The source provides no verifiable maximum score or rubric. Add the scoring basis.')],
     };
   return null;
 }
@@ -78,7 +79,7 @@ export function representativePageIndices(batch: Batch, current: number): number
 }
 
 export function chooseTemplatePage(batch: Batch, samples: Sample[]): number {
-  if (!batch.pages.length) throw new Error('批次没有页面。');
+  if (!batch.pages.length) throw new Error(t('批次没有页面。', 'This batch has no pages.'));
   const median = paperShape(batch);
   const score = ({ index, scan }: Sample) =>
     (scan.inkCoverage < 0.002 ? 100 : 0) +
@@ -92,17 +93,17 @@ export function chooseTemplatePage(batch: Batch, samples: Sample[]): number {
 }
 
 export function localTemplatePlan(batch: Batch, index: number, scan?: ScanReport) {
-  if (!validIndex(batch, index)) throw new Error('找不到这张卷面，请重新选页。');
+  if (!validIndex(batch, index)) throw new Error(t('找不到这张卷面，请重新选页。', 'Page not found. Select the page again.'));
   const warnings: string[] = [];
   const blank = !!scan && scan.inkCoverage < 0.002;
-  const label = '第 ' + (index + 1) + ' 页';
-  if (blank) warnings.push(label + '像是空白页，可换页或使用教师资料。');
-  else if (scan?.quality === 'poor') warnings.push(label + '难以辨认，请核对题干或换页。');
+  const pageNumber = index + 1;
+  if (blank) warnings.push(t(`第 ${pageNumber} 页像是空白页，可换页或使用教师资料。`, `Page ${pageNumber} appears blank. Choose a different page or use teacher materials.`));
+  else if (scan?.quality === 'poor') warnings.push(t(`第 ${pageNumber} 页难以辨认，请核对题干或换页。`, `Page ${pageNumber} is difficult to read. Check the prompt or choose another page.`));
   if (
     scan?.rotationHint === 'check-quarter-turn' ||
     Math.abs(shape(batch, index) - paperShape(batch)) >= 0.08
   )
-    warnings.push(label + '与典型页方向或比例不一致，请核对页向。');
+    warnings.push(t(`第 ${pageNumber} 页与典型页方向或比例不一致，请核对页向。`, `Page ${pageNumber} differs in orientation or proportions from the other pages. Check its orientation.`));
   return { blank, warnings };
 }
 
@@ -115,22 +116,22 @@ export function validPageImage(image: unknown): image is string {
 }
 export function validateTemplateSource(source: TemplateSource): void {
   if (!source || typeof source.materials !== 'string' || source.materials.length > 12000)
-    throw new Error('教师资料需为不超过 12000 字的文字。');
-  if (!source.crop && !source.materials.trim()) throw new Error('请预览一张完整卷页或填入教师资料。');
+    throw new Error(t('教师资料需为不超过 12000 字的文字。', 'Teacher materials must be text of up to 12,000 characters.'));
+  if (!source.crop && !source.materials.trim()) throw new Error(t('请预览一张完整卷页或填入教师资料。', 'Preview a full page or enter teacher materials.'));
   if (source.crop && (!wholePage(source.crop.region) || !validPageImage(source.crop.image)))
-    throw new Error('请重新预览准备发送的整页图像。');
+    throw new Error(t('请重新预览准备发送的整页图像。', 'Preview the full-page image again before sending.'));
   if (source.answerRegion && !wholePage(source.answerRegion))
-    throw new Error('整页起草无需局部答题坐标，请重新预览。');
+    throw new Error(t('整页起草无需局部答题坐标，请重新预览。', 'Whole-page drafting does not use answer-area coordinates. Prepare a new page preview.'));
 }
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('模型草案格式无效，可重试或手工填写。');
+    throw new Error(t('模型草案格式无效，可重试或手工填写。', 'The model draft has an invalid format. Retry or enter the task manually.'));
   return value as Record<string, unknown>;
 }
 function textField(value: unknown, limit: number) {
   if (typeof value !== 'string' || value.length > limit)
-    throw new Error('模型草案文字格式或长度不合适，请重试。');
+    throw new Error(t('模型草案文字格式或长度不合适，请重试。', 'The model draft contains invalid text or exceeds the length limit. Try again.'));
   return value.trim();
 }
 const comparable = (s: string) => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
@@ -191,19 +192,19 @@ export function parseTemplateDraft(value: unknown, source: TemplateSource): Temp
     !Array.isArray(data.criteria) ||
     data.criteria.length > 10
   )
-    throw new Error('草案的分项或待核清单格式无效，请重试。');
+    throw new Error(t('草案的分项或待核清单格式无效，请重试。', 'The draft contains invalid rubric criteria or uncertainties. Try again.'));
   const warnings = data.uncertainties.map((s) => textField(s, 350)).filter(Boolean);
   if (!source.crop && prompt && !comparable(source.materials).includes(comparable(prompt))) {
     prompt = '';
-    warnings.push('题干与教师资料无法对应，请补充原题。');
+    warnings.push(t('题干与教师资料无法对应，请补充原题。', 'The prompt could not be matched to the teacher materials. Add the original task.'));
   }
-  if (!prompt) warnings.push('题干待补，请提供可辨认的题干或教师资料。');
+  if (!prompt) warnings.push(t('题干待补，请提供可辨认的题干或教师资料。', 'The prompt is missing. Provide a legible prompt or teacher materials.'));
 
-  if (data.maximum === undefined) throw new Error('模型草案缺少满分字段，请重试。');
+  if (data.maximum === undefined) throw new Error(t('模型草案缺少满分字段，请重试。', 'The model draft omitted the maximum score field. Try again.'));
   const points = integerPoints(data.maximum);
   const maximum =
     points >= 1 && points <= 150 && evidenceForMaximum(evidence, points, source) ? points : null;
-  if (source.scoringEnabled !== false && maximum === null) warnings.push('满分待补，请核对原题中的评分依据。');
+  if (source.scoringEnabled !== false && maximum === null) warnings.push(t('满分待补，请核对原题中的评分依据。', 'The maximum score is missing. Check the scoring information on the original task.'));
 
   const criteria: Criterion[] = [];
   if (prompt && maximum !== null) {
@@ -214,13 +215,13 @@ export function parseTemplateDraft(value: unknown, source: TemplateSource): Temp
         guidance = textField(c.guidance, 350);
       const weight = integerPoints(c.weight);
       if (!label || !guidance || labels.has(comparable(label)) || !(weight > 0 && weight <= maximum))
-        throw new Error('评分分项名称、权重或说明无效，请重试或手工调整。');
+        throw new Error(t('评分分项名称、权重或说明无效，请重试或手工调整。', 'A rubric criterion has an invalid name, weight, or explanation. Retry or edit it manually.'));
       labels.add(comparable(label));
       criteria.push({ id: 'axis-' + (criteria.length + 1), label, weight, guidance });
     }
     if (criteria.length && criteria.reduce((sum, c) => sum + c.weight, 0) !== maximum)
-      throw new Error('分项权重合计与满分不一致，请重试或手工调整。');
-    if (!criteria.length) warnings.push('评分细则待补。');
+      throw new Error(t('分项权重合计与满分不一致，请重试或手工调整。', 'The criterion weights do not add up to the maximum score. Retry or edit them manually.'));
+    if (!criteria.length) warnings.push(t('评分细则待补。', 'Rubric criteria are missing.'));
   }
   return {
     title,

@@ -1,3 +1,4 @@
+import { displaySystemMessage } from './i18n.ts';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Region } from './provider-contract';
 import type { Page } from './types';
@@ -97,7 +98,7 @@ export function createInkSurface(image: Pick<ImageData, 'width' | 'height' | 'da
   const { width, height, data } = image;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
       width > LONG_EDGE || height > LONG_EDGE || data.length !== width * height * 4) {
-    throw new Error('扫描采样尺寸无效。');
+    throw new Error(displaySystemMessage('扫描采样尺寸无效。'));
   }
   const mask = sourceMask(image);
   const cols = Math.ceil(width / CELL);
@@ -138,7 +139,7 @@ export function createInkSurface(image: Pick<ImageData, 'width' | 'height' | 'da
       const right = Math.min(1, x2) * width;
       const bottom = Math.min(1, y2) * height;
       if (![x, y, x2, y2].every(Number.isFinite) || left >= right || top >= bottom)
-        throw new RangeError('占用率查询需要与纸面相交的有效矩形。');
+        throw new RangeError(displaySystemMessage('占用率查询需要与纸面相交的有效矩形。'));
       const ink = areaTo(right, bottom) - areaTo(left, bottom) - areaTo(right, top) + areaTo(left, top);
       return Math.max(0, Math.min(1, ink / ((right - left) * (bottom - top))));
     },
@@ -157,7 +158,7 @@ async function renderSurface(pdf: PDFDocumentProxy, index: number, rotation: num
   const source = await pdf.getPage(index + 1);
   const size = source.getViewport({ scale: 1, rotation });
   if (![size.width, size.height].every((v) => Number.isFinite(v) && v > 0))
-    throw new Error('无法读取扫描页的显示尺寸。');
+    throw new Error(displaySystemMessage('无法读取扫描页的显示尺寸。'));
   const viewport = source.getViewport({ scale: LONG_EDGE / Math.max(size.width, size.height), rotation });
   const canvas = document.createElement('canvas');
   try {
@@ -165,7 +166,7 @@ async function renderSurface(pdf: PDFDocumentProxy, index: number, rotation: num
     canvas.width = Math.max(1, Math.round(viewport.width));
     canvas.height = Math.max(1, Math.round(viewport.height));
     const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context) throw new Error('无法读取本地扫描画布。');
+    if (!context) throw new Error(displaySystemMessage('无法读取本地扫描画布。'));
     await source.render({ canvas, viewport, background: '#ffffff', annotationMode: 0 }).promise;
     return createInkSurface(context.getImageData(0, 0, canvas.width, canvas.height));
   } finally {
@@ -178,7 +179,7 @@ export async function getInkSurface(pdf: PDFDocumentProxy, page: SurfacePage): P
   // PDF.js rotation is absolute. Include both the file's native rotation and the teacher's turn.
   const rotation = ((page.meta.rotate + page.angle) % 360 + 360) % 360;
   if (!Number.isInteger(index) || index < 0 || index >= pdf.numPages || ![0, 90, 180, 270].includes(rotation))
-    throw new Error('扫描页序或方向无效。');
+    throw new Error(displaySystemMessage('扫描页序或方向无效。'));
   const id = index + '/' + rotation;
   let cache = documents.get(pdf);
   if (!cache) {

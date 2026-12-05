@@ -3,7 +3,8 @@ import type { Page, Point } from './types';
 import type { InkSurface } from './inkSurface';
 
 // Measure once in paper units. Zoom, screen pixel ratio and output dpi only scale the result.
-export const PAPER_WIDTH = 595.2756;
+import { PAPER_WIDTH, scoreBounds } from './scorePlacement.ts';
+export { PAPER_WIDTH };
 export const PROOF_FONT = 'italic 10px "Bradley Hand","Comic Sans MS","Nimbus Roman","Liberation Serif",Georgia,serif';
 type PaperMark = Pick<Mark, 'id' | 'kind' | 'label' | keyof Region> & Partial<Pick<Mark, 'sourceBox' | 'excerpt'>>;
 export function needsInkLayout(mark: PaperMark) {
@@ -64,8 +65,7 @@ export function layoutProofInk(
   });
   const reserved = targets.map(r => expand(r, 0.7));
   if (page.scoreSpot && page.score !== null) {
-    const x = page.scoreSpot.x * PAPER_WIDTH, y = page.scoreSpot.y * height;
-    reserved.push({ x: x-2, y: y-7, x2: x+16*String(page.score).length+5, y2: y+27 });
+    reserved.push(paperBox(scoreBounds(page.scoreSpot, page.score, height), height));
   }
   // Each padded rectangle must be free of visible source strokes and other annotations.
   function free(box: Region, own = -1) {

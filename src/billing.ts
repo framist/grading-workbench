@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 // Global, synchronous Responses API list prices verified on 2026-12-04.
 // https://developers.openai.com/api/docs/models/gpt-6.2-sol
 // https://developers.openai.com/api/docs/pricing
@@ -77,5 +78,5 @@ export function formatUSD(nanoUSD: number) {
 }
 
 export function amountLabel(usage?: Usage | null) {
-  return usage?.estimate ? formatUSD(usage.estimate.nanoUSD) : '未能估算';
+  return usage?.estimate ? formatUSD(usage.estimate.nanoUSD) : t('未能估算', 'Estimate unavailable');
 }
