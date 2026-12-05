@@ -100,7 +100,7 @@ async function mockTransport(ctx, origin) {
       assert.equal(b.text.format.name, expected.format);
       assert.equal(b.text.format.strict, true);
       assert.equal(b.store, false);
-      assert.equal(b.service_tier, 'default');
+      assert.equal(b.service_tier, expected.speed ?? 'default');
       assert.equal(b.input.length, 1);
       assert.deepEqual(parts.map((p) => p.type), expected.image
         ? ['input_text','input_image'] : ['input_text']);
@@ -142,7 +142,7 @@ async function mockTransport(ctx, origin) {
           assert.equal(Object.hasOwn(correction.properties,'labelLocation'),false,'The default renderer does not need model layout coordinates');
         }
       }
-      audit.push({ path: url.pathname, format: b.text.format.name, model: b.model, effort: b.reasoning?.effort ?? null,
+      audit.push({ path: url.pathname, format: b.text.format.name, model: b.model, effort: b.reasoning?.effort ?? null, speed:b.service_tier,
         imageSHA256: expected.image ? jpegHash(expected.image) : null,
         materialsSHA256: expected.materials ? sha(expected.materials) : null,
         status: expected.status || 200 });
@@ -150,7 +150,7 @@ async function mockTransport(ctx, origin) {
       if (expected.gate) await expected.gate;
       const receipt = {
         model: b.model === 'gpt-6.2-sol' ? b.model : b.model + '-snapshot',
-        service_tier: 'default',
+        service_tier: expected.servedTier ?? 'default',
         usage: {
           input_tokens:32, output_tokens:16, output_tokens_details:{reasoning_tokens:10},
           input_tokens_details:{cached_tokens:8, cache_write_tokens:4,
@@ -158,7 +158,7 @@ async function mockTransport(ctx, origin) {
         },
       };
       if (expected.status)
-        return await route.fulfill({status: expected.status, json: {error: {message: mockKey}}});
+        return await route.fulfill({status: expected.status, json: {error: {message: mockKey, param:expected.rejectedParam}}});
       return await route.fulfill({json: {
         id: 'mock-response-' + audit.length,
         ...receipt, status: 'completed',
@@ -237,15 +237,18 @@ async function waitForVisiblePageThumbnails(page) {
     });
   });
 }
-async function configure(page, model, testConnection = false, entry = page, effort) {
+async function configure(page, model, testConnection = false, entry = page, effort, speed) {
   const configureButton = button(entry, entry === page ? '网站设置' : '配置 AI 助手');
   await configureButton.click();
   await field(page, '个人项目 Key').fill(mockKey);
   await field(page, 'OpenAI 模型 ID').fill(model);
   if (effort) await field(page, '推理强度').selectOption(effort);
+  if (speed) await field(page, '服务速度').selectOption(speed);
   if (model !== 'gpt-6.2-sol') {
     assert.equal(await field(page, '推理强度').isDisabled(), true);
     assert.equal(await field(page, '推理强度').inputValue(), 'auto');
+    assert.equal(await field(page, '服务速度').isDisabled(), true);
+    assert.equal(await field(page, '服务速度').inputValue(), 'default');
   }
   if (testConnection) {
     await button(page, '测试连接').click();
@@ -852,12 +855,13 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       await p.screenshot({path:resolve(output, 'assistant-' + width + '.png')});
       if (width === 390) {
         await field(p, '教师资料').fill(materials);
-        await configure(p, model, true, p.getByRole('dialog',{name:'任务与模板'}), 'high');
+        await configure(p, model, true, p.getByRole('dialog',{name:'任务与模板'}), 'xhigh','fast');
         await draftSend(p).waitFor();
         assert.equal(await field(p, '教师资料').inputValue(), materials);
         assert.equal(await p.getByRole('checkbox',{name:/同意发送给 OpenAI/}).count(), 0);
         assert.equal(mock.audit.length, 0);
-        await sendDraft(p, mock, {model, effort:'high', text: materials, result: draft});
+        await p.getByText(/服务速度.*Fast/).waitFor();
+        await sendDraft(p, mock, {model, effort:'xhigh', speed:'fast', servedTier:'fast', text: materials, result: draft});
         await button(p, '将草案放入审阅区').click();
         await field(p, '题名').fill('Teacher-approved garden');
         await button(p, '确认任务、细则与模板').click();
@@ -867,12 +871,34 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         await pageImage.evaluate((el) => el.decode());
         await noOverflow(p);
         await p.screenshot({path:resolve(output, 'approved-whole-page-390.png')});
-        const setup = (await batchData(p,'Writing practice.pdf')).setup;
+        await p.getByText(/服务速度.*Fast/).waitFor();
+        const drafted = await batchData(p,'Writing practice.pdf');
+        const template = drafted.templateRuns.at(-1);
+        assert.equal(template.reasoningEffort,'xhigh');
+        assert.equal(template.serviceSpeed,'fast');
+        assert.equal(template.usage.serviceTier,'fast');
+        assert.equal(template.usage.estimate.nanoUSD,426600);
+        const setup = drafted.setup;
         const onlyScore = {...gradeResult(setup), corrections:[], scoreLocation:practiceScoreField};
-        const pending = mock.expect({format:gradeFormat, model, effort:'high', image:await pageImage.getAttribute('src'), result:onlyScore});
+        const pending = mock.expect({format:gradeFormat, model, effort:'xhigh', speed:'fast', servedTier:'default', image:await pageImage.getAttribute('src'), result:onlyScore});
         await button(p, '批阅 1 页').click();
         await pending.arrived;
         await field(p, '建议转写').waitFor();
+        const run = (await batchData(p,'Writing practice.pdf')).runs.at(-1);
+        assert.equal(run.reasoningEffort,'xhigh');
+        assert.equal(run.serviceSpeed,'fast');
+        assert.equal(run.usage.serviceTier,'default');
+        assert.equal(run.usage.estimate.nanoUSD,213300,'The receipt supplies the price tier even when the request asked for Fast');
+        const summary = p.getByText('模型批阅记录 · 1 轮',{exact:true});
+        const history = p.locator('.run-history').filter({has:summary});
+        await summary.click();
+        await history.locator('summary').filter({hasText:/第 1 轮/}).click();
+        for (const [label,value] of [['请求速度档','快速（Fast）'],['回包服务档','Standard']]) {
+          const row = history.getByText(label,{exact:true}).locator('xpath=following-sibling::dd[1]');
+          await row.waitFor();
+          assert.equal(await row.textContent(),value);
+        }
+        await summary.click();
         assert.equal(await p.locator('.annotation-option').count(),0);
         const scoreOnlyPreview = p.locator('canvas[aria-label="原位批注预览"]');
         await scoreOnlyPreview.waitFor();
@@ -935,7 +961,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     const img = page.getByAltText('将发送的整页 JPEG');
     await img.evaluate((el) => el.decode());
     assert.equal(await page.getByRole('checkbox', {name:/授权.*OpenAI/}).count(), 0);
-    const pending = transport.expect({model, effort:'high', image:await img.getAttribute('src'), ...options});
+    const pending = transport.expect({model, effort:'max', speed:'ultrafast', image:await img.getAttribute('src'), ...options});
     await gradeSend.click();
     await pending.arrived;
     return pending;
@@ -961,16 +987,19 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     await button(page, '网站设置').click();
     const effort = field(page, '推理强度');
     assert.equal(await effort.inputValue(), 'medium');
-    assert.deepEqual(await effort.locator('option').evaluateAll(options => options.map(o => o.value)), ['medium', 'high']);
-    await effort.selectOption('high');
+    assert.deepEqual(await effort.locator('option').evaluateAll(options => options.map(o => o.value)), ['low','medium','high','xhigh','max']);
+    await effort.selectOption('max');
+    await field(page,'服务速度').selectOption('ultrafast');
     await button(page, '在本标签页启用').click();
     await button(page, '查看待发送整页').click();
-    await approvePage({format:'essay_feedback',status:400});
-    await page.getByText(/OpenAI HTTP 400/).first().waitFor();
+    await approvePage({format:'essay_feedback',status:400,rejectedParam:'service_tier'});
+    await page.getByText(/OpenAI HTTP 400.*Ultrafast/).first().waitFor();
     const denied = (await current()).runs.at(-1);
     assert.equal(denied.status,'failed');
-    assert.equal(denied.reasoningEffort,'high');
-    assert.equal(transport.audit.length,2, 'An unsupported effort must not retry with a different value');
+    assert.equal(denied.reasoningEffort,'max');
+    assert.equal(denied.serviceSpeed,'ultrafast');
+    assert.equal(denied.usage,null);
+    assert.equal(transport.audit.length,2, 'A rejected speed must not retry at a different tier or effort');
     await close(page);
     await button(page, '查看待发送整页').click();
     await approvePage({format:'essay_feedback', invalidOutput:true});
@@ -995,7 +1024,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.equal(await page.getByLabel('采用并核对转写', {exact:true}).isChecked(), true);
     const before = await current();
     assert.equal(before.runs.at(-1).maximum, null);
-    assert.equal(before.runs.at(-1).reasoningEffort,'high');
+    assert.equal(before.runs.at(-1).reasoningEffort,'max');
     assert.equal(before.runs.at(-1).result.grade, null);
     assert.equal(before.runs.at(-1).result.scoreSpot, null);
     assert.equal(before.pages[0].scoreSpot,null);
@@ -1038,7 +1067,8 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     await button(page, '网站设置').click();
     assert.equal(await field(page, '个人项目 Key').inputValue(), '');
     assert.equal(await field(page, 'OpenAI 模型 ID').inputValue(), model);
-    assert.equal(await effort.inputValue(), 'high');
+    assert.equal(await effort.inputValue(), 'max');
+    assert.equal(await field(page,'服务速度').inputValue(), 'ultrafast');
     await field(page, '个人项目 Key').fill(mockKey);
     await button(page, '在本标签页启用').click();
     await button(page, '任务与模板').click();

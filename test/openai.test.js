@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {newBatch,FULL_PAGE} from '../src/model.ts';
 import {assistedNew,suggestSetup,reviseSetup,basisFor,validateResult,markedChange,setJob,decide} from '../src/assistance.ts';
-import {gradePage,draftRubric,SOURCE,ENDPOINT} from '../src/responses.ts';
+import {gradePage,draftRubric,draftTemplate,SOURCE,ENDPOINT,EFFORTS,SPEEDS,requestSpeed,validSpeed} from '../src/responses.ts';
 import {getLocale, setLocale, instructionsForLanguage} from '../src/i18n.ts';
 import {feedbackInstructions, gradeInstructions} from '../src/protocol.ts';
 import {ReviewPool} from '../src/reviewPool.ts';
@@ -172,13 +172,87 @@ test('Sol changes only the selected effort and returns the setting captured at d
   assert.equal(count, 0);
 
   const custom = await gradePage('unit-only', req, 'data:image/jpeg;base64,QQ==', {
-    model:'custom-model', reasoningEffort:'high',
+    model:'custom-model', reasoningEffort:'max',serviceSpeed:'ultrafast',
     fetcher:async (_, init) => {
       assert.ok(!Object.hasOwn(JSON.parse(init.body), 'reasoning'));
+      assert.equal(JSON.parse(init.body).service_tier,'default');
       return response(input);
     },
   });
   assert.equal(custom.reasoningEffort, null);
+  assert.equal(custom.serviceSpeed,'default');
+});
+
+test('Sol sends independent, explicit speed and effort on each request and prices only the served tier', async () => {
+  assert.deepEqual(EFFORTS,['low','medium','high','xhigh','max']);
+  assert.deepEqual(SPEEDS,['default','fast','ultrafast']);
+  for (const effort of EFFORTS) for (const speed of SPEEDS) {
+    const posts=[];
+    const settings={reasoningEffort:effort, serviceSpeed:speed,fetcher:async (url,init) => {
+      const body=JSON.parse(init.body);
+      posts.push([url,init.method,body.service_tier,body.reasoning.effort]);
+      settings.serviceSpeed='default';
+      const data=await response(input).json();
+      return Response.json({...data,model:'gpt-6.2-sol',service_tier:'default',
+        usage:{...data.usage,input_tokens_details:{cached_tokens:0,cache_write_tokens:0}}});
+    }};
+    const result=await gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',settings);
+    assert.deepEqual(posts,[[ENDPOINT,'POST',speed,effort]]);
+    assert.equal(result.serviceSpeed,speed);
+    assert.equal(result.reasoningEffort,effort);
+    assert.equal(result.usage.estimate.tier,'Standard');
+    assert.equal(result.usage.estimate.nanoUSD,456*2000+123*10000);
+  }
+  let calls=0;
+  for (const invalid of ['priority','standard','auto','turbo','',null]) {
+    assert.equal(validSpeed(invalid),false);
+    await assert.rejects(gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{
+      serviceSpeed:invalid,fetcher:async()=>{calls++;return response(input);},
+    }),/服务速度/);
+  }
+  assert.equal(calls,0);
+  assert.equal(requestSpeed('ft:private','ultrafast'),'default');
+  assert.equal(requestSpeed('gpt-6.2-sol'),'default');
+});
+
+test('rejection of accelerated processing surfaces once without replay or downgrade', async () => {
+  for (const status of [400,403,429]) {
+    const sent=[];
+    await assert.rejects(gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{
+      serviceSpeed:'ultrafast',fetcher:async(url,init)=>{
+        sent.push([url,JSON.parse(init.body).service_tier]);
+        return Response.json({error:{param:'service_tier',message:'internal-only'}},{status});
+      },
+    }),e=>e.message.includes(String(status)) && e.message.includes('Ultrafast') && !e.message.includes('internal-only'));
+    assert.deepEqual(sent,[[ENDPOINT,'ultrafast']]);
+  }
+  const fast=await gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{
+    serviceSpeed:'fast',fetcher:async()=>response(input),
+  });
+  assert.equal(fast.serviceSpeed,'fast');
+  assert.equal(fast.usage.serviceTier,undefined);
+  assert.equal(fast.usage.estimate,undefined);
+});
+
+test('scored and feedback-only template drafts bind the chosen speed and effort before dispatch',async()=>{
+  const task={title:'Garden',prompt:'Describe a garden.',maximum:25,maximumEvidence:'满分25分',
+    reviewGuidance:'Use relevant details.',criteria:[{label:'Details',guidance:'Reward observations.',weight:25}],uncertainties:[]};
+  for (const scoringEnabled of [false,true]) {
+    const opts={reasoningEffort:'xhigh',serviceSpeed:'fast',fetcher:async(url,init)=>{
+      assert.equal(url,ENDPOINT);
+      const body=JSON.parse(init.body);
+      assert.equal(body.service_tier,'fast');
+      assert.equal(body.reasoning.effort,'xhigh');
+      assert.equal(body.text.format.name,scoringEnabled ? 'batch_template_draft' : 'batch_task_only');
+      opts.serviceSpeed='ultrafast';
+      opts.reasoningEffort='low';
+      return response(task);
+    }};
+    const draft=await draftTemplate('unit-only',{materials:'Describe a garden.\n满分25分',crop:null,answerRegion:null,scoringEnabled},opts);
+    assert.equal(draft.serviceSpeed,'fast');
+    assert.equal(draft.reasoningEffort,'xhigh');
+    assert.equal(draft.usage.serviceTier,undefined);
+  }
 });
 
 test('effort rejection and truncated high-effort output surface once and preserve available usage', async () => {
@@ -214,9 +288,10 @@ test('metadata, default grading, explicit high and custom grading apply the matc
   await testConnection('unit-only', {
     reasoningEffort:'high', fetcher:async () => Response.json({id:'gpt-6.2-sol'}),
   });
-  for (const settings of [{},{reasoningEffort:'medium'},{reasoningEffort:'high'},{model:'custom',reasoningEffort:'high'}])
+  for (const settings of [{},{reasoningEffort:'low'},{reasoningEffort:'medium'},{reasoningEffort:'high'},
+    {reasoningEffort:'xhigh'},{reasoningEffort:'max'},{model:'custom',reasoningEffort:'high'}])
     await gradePage('unit-only', req, 'data:image/jpeg;base64,QQ==', {...settings, fetcher:async () => response(input)});
-  assert.deepEqual(durations,[10000,180000,180000,475000,180000]);
+  assert.deepEqual(durations,[10000,180000,180000,180000,475000,600000,600000,180000]);
 });
 
 test('spent POSTs instruct the user to check usage after a timeout, even after receiving headers', async (t) => {

@@ -59,9 +59,7 @@ async function mockServer(ctx, origin, setStreamRoute) {
       const body = JSON.parse(Buffer.concat(chunks));
       assert.equal(body.stream, true);
       assert.equal(body.store, false);
-      assert.equal(body.service_tier, 'default');
       assert.equal(body.model, 'gpt-6.2-sol');
-      assert.equal(body.reasoning.effort, 'medium');
       assert.equal(body.text.format.name, 'essay_review');
       assert.equal(body.input.length, 1);
       const [text, image] = body.input[0].content;
@@ -70,14 +68,17 @@ async function mockServer(ctx, origin, setStreamRoute) {
       const index = expected.findIndex(item => item.image === image.image_url);
       assert.notEqual(index, -1, 'Unexpected POST or page differs from preview');
       [slot] = expected.splice(index, 1);
+      assert.equal(body.service_tier,slot.speed);
+      assert.equal(body.reasoning.effort,slot.effort);
       assert.deepEqual(JSON.parse(text.text), slot.context);
       calls.push(slot.index);
       openPages.set(res,slot.index + 1);
-      activity.push({started:slot.index + 1, inFlight:[...openPages.values()].sort((a,b)=>a-b)});
+      activity.push({started:slot.index + 1, effort:body.reasoning.effort, speed:body.service_tier,
+        inFlight:[...openPages.values()].sort((a,b)=>a-b)});
       const released = () => openPages.delete(res);
       res.once('finish',released);
       res.once('close',released);
-      res.writeHead(200, {'Content-Type':'text/event-stream',
+      res.writeHead(200, {'Content-Type':slot.lateJSON ? 'application/json' : 'text/event-stream',
         'Cache-Control':'no-store'});
       res.flushHeaders();
       const closed = new Promise(r => res.once('close', r));
@@ -92,7 +93,10 @@ async function mockServer(ctx, origin, setStreamRoute) {
     const fetchPage = window.fetch.bind(window);
     window.fetch = (url, options) => {
       if (String(url) !== endpoint) return fetchPage(url, options);
-      return fetchPage(local, {...options, headers:{'Content-Type':'text/plain'}});
+      // For the explicit late-receipt case only, simulate an already-buffered terminal JSON
+      // still reaching the app after cancellation. Its real application AbortSignal stays aborted.
+      return fetchPage(local, {...options, ...(window.__lateQueueReceipt ? {signal:undefined} : {}),
+        headers:{'Content-Type':'text/plain'}});
     };
   }, {endpoint, local});
   await ctx.route('**/*', route => {
@@ -104,9 +108,9 @@ async function mockServer(ctx, origin, setStreamRoute) {
   });
   return {
     calls, activity,
-    expect(index, image, context) {
+    expect(index, image, context, {effort='medium', speed='default', lateJSON=false}={}) {
       const slot = Promise.withResolvers();
-      expected.push({...slot, index, image, context});
+      expected.push({...slot, index, image, context, effort, speed, lateJSON});
       return async () => {
         let timer;
         try {
@@ -171,7 +175,7 @@ async function writeSplit(response, packet, marker) {
   response.write(packet.subarray(offset+1));
 }
 
-async function openConnectedDemo(page,root) {
+async function openConnectedDemo(page,root,settings) {
   await page.goto(root);
   await activeBatch(page,'合成演示批次');
   await button(page,'任务与模板').click();
@@ -180,6 +184,10 @@ async function openConnectedDemo(page,root) {
   await button(page,'确认任务、细则与模板').click();
   await button(page,'网站设置').click();
   await page.getByLabel('个人项目 Key').fill(fakeKey);
+  if (settings) {
+    await page.getByLabel('推理强度',{exact:true}).selectOption(settings.effort);
+    await page.getByLabel('服务速度',{exact:true}).selectOption(settings.speed);
+  }
   await button(page,'在本标签页启用').click();
 }
 
@@ -424,8 +432,10 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
   const row = i => queue(page).locator(`.queue-page-row[data-source-index="${i}"]`);
   const log = i => queue(page).locator(`.queue-log li[data-source-index="${i}"]`);
   const limit = () => page.getByRole('dialog').getByRole('combobox',{name:'并行页数',exact:true});
-  const finish = (response,index,context) => {
+  const firstSettings={effort:'xhigh',speed:'fast'}, nextSettings={effort:'xhigh',speed:'ultrafast'};
+  const finish = (response,index,context,actualTier='default') => {
     const completed = envelope('completed',result(context,`I helped the gardener on day ${index + 1}.`));
+    completed.service_tier = actualTier;
     completed.usage = {...usage,input_tokens:2080+25*index,output_tokens:680+5*index,total_tokens:2760+30*index};
     response.res.end(sse('response.completed',{response:completed}));
   };
@@ -437,13 +447,13 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     return runs;
   }
   try {
-    await openConnectedDemo(page,root);
+    await openConnectedDemo(page,root,firstSettings);
     const first = await choose(page,[0,1,2,3,4]);
     assert.equal(await limit().inputValue(),'1');
     await limit().focus();
     await page.keyboard.press('ArrowDown');
     assert.equal(await limit().inputValue(),'2');
-    const request = first.images.map((image,i) => mock.expect(i,image,first.context));
+    const request = first.images.map((image,i) => mock.expect(i,image,first.context,firstSettings));
     await first.send.click();
     const [a,b] = await Promise.all([request[0](),request[1]()]);
     await row(0).and(page.locator('[data-phase="waiting"]')).waitFor();
@@ -457,11 +467,13 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     assert.equal(await row(0).locator('[data-metric="output"]').innerText(),'待接收');
     assert.equal(await queue(page).locator('[data-metric="cost"]').count(),0);
     assert.deepEqual([...mock.calls].sort(),[0,1]);
-    // Changing the preference must not cancel, restart, or alter a partially dispatched run.
+    // A saved speed change applies on the next authorization. Remaining pages of this
+    // five-page dispatch must still use the original speed, effort and proof layout.
     await button(page,'关闭').click();
     await button(page,'网站设置').click();
     await page.getByRole('combobox',{name:'改词排版',exact:true}).selectOption('ai');
-    await button(page,'关闭').click();
+    await page.getByLabel('服务速度',{exact:true}).selectOption(nextSettings.speed);
+    await button(page,'在本标签页启用').click();
     await button(page,'AI 助手').click();
     assert.deepEqual([...mock.calls].sort(),[0,1]);
     a.res.write(sse('response.output_text.delta',{delta:'A'.repeat(32)}));
@@ -488,7 +500,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     // Release the last two requests first. Both remain billable and the lower limit holds back page 4.
     finish(c,2,first.context);
     await log(2).and(page.locator('[data-phase="completed"]')).waitFor({state:'attached'});
-    finish(b,1,first.context);
+    finish(b,1,first.context,'fast');
     await log(1).and(page.locator('[data-phase="completed"]')).waitFor({state:'attached'});
     assert.deepEqual([...mock.calls].sort(),[0,1,2]);
     finish(a,0,first.context);
@@ -501,12 +513,15 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     runs.forEach((run,i) => {
       assert.equal(run.basis.sourceIndex,i);
       assert.equal(run.proofLayout,'frontend');
+      assert.equal(run.reasoningEffort,firstSettings.effort);
+      assert.equal(run.serviceSpeed,firstSettings.speed);
+      assert.equal(run.usage.serviceTier,i===1 ? 'fast' : 'default');
       assert.equal([a,b,c,d,e][i].hasLabelLayout,false);
       assert.equal(run.instructions,[a,b,c,d,e][i].instructions);
       assert.equal(run.sent,true);
       assert.equal(run.usage.input,2080+25*i);
       assert.equal(run.usage.output,680+5*i);
-      assert.equal(run.usage.estimate.nanoUSD,10480000+100000*i);
+      assert.equal(run.usage.estimate.nanoUSD,(10480000+100000*i)*(i===1 ? 2 : 1));
       assert.equal(run.result.transcript.text,`I helped the gardener on day ${i + 1}.`);
     });
 
@@ -514,8 +529,8 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await button(page,'关闭').click();
     const second = await choose(page,[0,1,2]);
     await limit().selectOption('2');
-    const x = mock.expect(0,second.images[0],second.context);
-    const y = mock.expect(1,second.images[1],second.context);
+    const x = mock.expect(0,second.images[0],second.context,nextSettings);
+    const y = mock.expect(1,second.images[1],second.context,nextSettings);
     await second.send.click();
     const [good,bad] = await Promise.all([x(),y()]);
     assert.ok(good.hasLabelLayout && bad.hasLabelLayout);
@@ -527,33 +542,54 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     assert.equal(failed[0].usage.estimate.nanoUSD,10480000);
     assert.deepEqual(failed.map(r=>r.sent),[true,true,false]);
     assert.ok(failed.every(run => run.proofLayout === 'ai' && run.instructions === good.instructions));
+    assert.ok(failed.every(run => run.serviceSpeed===nextSettings.speed && run.reasoningEffort===nextSettings.effort));
+    assert.equal(failed[0].usage.serviceTier,'default');
     assert.ok(!failed[1].usage && !failed[2].usage);
     await queue(page).locator('.queue-log summary').click();
     await log(1).getByText(/费用未知/).waitFor();
     await log(2).getByText(/未发送/).waitFor();
     assert.deepEqual(mock.calls.slice(5).sort(),[0,1]);
 
-    // Stop two open streams, skip the third selection and never replay a cancelled request.
+    // An effort change cancels an existing authorization. Even if the two in-flight
+    // responses arrive afterward, only their usage may be retained, never their review.
     await button(page,'关闭').click();
     const third = await choose(page,[0,2,4]);
     assert.equal(await limit().inputValue(),'2');
-    const m = mock.expect(0,third.images[0],third.context);
-    const n = mock.expect(2,third.images[1],third.context);
+    const late={...nextSettings,lateJSON:true};
+    const m = mock.expect(0,third.images[0],third.context,late);
+    const n = mock.expect(2,third.images[1],third.context,late);
+    await page.evaluate(()=>{ window.__lateQueueReceipt=true; });
     await third.send.click();
     const open = await Promise.all([m(),n()]);
-    await button(queue(page),'停止队列').click();
-    await Promise.all(open.map(r=>r.closed));
+    await button(page,'关闭').click();
+    await button(page,'网站设置').click();
+    await page.getByLabel('推理强度',{exact:true}).selectOption('max');
+    await button(page,'在本标签页启用').click();
+    await button(page,'AI 助手').click();
     const cancelled = await savedRound(8,['cancelled','cancelled','cancelled']);
     assert.ok(cancelled.every(run => !run.result && !run.usage));
+    assert.ok(cancelled.every(run => run.serviceSpeed===nextSettings.speed && run.reasoningEffort===nextSettings.effort));
     assert.deepEqual(cancelled.map(r=>r.sent),[true,true,false]);
+    const staleText='This old response arrived after the effort changed.';
+    for (const {res} of open) res.end(JSON.stringify({...envelope('completed',result(third.context,staleText)),service_tier:'fast'}));
+    await Promise.all(open.map(r=>r.closed));
     await queue(page).locator('.queue-log summary').click();
     await log(4).getByText(/未发送/).waitFor();
+    await log(0).getByText(/\$0\.02096/).waitFor();
+    await log(2).getByText(/\$0\.02096/).waitFor();
     assert.deepEqual(mock.calls.slice(7).sort(),[0,2]);
     await page.reload();
     await activeBatch(page,'合成演示批次');
-    const restored = (await readDemo(page)).runs;
+    const restoredBatch=await readDemo(page);
+    const restored = restoredBatch.runs;
     assert.deepEqual(restored.map(r=>r.sent),[true,true,true,true,true,true,true,false,true,true,false]);
+    assert.ok(restored.slice(8).every(r=>r.status==='cancelled' && !r.result));
+    assert.deepEqual(restored.slice(8).map(r=>r.usage?.serviceTier ?? null),['fast','fast',null]);
+    assert.equal(JSON.stringify(restoredBatch).includes(staleText),false);
+    assert.ok(restoredBatch.pages.every(p=>p.score===null && p.marks.length===0 && !p.aid.decision));
     await button(page,'网站设置').click();
+    assert.equal(await page.getByLabel('推理强度',{exact:true}).inputValue(),'max');
+    assert.equal(await page.getByLabel('服务速度',{exact:true}).inputValue(),nextSettings.speed);
     await page.getByLabel('个人项目 Key').fill(fakeKey);
     await button(page,'在本标签页启用').click();
     await choose(page,[0,1]);
@@ -564,6 +600,8 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await writeFile(resolve(output,'parallel-queue-receipt.json'),JSON.stringify({
       observedOpenRequests:mock.activity, firstRoundReleaseOrder:[3,2,1,4,5],selectedLimits:[2,3,1],
       storedStatuses:restored.map(r=>r.status), sent:restored.map(r=>r.sent),
+      runs:restored.map(r=>({page:r.basis.sourceIndex+1,effort:r.reasoningEffort,requestedSpeed:r.serviceSpeed,
+        actualTier:r.usage?.serviceTier ?? null,estimatedNanoUSD:r.usage?.estimate?.nanoUSD ?? null})),
       storedLayoutModes:restored.map(r=>r.proofLayout), externalProviderCalls:0,loopbackCalls:mock.calls.length,
     },null,2));
   } finally {

@@ -18,12 +18,34 @@ import type { AssistanceRequest, Task, Criterion } from './provider-contract';
 export { ReviewResponseError, type GradeProgress };
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
 export const PROMPT_VERSION = 'essay-review/whole-page-v7';
-export const EFFORTS = ['medium', 'high'] as const;
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningEffort = (typeof EFFORTS)[number];
 export const DEFAULT_EFFORT: ReasoningEffort = 'medium';
+export const SPEEDS = ['default', 'fast', 'ultrafast'] as const;
+export type ServiceSpeed = (typeof SPEEDS)[number];
+export const DEFAULT_SPEED: ServiceSpeed = 'default';
 
 export function validEffort(value: unknown): value is ReasoningEffort {
   return EFFORTS.some(effort => value === effort);
+}
+
+export function validSpeed(value: unknown): value is ServiceSpeed {
+  return SPEEDS.some(speed => value === speed);
+}
+
+export function requestSpeed(model: string, choice: ServiceSpeed = DEFAULT_SPEED): ServiceSpeed {
+  if (model !== DEFAULT_MODEL) return DEFAULT_SPEED;
+  if (!validSpeed(choice)) throw new Error(t('请选择有效的服务速度。', 'Choose a valid service speed.'));
+  return choice;
+}
+
+export function speedLabel(speed: ServiceSpeed | undefined) {
+  switch (speed) {
+    case 'default': return t('标准（Standard）', 'Standard');
+    case 'fast': return t('快速（Fast）', 'Fast');
+    case 'ultrafast': return t('超快（Ultrafast）', 'Ultrafast');
+    default: return t('旧版未记录', 'Not recorded in this version');
+  }
 }
 
 /** Sol's setting applies to all Responses POSTs. Other model IDs keep their provider defaults. */
@@ -44,6 +66,7 @@ export interface Options {
   language?: Locale;
   model?: string;
   reasoningEffort?: ReasoningEffort;
+  serviceSpeed?: ServiceSpeed;
   signal?: AbortSignal;
   fetcher?: typeof fetch;
 }
@@ -66,7 +89,12 @@ const options: RequestInit = {
 };
 function timeoutFor(method: 'GET' | 'POST', model: string, effort?: ReasoningEffort) {
   if (method === 'GET') return 10_000;
-  return requestEffort(model, effort) === 'high' ? 475_000 : 180_000;
+  switch (requestEffort(model, effort)) {
+    case 'high': return 475_000;
+    case 'xhigh':
+    case 'max': return 600_000;
+    default: return 180_000;
+  }
 }
 
 async function call(
@@ -109,7 +137,7 @@ async function call(
   }
   return { res, readJSON, signal, checkWaiting };
 }
-function httpError(status: number, metadata = false) {
+function httpError(status: number, metadata = false, speed: ServiceSpeed = DEFAULT_SPEED) {
   const messages: Record<number, string> = {
     400: t('请求格式或模型参数不兼容。', 'The request format or model parameters are incompatible.'),
     401: t('Key 无效或已失效。', 'The API key is invalid or has expired.'),
@@ -117,7 +145,13 @@ function httpError(status: number, metadata = false) {
     404: metadata ? t('模型不可见或 ID 有误；此检查无法判断 Responses 权限。', 'The model is unavailable to this project or the ID is incorrect. This check cannot verify Responses access.') : t('当前项目找不到指定模型。', 'The model was not found in this project.'),
     429: t('达到频率或额度限制，请稍后重试。', 'The request hit a rate or quota limit. Try again later.'),
   };
-  return new Error('OpenAI HTTP ' + status + ' · ' + (messages[status] ?? t('服务暂时不可用。', 'The service is temporarily unavailable.')));
+  let message = messages[status] ?? t('服务暂时不可用。', 'The service is temporarily unavailable.');
+  if (speed !== DEFAULT_SPEED && (status === 403 || status === 429)) {
+    const label = speedLabel(speed);
+    message += status === 403 ? t(`请核对项目的 ${label} 服务权限。`, ` Check the project’s access to ${label} processing.`)
+      : t(`请核对项目额度和 ${label} 档限流。`, ` Check the project quota and ${label} rate limits.`);
+  }
+  return new Error('OpenAI HTTP ' + status + ' · ' + message);
 }
 export async function testConnection(key: string, settings: Options) {
   const model = settings.model ?? DEFAULT_MODEL;
@@ -131,7 +165,7 @@ export async function testConnection(key: string, settings: Options) {
   const meta: unknown = await readJSON();
   if (!meta || typeof meta !== 'object' || !('id' in meta) || meta.id !== model)
     throw new Error(t('返回的模型信息不匹配，请核对模型 ID。', 'The returned model does not match the requested ID. Check the model ID.'));
-  return t('API 可连接，当前模型可见；尚未验证批阅能力或余额。推理强度需在实际请求中确认。', 'Connected. The model is visible. This check does not verify review support or balance. Reasoning effort is verified only when a request is sent.');
+  return t('API 可连接，当前模型可见；尚未验证批阅能力或余额。推理强度与服务速度需在实际请求中确认。', 'Connected. The model is visible. This check does not verify review support or balance. Reasoning effort and service speed are verified only when a request is sent.');
 }
 type Content =
   | { type: 'input_text'; text: string }
@@ -147,11 +181,12 @@ async function request(
 ) {
   const model = settings.model ?? DEFAULT_MODEL;
   const reasoningEffort = requestEffort(model, settings.reasoningEffort);
+  const serviceSpeed = requestSpeed(model, settings.serviceSpeed);
   const body = JSON.stringify({
     model,
     store: false,
     ...(stream ? {stream:true} : {}),
-    service_tier: 'default',
+    service_tier: serviceSpeed,
     ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
     max_output_tokens: 6500,
     instructions: instructionsForLanguage(instructions, settings.language),
@@ -159,7 +194,7 @@ async function request(
     text: { format: { type: 'json_schema', name, strict: true, schema } },
   });
   const {res, readJSON, signal, checkWaiting} = await call(ENDPOINT, 'POST', key, settings, body, stream?.onProgress);
-  if (res.status === 401 || res.status === 403) throw httpError(res.status);
+  if (res.status === 401 || res.status === 403) throw httpError(res.status, false, serviceSpeed);
   let data: ResponseEnvelope | null;
   if (stream) {
     const mime = res.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
@@ -174,7 +209,7 @@ async function request(
       data = await readJSON();
     } else {
       checkWaiting();
-      if (!res.ok) throw httpError(res.status);
+      if (!res.ok) throw httpError(res.status, false, serviceSpeed);
       throw new ReviewResponseError(t('服务未返回事件流或 JSON 回执，请核对此轮用量。', 'The service returned neither an event stream nor a JSON receipt. Check usage for this request.'));
     }
   } else {
@@ -191,7 +226,10 @@ async function request(
   checkWaiting(usage);
   if (!res.ok) {
     const param = data?.error?.param;
-    let message = httpError(res.status).message;
+    let message = httpError(res.status, false, serviceSpeed).message;
+    if (res.status === 400 && param === 'service_tier')
+      message = t(`OpenAI HTTP 400 · 服务拒绝了本次速度 ${speedLabel(serviceSpeed)}，请核对模型与项目支持的服务档位。`,
+        `OpenAI HTTP 400 · The service rejected ${speedLabel(serviceSpeed)} processing. Check the tiers supported by the model and project.`);
     if (res.status === 400 && stream && param === 'stream')
       message = t('OpenAI HTTP 400 · 模型拒绝了流式请求参数，请核对所选模型是否支持流式批阅。', 'OpenAI HTTP 400 · The model rejected the streaming parameter. Check whether it supports streamed reviews.');
     if (res.status === 400 && reasoningEffort && (param === 'reasoning.effort' || param === 'reasoning'))
@@ -229,6 +267,7 @@ async function request(
     usage,
     requestedModel: model,
     reasoningEffort,
+    serviceSpeed,
     model:
       typeof data.model === 'string' && validModel(data.model) && data.model !== key.trim()
         ? data.model
@@ -250,7 +289,7 @@ export async function gradePage(
   const context = scoring
     ? { task, rubric: req.setup.rubric.map(({ id, label, weight, guidance }) => ({ id, label, weight, guidance })), maximum: req.maxScore }
     : { task };
-  const { value, usage, model, requestedModel, reasoningEffort } = await request(
+  const { value, usage, model, requestedModel, reasoningEffort, serviceSpeed } = await request(
     key,
     scoring ? 'essay_review' : 'essay_feedback',
     reviewSchema(scoring, layout),
@@ -271,6 +310,7 @@ export async function gradePage(
       model,
       requestedModel,
       reasoningEffort,
+      serviceSpeed,
     };
   } catch (e) {
     throw new ReviewResponseError(e instanceof Error ? e.message : t('模型建议未通过校验。', 'The model suggestions did not pass validation.'), usage);
@@ -286,7 +326,7 @@ export async function draftRubric(key: string, task: Task, max: number, settings
     !task.prompt.trim()
   )
     throw new Error(t('请先提供题干与有效满分。', 'Provide the prompt and a valid maximum score.'));
-  const { value, usage, model, requestedModel, reasoningEffort } = await request(
+  const { value, usage, model, requestedModel, reasoningEffort, serviceSpeed } = await request(
     key,
     'task_draft',
     setupSchema,
@@ -308,7 +348,7 @@ export async function draftRubric(key: string, task: Task, max: number, settings
       })),
       region: { x: 0, y: 0, x2: 1, y2: 1 },
     };
-    return { setup: checkSetup(setup, max), usage, model, requestedModel, reasoningEffort };
+    return { setup: checkSetup(setup, max), usage, model, requestedModel, reasoningEffort, serviceSpeed };
   } catch (e) {
     throw new ReviewResponseError(e instanceof Error ? e.message : t('模型评分细则格式无效。', 'The model returned an invalid rubric.'), usage);
   }
@@ -327,7 +367,7 @@ export async function draftTemplate(key: string, source: TemplateSource, setting
   if (confirmedSource.crop)
     content.push({ type: 'input_image', image_url: confirmedSource.crop.image, detail: 'high' });
   const scoring = source.scoringEnabled !== false;
-  const { value, usage, model, requestedModel, reasoningEffort } = await request(
+  const { value, usage, model, requestedModel, reasoningEffort, serviceSpeed } = await request(
     key,
     scoring ? 'batch_template_draft' : 'batch_task_only',
     scoring ? templateSchema : taskOnlySchema,
@@ -336,7 +376,7 @@ export async function draftTemplate(key: string, source: TemplateSource, setting
     settings,
   );
   try {
-    return { draft: parseTemplateDraft(value, confirmedSource), usage, model, requestedModel, reasoningEffort };
+    return { draft: parseTemplateDraft(value, confirmedSource), usage, model, requestedModel, reasoningEffort, serviceSpeed };
   } catch (e) {
     throw new ReviewResponseError(e instanceof Error ? e.message : t('草案未通过校验，请重试。', 'The draft did not pass validation. Try again.'), usage);
   }

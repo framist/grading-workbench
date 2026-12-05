@@ -28,6 +28,11 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.keyboard.press('End');
     assert.equal(await layout.inputValue(),'ai');
     assert.equal(await field('默认并行页数').inputValue(),'1');
+    const values = select => select.locator('option').evaluateAll(options=>options.map(option=>option.value));
+    assert.deepEqual(await values(field('推理强度')),['low','medium','high','xhigh','max']);
+    assert.deepEqual(await values(field('服务速度')),['default','fast','ultrafast']);
+    assert.equal(await field('推理强度').inputValue(),'medium');
+    assert.equal(await field('服务速度').inputValue(),'default');
     assert.equal(await button('测试连接').isDisabled(),true);
     assert.equal(await page.getByRole('link',{name:'framist'}).getAttribute('href'),'https://github.com/framist');
     assert.equal(await page.getByRole('link',{name:'GitHub 仓库'}).getAttribute('href'),'https://github.com/framist/grading-workbench');
@@ -56,15 +61,19 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.setViewportSize({width:320,height:720});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.ok(await page.getByRole('link',{name:'GitHub repository'}).isVisible());
-    for (const select of ['Website language','Default parallel pages','Correction layout','Reasoning effort'])
+    for (const select of ['Website language','Default parallel pages','Correction layout','Reasoning effort','Service speed'])
       assert.ok((await field(select).boundingBox()).height >= 44);
     await field('Correction layout').selectOption('frontend');
     await page.screenshot({path:resolve(output,'site-settings-en-320.png')});
     await page.setViewportSize({width:1280,height:900});
-    await field('Reasoning effort').selectOption('high');
+    await field('Reasoning effort').selectOption('max');
+    await field('Service speed').selectOption('ultrafast');
     await button('Save model settings').click();
+    await page.reload();
     await button('Site settings').click();
-    assert.equal(await field('Reasoning effort').inputValue(),'high');
+    assert.equal(await field('Reasoning effort').inputValue(),'max');
+    assert.equal(await field('Service speed').inputValue(),'ultrafast');
+    await page.screenshot({path:resolve(output,'model-effort-and-speed.png')});
     await field('OpenAI model ID').fill('school-local-model');
     await button('Save model settings').click();
     await page.reload();
@@ -72,7 +81,18 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     assert.equal(await field('OpenAI model ID').inputValue(),'school-local-model');
     assert.equal(await field('Correction layout').inputValue(),'frontend');
     assert.equal(await field('Reasoning effort').isDisabled(),true);
+    assert.equal(await field('Reasoning effort').inputValue(),'auto');
+    assert.equal(await field('Service speed').isDisabled(),true);
+    assert.equal(await field('Service speed').inputValue(),'default');
     assert.equal(await button('Test connection').isDisabled(),true);
+    await field('OpenAI model ID').fill('gpt-6.2-sol');
+    await button('Save model settings').click();
+    await page.reload();
+    await button('Site settings').click();
+    assert.equal(await field('OpenAI model ID').inputValue(),'gpt-6.2-sol');
+    assert.equal(await field('Reasoning effort').inputValue(),'max');
+    assert.equal(await field('Service speed').inputValue(),'ultrafast');
+    await field('OpenAI model ID').fill('school-local-model');
 
     // The key only takes effect on explicit enable and disappears after reloading.
     await field('Project API key').fill(testKey);

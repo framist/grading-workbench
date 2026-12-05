@@ -1,5 +1,6 @@
 import { t } from './i18n.ts';
 import type { Batch, Run, Usage } from './types';
+import type { ReasoningEffort, ServiceSpeed } from './responses';
 import { attachRunReceipt, retainRunReceipts } from './reviewQueue';
 import type { Source } from './catalog';
 import { SYNTHETIC, builtin } from './catalog';
@@ -88,22 +89,24 @@ export async function setSetting(key: string, value: string | number) {
   tx.objectStore('settings').put(value, key);
   await end;
 }
-// Save only these two preferences in one transaction. The credentials live in React memory.
-export async function saveModelPreferences(model: string, effort: import('./responses').ReasoningEffort) {
+// Keep Sol preferences when another model is selected. Credentials never enter this transaction.
+export async function saveModelPreferences(model: string, effort: ReasoningEffort, speed: ServiceSpeed) {
   const tx = (await database()).transaction('settings', 'readwrite');
   const done = complete(tx), settings = tx.objectStore('settings');
   settings.put(model, 'model');
   settings.put(effort, 'solReasoningEffort');
+  settings.put(speed, 'solServiceSpeed');
   await done;
 }
 
 export async function readModelPreferences() {
   const settings = (await database()).transaction('settings').objectStore('settings');
-  const [model, effort] = await Promise.all([
+  const [model, effort, speed] = await Promise.all([
     read<unknown>(settings.get('model')),
     read<unknown>(settings.get('solReasoningEffort')),
+    read<unknown>(settings.get('solServiceSpeed')),
   ]);
-  return {model, effort};
+  return {model, effort, speed};
 }
 
 export async function getSource(key: string): Promise<Source | null> {

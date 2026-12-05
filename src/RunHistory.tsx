@@ -1,8 +1,8 @@
 import { proofLayoutLabel } from './proofLayout';
 import { displaySystemMessage, t } from './i18n';
-import { amountLabel, formatUSD } from './billing';
+import { reportedTierLabel, amountLabel, formatUSD } from './billing';
 import { RequestCost } from './RequestCost';
-import { effortLabel } from './responses';
+import { effortLabel, speedLabel } from './responses';
 import type { Batch, Run } from './types';
 import { decisionReason, reviewLabel } from './reviewLabels';
 function regionText(run: Run) {
@@ -56,6 +56,8 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
               {r.model}
               {r.result?.model && r.result.model !== r.model ? ' → ' + r.result.model : ''}
             </dd>
+            <dt>{t('请求速度档', 'Requested speed')}</dt><dd>{speedLabel(r.serviceSpeed)}</dd>
+            <dt>{t('回包服务档', 'Reported service tier')}</dt><dd>{reportedTierLabel(r.usage ?? r.result?.usage)}</dd>
             <dt>{t('改词排版', 'Correction layout')}</dt>
             <dd>{r.proofLayout ? proofLayoutLabel(r.proofLayout) : t('本轮未记录', 'Not recorded for this run')}</dd>
             <dt>{t("开始时间", "Start time")}</dt>

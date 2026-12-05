@@ -270,6 +270,7 @@ function App() {
       key={ai.connectionVersion}
       model={ai.model}
       reasoningEffort={ai.config.current.reasoningEffort}
+      serviceSpeed={ai.serviceSpeed}
       parallelism={ai.parallelism}
       onParallelismChange={ai.setParallelism}
       batch={batch}
@@ -720,9 +721,7 @@ function App() {
             writeProofLayout(value);
           }}
           onSave={next => {
-            const current = ai.config.current;
-            if (current.key !== next.key || current.model !== next.model || current.reasoningEffort !== next.reasoningEffort)
-              ai.configure(next);
+            ai.configure(next);
             setModal(null);
           }}
           onClose={() => setModal(null)}
@@ -761,6 +760,7 @@ function App() {
             index={index}
             model={ai.model}
             reasoningEffort={ai.config.current.reasoningEffort}
+            serviceSpeed={ai.serviceSpeed}
             connectionVersion={ai.connectionVersion}
             connected={ai.connected}
             onConnect={() => {

@@ -1,7 +1,7 @@
 import { displaySystemMessage, getLocale, t } from './i18n';
-import { amountLabel } from './billing';
+import { reportedTierLabel, amountLabel } from './billing';
 import { RequestCost } from './RequestCost';
-import { effortLabel } from './responses';
+import { effortLabel, speedLabel } from './responses';
 import type { Batch } from './types';
 
 export function TemplateHistory({ batch }: { batch: Batch }) {
@@ -26,6 +26,8 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
               {run.requestedModel}
               {run.model && run.model !== run.requestedModel ? ' → ' + run.model : ''}
             </dd>
+            <dt>{t('请求速度档', 'Requested speed')}</dt><dd>{speedLabel(run.serviceSpeed)}</dd>
+            <dt>{t('回包服务档', 'Reported service tier')}</dt><dd>{reportedTierLabel(run.usage)}</dd>
             <dt>{t('请求推理强度', 'Requested reasoning effort')}</dt><dd>{effortLabel(run.reasoningEffort)}</dd>
             <dt>{t('时间', 'Time')}</dt>
             <dd>{new Date(run.startedAt).toLocaleString(getLocale() === 'en' ? 'en-US' : 'zh-CN')}</dd>

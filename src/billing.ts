@@ -7,6 +7,8 @@ export interface Usage {
   input: number;
   output: number;
   cachedInput?: number;
+  /** Actual processing tier reported by the provider, independent of the requested speed. */
+  serviceTier?: 'default' | 'fast' | 'priority' | 'ultrafast' | 'flex' | 'scale';
   estimate?: {
     model: 'gpt-6.2-sol';
     tier: 'Standard' | 'Fast' | 'Ultrafast';
@@ -38,6 +40,10 @@ export function responseUsage(envelope: unknown): Usage | null {
   if (!count(input) || !count(output)) return null;
   const { cached_tokens: cached, cache_write_tokens: writes, cache_write_tokens_details } = fields(input_tokens_details);
   const totals: Usage = { input, output };
+  if (service_tier === 'default' || service_tier === 'fast' || service_tier === 'priority' ||
+      service_tier === 'ultrafast' || service_tier === 'scale' || service_tier === 'flex') {
+    totals.serviceTier = service_tier;
+  }
   if (count(cached) && cached <= input && (writes === undefined || (count(writes) && cached + writes <= input))) {
     totals.cachedInput = cached;
   }
@@ -84,4 +90,16 @@ export function formatUSD(nanoUSD: number) {
 
 export function amountLabel(usage?: Usage | null) {
   return usage?.estimate ? formatUSD(usage.estimate.nanoUSD) : t('未能估算', 'Estimate unavailable');
+}
+
+export function reportedTierLabel(usage?: Usage | null) {
+  switch (usage?.serviceTier) {
+    case 'default': return 'Standard';
+    case 'fast': return 'Fast';
+    case 'ultrafast': return 'Ultrafast';
+    case 'priority':
+    case 'scale':
+    case 'flex': return usage.serviceTier;
+    default: return usage?.estimate?.tier ?? t('未报告', 'Not reported');
+  }
 }

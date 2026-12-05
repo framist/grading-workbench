@@ -32,6 +32,27 @@
 /* Keep the out-of-flow file input anchored inside the viewport. */
 .immersive-desk + input.visually-hidden { position: fixed; inset: 0 auto auto 0; }
 
+.setup-form .model-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0 12px;
+}
+.model-options select {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  color: var(--deep);
+  background: var(--field);
+  font: inherit;
+  font-weight: 400;
+}
+@media (max-width: 780px) {
+  .model-options select { min-height: 44px; }
+}
+
 /* Keep the pen choices together beside precise coordinate placement. */
 .immersive-desk .ink-tools {
   display: flex;

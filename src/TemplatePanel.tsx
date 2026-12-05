@@ -24,7 +24,8 @@ import {
   type SetupInput,
   type Usage,
 } from './types';
-import { effortLabel, requestEffort, type ReasoningEffort } from './responses';
+import { RequestSettingsPreview } from './ApiPanels';
+import type { ReasoningEffort, ServiceSpeed } from './responses';
 import './template.css';
 
 const editorMessages = {
@@ -55,6 +56,7 @@ export interface TemplatePanelProps {
   index: number;
   model: string;
   reasoningEffort: ReasoningEffort;
+  serviceSpeed: ServiceSpeed;
   connected: boolean;
   connectionVersion: number;
   onChangeMasks(index: number, masks: Region[]): boolean;
@@ -98,6 +100,7 @@ function TemplateEditor({
   index,
   model,
   reasoningEffort,
+  serviceSpeed,
   connected,
   connectionVersion,
   onChangeMasks,
@@ -464,10 +467,7 @@ function TemplateEditor({
               <h3>
                 <FileText size={16} /> {t('起草材料', 'Draft materials')}
               </h3>
-              {connected && (
-                <p>{t('模型', 'Model')} {model} · {t('推理强度', 'Reasoning effort')} {effortLabel(requestEffort(model, reasoningEffort))} · {t('OpenAI 按用量计费', 'OpenAI charges for usage')}
-                </p>
-              )}
+              {connected && <RequestSettingsPreview model={model} reasoningEffort={reasoningEffort} serviceSpeed={serviceSpeed} />}
               <label className="tpl-check">
                 <input
                   type="checkbox"
@@ -498,6 +498,7 @@ function TemplateEditor({
               <p className="tpl-send-summary">
                 {t('发送范围 ·', 'Send ·')} {includePage ? t('1 张整页 JPEG', '1 full-page JPEG') : t('仅教师资料', 'Teacher materials only')}
                 {includePage && materials.trim() && t('、教师资料', ' and teacher materials')}
+                {connected && t(' · OpenAI 按用量计费', ' · OpenAI charges for usage')}
               </p>
               {connected && sourceHint && <p id="template-source-hint" className="assist-hint action-hint" role="status">{sourceHint}</p>}
               {!connected ? (

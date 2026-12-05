@@ -4,7 +4,7 @@ import type { ApiConfig } from './ApiPanels';
 import type { Desk } from './useDesk';
 import type { Batch, SetupInput, TemplateRun } from './types';
 import type { TemplateSource } from './templateDraft';
-import { draftTemplate, requestEffort, ReviewResponseError } from './responses';
+import { draftTemplate, requestEffort, requestSpeed, ReviewResponseError } from './responses';
 import { templateInstructions, taskOnlyInstructions, TEMPLATE_PROMPT_VERSION } from './protocol';
 import { digest } from './catalog';
 import { FULL_PAGE, pageImageHash, pageInputKey } from './pageInput';
@@ -15,7 +15,7 @@ const changed = () => new Error(t('批次、模板或 API 配置已改变，请�
 const hashText = (s: string) => digest(new TextEncoder().encode(s).buffer);
 export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) {
   const pending = useRef<AbortController | null>(null);
-  const adoptable = useRef<{ id: string; batch: Batch; config: ApiConfig } | null>(null);
+  const adoptable = useRef<{ id: string; batch: Batch } | null>(null);
   function cancel() {
     pending.current?.abort();
     pending.current = null;
@@ -39,8 +39,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       !signal.aborted &&
       pending.current === controller &&
       desk.live.current?.doc === doc &&
-      desk.live.current.batch === expectedBatch &&
-      config.current === credentials;
+      desk.live.current.batch === expectedBatch;
     function finish(result: Partial<TemplateRun>) {
       const id = trackedId;
       if (!id || desk.live.current?.doc !== doc || desk.live.current.batch.instance !== batch.instance)
@@ -66,6 +65,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       const language = getLocale();
       const cropHash = source.crop ? await pageImageHash(source.crop.image) : null;
       const reasoningEffort = requestEffort(credentials.model, credentials.reasoningEffort);
+      const serviceSpeed = requestSpeed(credentials.model, credentials.serviceSpeed);
       const inputHash = await hashText(
         JSON.stringify({
           cropHash,
@@ -75,7 +75,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
           materials: source.materials,
           answerRegion: source.answerRegion,
           model: credentials.model,
-          reasoningEffort,
+          reasoningEffort, serviceSpeed,
           language, promptVersion: TEMPLATE_PROMPT_VERSION,
         }),
       );
@@ -84,7 +84,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       const entry: TemplateRun = {
         id,
         requestedModel: credentials.model,
-        reasoningEffort,
+        reasoningEffort, serviceSpeed,
         startedAt: new Date().toISOString(),
         promptVersion: TEMPLATE_PROMPT_VERSION,
         instructions: instructionsForLanguage(source.scoringEnabled === false ? taskOnlyInstructions : templateInstructions, language),
@@ -116,7 +116,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       expectedBatch = desk.live.current!.batch;
       if (!(await desk.flush()) || !live()) throw changed();
       const result = await draftTemplate(credentials.key, source, {
-        signal, language, model: credentials.model, reasoningEffort: credentials.reasoningEffort,
+        signal, language, model: credentials.model, reasoningEffort: credentials.reasoningEffort, serviceSpeed,
       });
       if (!live()) throw new ReviewResponseError(changed().message, result.usage);
       if (!finish({ status: 'ready', usage: result.usage, model: result.model, draft: result.draft }))
@@ -125,11 +125,10 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       if (
         !(await desk.flush()) ||
         desk.live.current?.batch !== saved ||
-        config.current !== credentials ||
         signal.aborted
       )
         throw changed();
-      adoptable.current = { id, batch: saved, config: credentials };
+      adoptable.current = { id, batch: saved };
       return { ...result, requestId: id };
     } catch (e) {
       if (trackedId)
@@ -150,7 +149,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
   }
   function adopt(b: Batch, setup: SetupInput, max: number, id?: string): Batch {
     const ready = adoptable.current;
-    if (id && (ready?.id !== id || ready.batch !== b || ready.config !== config.current))
+    if (id && (ready?.id !== id || ready.batch !== b))
       throw changed();
     const over = b.pages.find((p) => p.score !== null && p.score > max);
     if (over)

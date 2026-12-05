@@ -1,9 +1,42 @@
 .site-settings .settings-project {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 1rem;
-  color: var(--muted); font-size: .85rem;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: .35rem .8rem; padding: .3rem 0 .85rem;
+  background: repeating-linear-gradient(90deg, var(--line) 0 3px, transparent 3px 7px) left bottom / 100% 1px no-repeat;
 }
-.settings-project a { color: var(--accent); text-underline-offset: .18em; }
-.settings-project svg { vertical-align: -.08em; }
+.project-mark { width: 2.5rem; height: 2.5rem; transform: rotate(-5deg); }
+.project-imprint { display: grid; gap: .22rem; justify-items: start; }
+.project-imprint strong {
+  color: var(--deep); font-family: Georgia, 'Songti SC', 'Noto Serif CJK SC', serif;
+  font-size: 1.25rem; line-height: 1.12;
+}
+.project-imprint > span { color: var(--muted); font-size: .78rem; }
+.project-imprint a { color: var(--accent); text-underline-offset: .2em; text-decoration-style: dotted; }
+.project-source {
+  display: inline-flex; align-items: center; justify-self: end; gap: .4rem; min-height: 44px;
+  color: var(--accent); font-size: .83rem; font-weight: 650; text-decoration: none;
+}
+.project-source span {
+  padding-inline: .12em;
+  background: linear-gradient(177deg, transparent 60%, #dce6cc 61% 88%, transparent 90%);
+}
+.project-source:is(:hover, :focus-visible) span { text-decoration: underline; text-underline-offset: .16em; }
+@media (prefers-reduced-motion: no-preference) {
+  .project-source svg:last-child { transition: translate 160ms cubic-bezier(.2,.8,.2,1); }
+  .project-source:is(:hover, :focus-visible) svg:last-child { translate: 2px -2px; }
+}
+@media (max-width: 440px) {
+  .site-settings .settings-project {
+    grid-template-columns: 2rem minmax(0, 1fr); column-gap: .6rem; row-gap: 0;
+    padding-bottom: .25rem;
+  }
+  .project-mark { width: 2rem; height: 2rem; align-self: start; grid-row: 1 / 3; }
+  .project-imprint strong { font-size: 1.04rem; }
+  .project-source { grid-column: 2; justify-self: start; gap: .32rem; font-size: .78rem; }
+}
+@media (forced-colors: active) {
+  .site-settings .settings-project { border-bottom: 1px dashed CanvasText; }
+  .project-source { text-decoration: underline; }
+}
 .site-settings .settings-options {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
   margin: 1rem 0; padding-bottom: 1rem; border-bottom: 1px solid var(--line);

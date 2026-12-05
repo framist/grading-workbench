@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { responseUsage, formatUSD } from '../src/billing.ts';
+import { responseUsage, formatUSD, reportedTierLabel } from '../src/billing.ts';
 
 const tokens = {
   input_tokens: 12000,
@@ -51,16 +51,31 @@ test('Ultrafast uses response time at the Pacific promotion boundary', () => {
 
 test('unknown models, tiers, incomplete or contradictory accounting never acquire an estimated amount', () => {
   const totals = {input:12000, output:1000};
-  for (const changes of [{model:'different'}, {model:undefined}, {service_tier:null}, {service_tier:'auto'}])
+  for (const changes of [{service_tier:null}, {service_tier:'auto'}])
     assert.deepEqual(responseUsage({...receipt, ...changes}), {...totals, cachedInput:4000});
+  for (const model of ['different',undefined])
+    assert.deepEqual(responseUsage({...receipt,model}), {...totals,cachedInput:4000,serviceTier:'default'});
   for (const details of [null, {cached_tokens:0}, {cache_write_tokens:0},
     {...tokens.input_tokens_details, cached_tokens:9000}, {...tokens.input_tokens_details, cache_write_tokens:9},
     {cached_tokens:0,cache_write_tokens:1}, {cached_tokens:0,cache_write_tokens:-1}])
     assert.equal(responseUsage({...receipt, usage:{...tokens, input_tokens_details:details}})?.estimate, undefined);
   for (const changes of [{total_tokens:99}, {output_tokens_details:{reasoning_tokens:1001}}])
-    assert.deepEqual(responseUsage({...receipt, usage:{...tokens,...changes}}), {...totals, cachedInput:4000});
+    assert.deepEqual(responseUsage({...receipt, usage:{...tokens,...changes}}), {...totals, cachedInput:4000,serviceTier:'default'});
   for (const usage of [null, {}, {...tokens,input_tokens:-1}, {...tokens,output_tokens:0.5}])
     assert.equal(responseUsage({...receipt, usage}), null);
+});
+
+test('actual service tier survives unpriced receipts and can be read on legacy estimates', () => {
+  for (const [raw,label] of [['default','Standard'],['fast','Fast'],['priority','priority'],
+    ['ultrafast','Ultrafast'],['scale','scale'],['flex','flex']]) {
+    const usage=responseUsage({service_tier:raw,usage:{input_tokens:20,output_tokens:2}});
+    assert.equal(usage.serviceTier,raw);
+    assert.equal(usage.estimate,undefined);
+    assert.equal(reportedTierLabel(usage),label);
+  }
+  assert.equal(reportedTierLabel({estimate:{tier:'Fast'}}),'Fast');
+  assert.equal(reportedTierLabel(responseUsage({usage:{input_tokens:1,output_tokens:1}})),'未报告');
+  assert.equal(reportedTierLabel(null),'未报告');
 });
 
 test('valid cache reads survive a missing rate or write lifetime without guessing missing counts', () => {

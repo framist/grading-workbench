@@ -8,8 +8,8 @@ import { PageRangePicker } from './PageRangePicker';
 import { pageInputKey, type PageInputPreview } from './pageInput';
 import type { Region } from './provider-contract';
 import {
-  DEFAULT_MODEL, effortLabel, requestEffort, testConnection, validEffort, validModel,
-  type ReasoningEffort,
+  DEFAULT_MODEL, DEFAULT_SPEED, EFFORTS, SPEEDS, effortLabel, requestEffort, requestSpeed,
+  speedLabel, testConnection, validEffort, validModel, validSpeed, type ReasoningEffort, type ServiceSpeed,
 } from './responses.ts';
 import { messageOf, type Batch, type DocumentView } from './types';
 
@@ -17,6 +17,33 @@ export interface ApiConfig {
   key: string;
   model: string;
   reasoningEffort: ReasoningEffort;
+  serviceSpeed: ServiceSpeed;
+}
+
+const effortOptions: Record<ReasoningEffort, [string, string]> = {
+  low: ['低（low）', 'Low'],
+  medium: ['中（medium）', 'Medium'],
+  high: ['高（high）', 'High'],
+  xhigh: ['很高（xhigh）', 'Extra high'],
+  max: ['最高（max）', 'Maximum'],
+};
+
+function PricingLink() {
+  return <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer">
+    {t('OpenAI 官方费率', 'OpenAI pricing')}
+  </a>;
+}
+
+type RequestPreferences = Pick<ApiConfig, 'model' | 'reasoningEffort' | 'serviceSpeed'>;
+
+export function RequestSettingsPreview({ model, reasoningEffort, serviceSpeed }: RequestPreferences) {
+  const speed = requestSpeed(model, serviceSpeed);
+  return <p>
+    {t('模型', 'Model')} {model} · {t('推理强度', 'Reasoning effort')} {effortLabel(requestEffort(model, reasoningEffort))}
+    {' · '}{t('服务速度', 'Service speed')} {speedLabel(speed)}
+    {speed === 'fast' && t('（标准费率的 2 倍）', ' (2× the Standard rate)')}
+    {speed === 'ultrafast' && <> · {t('按超快费率计费。', 'Ultrafast rates apply.')} <PricingLink /></>}
+  </p>;
 }
 
 export function ConnectionPanel({
@@ -33,7 +60,8 @@ export function ConnectionPanel({
   const [key, setKey] = useState(config.key);
   const [model, setModel] = useState(config.model);
   const [effort, setEffort] = useState(config.reasoningEffort);
-  const selectableEffort = model.trim() === DEFAULT_MODEL;
+  const [speed, setSpeed] = useState(config.serviceSpeed);
+  const usingSol = model.trim() === DEFAULT_MODEL;
   const [status, setStatus] = useState('');
   const [testing, setTesting] = useState(false);
   const current = useRef<AbortController | null>(null);
@@ -54,7 +82,8 @@ export function ConnectionPanel({
     invalidate();
     setModel(config.model);
     setEffort(config.reasoningEffort);
-  }, [config.model, config.reasoningEffort]);
+    setSpeed(config.serviceSpeed);
+  }, [config.model, config.reasoningEffort, config.serviceSpeed]);
 
   const keyInvalid = /\s/.test(key.trim());
   const modelInvalid = !!model.trim() && (!validModel(model.trim()) || model.trim() === key.trim());
@@ -86,7 +115,7 @@ export function ConnectionPanel({
       className="setup-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (canSave) onSave({ key: key.trim(), model: model.trim(), reasoningEffort: effort });
+        if (canSave) onSave({ key: key.trim(), model: model.trim(), reasoningEffort: effort, serviceSpeed: speed });
       }}
     >
       <label className="reason-label">
@@ -137,34 +166,50 @@ export function ConnectionPanel({
           {t('请填写 OpenAI 模型 ID。此处只接受模型名称。', 'Enter an OpenAI model ID. This field accepts only model names.')}
         </p>
       )}
-      <label className="reason-label">
-        {t('推理强度', 'Reasoning effort')}
-        <select aria-label={t('推理强度', 'Reasoning effort')} value={selectableEffort ? effort : 'auto'} disabled={!selectableEffort}
-          onChange={e => {
-            const next = e.target.value;
-            if (validEffort(next)) {
+      <div className="model-options">
+        <label className="reason-label">
+          {t('推理强度', 'Reasoning effort')}
+          <select aria-label={t('推理强度', 'Reasoning effort')} aria-describedby="model-options-hint"
+            value={usingSol ? effort : 'auto'} disabled={!usingSol}
+            onChange={e => {
+              const next = e.target.value;
+              if (!validEffort(next)) return;
               invalidate();
               editedSettings.current = true;
               setEffort(next);
-            }
-          }}>
-          {selectableEffort ? <>
-            <option value="medium">{t('中（medium）', 'Medium')}</option>
-            <option value="high">{t('高（high）', 'High')}</option>
-          </> : <option value="auto">{t('由模型决定', 'Model default')}</option>}
-        </select>
-      </label>
-      <p className="assist-hint">
-        {selectableEffort
-          ? t('适用于模板起草和逐页批阅。高强度可能增加用量，每次最多等待 475 秒。', 'Applies to template drafts and page reviews. High effort can use more tokens. Each request may take up to 475 seconds.')
-          : t('目前仅 gpt-6.2-sol 可选推理强度。其他模型沿用服务端默认设置。', 'Reasoning effort is configurable for gpt-6.2-sol. Other models use their provider defaults.')}
+            }}>
+            {usingSol ? EFFORTS.map(value => <option key={value} value={value}>{t(...effortOptions[value])}</option>)
+              : <option value="auto">{t('由模型决定', 'Model default')}</option>}
+          </select>
+        </label>
+        <label className="reason-label">
+          {t('服务速度', 'Service speed')}
+          <select aria-label={t('服务速度', 'Service speed')} aria-describedby="model-options-hint"
+            value={usingSol ? speed : DEFAULT_SPEED} disabled={!usingSol}
+            onChange={e => {
+              const next = e.target.value;
+              if (!validSpeed(next)) return;
+              invalidate();
+              editedSettings.current = true;
+              setSpeed(next);
+            }}>
+            {(usingSol ? SPEEDS : [DEFAULT_SPEED]).map(value =>
+              <option key={value} value={value}>{speedLabel(value)}</option>)}
+          </select>
+        </label>
+      </div>
+      <p className="assist-hint" id="model-options-hint">
+        {usingSol ? <>
+          {t('推理越深入，可能耗时更长、用量更多。快速按标准费率的 2 倍计费。超快费率更高，需项目支持，数据驻留仅支持美国。', 'Higher effort can take longer and use more tokens. Fast costs 2× the Standard rate. Ultrafast costs more, requires project access, and supports US data residency only.')}
+          {' '}<PricingLink />
+        </> : t('此模型使用默认推理强度和标准速度。切回 gpt-6.2-sol 时会恢复此前的选择。', 'This model uses its default reasoning effort and Standard speed. Switching back to gpt-6.2-sol restores your choices.')}
       </p>
       <div className="connection-test">
         <button type="button" className="outline" disabled={!valid || testing} onClick={test}>
           <KeyRound size={15} aria-hidden="true" />
           {testing ? t('正在测试…', 'Testing…') : t('测试连接', 'Test connection')}
         </button>
-        <span className="assist-hint">{t('仅向 OpenAI 查询模型信息，无需发送卷面。', 'This checks model information with OpenAI. No page is sent.')}</span>
+        <span className="assist-hint">{t('仅查询模型信息，无需发送卷面。强度与速度权限在实际请求时确认。', 'Checks model visibility without sending a page. Effort and speed access are checked when you send a request.')}</span>
       </div>
       <p className="assist-hint connection-status" role="status">
         {testing ? t('正在查询模型…', 'Checking model information…') : displaySystemMessage(status)}
@@ -201,6 +246,7 @@ interface ReviewRequestProps {
   index: number;
   model: string;
   reasoningEffort: ReasoningEffort;
+  serviceSpeed: ServiceSpeed;
   onStart: (c: AuthorizedCrop[]) => void;
   onSetup: () => void;
 }
@@ -221,7 +267,7 @@ export function ReviewRequestPanel(props: ReviewRequestProps) {
   return <AnswerSelection key={JSON.stringify(revision)} {...props} />;
 }
 
-function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, parallelism,
+function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, serviceSpeed, parallelism,
   onParallelismChange, onSetup, onStart, onChangeMasks }: ReviewRequestProps) {
   const [indices, setIndices] = useState<number[]>([current]);
   const [index, setIndex] = useState(current);
@@ -295,7 +341,7 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, p
               {t('请求使用 ', 'Requests use ')}<code>store: false</code>{t('。', '.')}
             </p>
           </details>
-          <p>{t('模型', 'Model')} {model} · {t('推理强度', 'Reasoning effort')} {effortLabel(requestEffort(model, reasoningEffort))}</p>
+          <RequestSettingsPreview model={model} reasoningEffort={reasoningEffort} serviceSpeed={serviceSpeed} />
           <ParallelismSelect pages={indices.length} value={parallelism} onChange={onParallelismChange} />
           <p>{t(`将所选 ${indices.length} 张整页 JPEG 与已确认的批次任务发送至 OpenAI，按用量计费。`, `OpenAI will receive the confirmed task and ${indices.length} full-page JPEG${indices.length === 1 ? '' : 's'}. Usage charges apply.`)}</p>
           {sendHint && <p className="assist-hint action-hint" id="send-page-hint" role="status">{sendHint}</p>}

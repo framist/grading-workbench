@@ -13,8 +13,11 @@ import {
   gradePage,
   DEFAULT_MODEL,
   DEFAULT_EFFORT,
+  DEFAULT_SPEED,
   requestEffort,
+  requestSpeed,
   validEffort,
+  validSpeed,
   PROMPT_VERSION,
   ReviewResponseError,
   validModel,
@@ -40,8 +43,11 @@ export async function scanPage(
   );
 }
 export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLayout }) {
-  const config = useRef<ApiConfig>({ key: '', model: DEFAULT_MODEL, reasoningEffort: DEFAULT_EFFORT }),
+  const config = useRef<ApiConfig>({
+    key: '', model: DEFAULT_MODEL, reasoningEffort: DEFAULT_EFFORT, serviceSpeed: DEFAULT_SPEED,
+  }),
     [model, setModel] = useState(DEFAULT_MODEL),
+    [serviceSpeed, setServiceSpeed] = useState(DEFAULT_SPEED),
     [connected, setConnected] = useState(false);
   const work = useRef<AbortController | null>(null),
     [progress, setProgress] = useState<Progress | null>(null);
@@ -83,7 +89,9 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
         if (!live || config.current !== initial) return;
         const model = typeof saved.model === 'string' && validModel(saved.model) ? saved.model : DEFAULT_MODEL;
         const reasoningEffort = validEffort(saved.effort) ? saved.effort : DEFAULT_EFFORT;
-        config.current = { ...initial, model, reasoningEffort };
+        const speed = validSpeed(saved.speed) ? saved.speed : DEFAULT_SPEED;
+        config.current = { ...initial, model, reasoningEffort, serviceSpeed: speed };
+        setServiceSpeed(speed);
         setModel(model);
         setConnectionVersion(v => v + 1);
       })
@@ -126,12 +134,17 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
   }
   desk.cancel.current = stop;
   function configure(next: ApiConfig) {
-    stop();
+    const current = config.current;
+    // Active requests own their speed snapshot. Other connection changes invalidate the whole run.
+    if (current.key !== next.key || current.model !== next.model || current.reasoningEffort !== next.reasoningEffort) {
+      stop();
+      setConnectionVersion((v) => v + 1);
+    }
     config.current = next;
-    setConnectionVersion((v) => v + 1);
+    setServiceSpeed(next.serviceSpeed);
     setModel(next.model);
     setConnected(!!next.key);
-    void saveModelPreferences(next.model, next.reasoningEffort).catch((e) => desk.notify(messageOf(e), true));
+    void saveModelPreferences(next.model, next.reasoningEffort, next.serviceSpeed).catch((e) => desk.notify(messageOf(e), true));
   }
   async function run(currentOnly: boolean, previews?: PageInputPreview[]) {
     const initial = desk.live.current,
@@ -143,6 +156,7 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
     // The authorization binds independent, immutable JPEG strings and snapshot fields.
     previews = previews?.map(preview => ({ ...preview }));
     const language = getLocale();
+    const speed = requestSpeed(credentials.model, credentials.serviceSpeed);
     const requestSetup = { ...batch.setup, region: { ...FULL_PAGE } };
     const indices = previews
       ? previews.map((c) => c.index)
@@ -160,8 +174,7 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
       !ctl.signal.aborted &&
       work.current === ctl &&
       desk.live.current?.doc === doc &&
-      desk.live.current?.batch.instance === batch.instance &&
-      config.current === credentials;
+      desk.live.current?.batch.instance === batch.instance;
     work.current = ctl;
     activeTasks.current = tasks;
     // A slow preference read must not raise the limit shown at the moment of authorization.
@@ -181,6 +194,7 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
             model: credentials.model,
             promptVersion: PROMPT_VERSION,
             reasoningEffort: requestEffort(credentials.model, credentials.reasoningEffort),
+            serviceSpeed: speed,
             proofLayout,
             instructions: instructionsForLanguage(reviewInstructions(batch.setup.scoringEnabled !== false, proofLayout), language),
             questionType: '英语作文',
@@ -241,7 +255,7 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
             if (!preview) return offline.run(req, { signal });
             try {
               const result = await gradePage(credentials.key, req, preview.image, {
-                signal, language, model: credentials.model, reasoningEffort: credentials.reasoningEffort,
+                signal, language, model: credentials.model, reasoningEffort: credentials.reasoningEffort, serviceSpeed: speed,
                 onProgress(event) {
                   if (!isLive()) return;
                   if ('reportedInput' in event) {
@@ -344,6 +358,6 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
   function dismissQueue() {
     setQueue(q => q?.active ? q : null);
   }
-  return { config, model, connected, connectionVersion, configure, stop, progress, parallelism, setParallelism,
+  return { config, model, serviceSpeed, connected, connectionVersion, configure, stop, progress, parallelism, setParallelism,
     queue: queueVisible ? queue : null, dismissQueue, run, templates };
 }

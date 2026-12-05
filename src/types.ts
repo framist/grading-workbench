@@ -1,5 +1,6 @@
 import { displaySystemMessage } from './i18n.ts';
 import type { Usage } from './billing';
+import type { ServiceSpeed } from './responses';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { TemplateDraft } from './templateDraft';
 import type {
@@ -77,6 +78,8 @@ export interface Run {
   reportedInput?: number;
   proofLayout?: ProofLayout;
   reasoningEffort?: string | null;
+  /** Requested tier. The provider-reported tier, when available, belongs to usage. */
+  serviceSpeed?: ServiceSpeed;
   decision?: Decision;
   usage?: Usage | null;
   basis: Basis;
@@ -113,6 +116,8 @@ export interface TemplateRun {
   startedAt: string;
   requestedModel: string;
   reasoningEffort?: string | null;
+  /** Requested tier. The provider-reported tier, when available, belongs to usage. */
+  serviceSpeed?: ServiceSpeed;
   model?: string;
   promptVersion: string;
   instructions: string;
