@@ -55,7 +55,7 @@ export function SiteSettings({ config, proofLayout, onProofLayoutChange, paralle
             </select>
             <small id="proof-layout-hint">{proofLayout === 'ai'
               ? t('下次批阅按 AI 给的位置和字号落笔，即使与原字重叠。', 'Future reviews use the exact position and size supplied by AI, including overlaps with the original writing.')
-              : t('下次批阅由工作台在原词附近或页边寻找留白。', 'For future reviews the workbench looks for open space near the word or in the margin.')}</small>
+              : t('工作台优先在原词附近落笔，可轻微覆盖笔迹；密到看不清时再用页边。', 'The workbench writes near the word, allowing a little overlap. Crowded lines can use the margin.')}</small>
           </div>
         </div>
         {queueActive && <p id="settings-current-queue" className="assist-hint">

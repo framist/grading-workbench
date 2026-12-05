@@ -60,6 +60,12 @@ export function markOk(m: Mark) {
     (!Object.hasOwn(m, 'labelLocation') || m.labelLocation === null ||
       !!m.label.trim() && (m.kind === 'underline' || m.kind === 'refine' || m.kind === 'caret') &&
       !!m.sourceBox && validLabelLocation(m.labelLocation)) &&
+    (m.teacherLabel === undefined || (m.teacherLabel !== null &&
+      ['underline','refine','caret'].includes(m.kind) && pointOk(m.teacherLabel.x) && pointOk(m.teacherLabel.y) &&
+      Number.isFinite(m.teacherLabel.fontSize) && m.teacherLabel.fontSize >= 6 && m.teacherLabel.fontSize <= 18)) &&
+    (m.teacherStrokeOffset === undefined || (m.teacherStrokeOffset !== null &&
+      ['underline','refine','caret','strike'].includes(m.kind) &&
+      [m.teacherStrokeOffset.x,m.teacherStrokeOffset.y].every(n=>Number.isFinite(n) && Math.abs(n)<=1))) &&
     (m.labelLocationIssue === undefined || (m.labelLocation === null &&
       (m.labelLocationIssue === 'not-proposed' || m.labelLocationIssue === 'invalid'))) &&
     (m.kind !== 'caret' || (m.x === m.x2 && m.y === m.y2)) &&

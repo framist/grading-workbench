@@ -1,8 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {assistedNew, basisFor, reviseSetup, suggestSetup, validateResult} from '../src/assistance.ts';
-import {instructionsForLanguage} from '../src/i18n.ts';
+import {getLocale, instructionsForLanguage, setLocale} from '../src/i18n.ts';
 import {interpretReview} from '../src/interpret.ts';
+import {layoutProofInk, PAPER_WIDTH} from '../src/inkLayout.ts';
+import {correctionPlacementHint} from '../src/reviewLabels.ts';
 import {markOk, newBatch} from '../src/model.ts';
 import {reviewInstructions, reviewSchema} from '../src/protocol.ts';
 import {ENDPOINT, gradePage} from '../src/responses.ts';
@@ -32,7 +34,8 @@ const ai = {...base, proofLayout:'ai'};
 test('the requested review mode controls both actual API schema and instructions, independently of scoring', async () => {
   for (const scoringEnabled of [true,false]) for (const mode of [undefined,'frontend','ai']) {
     const req = {...base, setup:{...base.setup,scoringEnabled},proofLayout:mode};
-    const original = value();
+    const inline = {...label,side:'inline',top:source.top,bottom:source.bottom};
+    const original = value({...example,labelLocation:inline});
     let calls = 0;
     const language = scoringEnabled ? 'en' : 'zh';
     const answer = await gradePage('test-only',req,'data:image/jpeg;base64,QQ==',{language,fetcher:async(url,init)=>{
@@ -60,6 +63,7 @@ test('the requested review mode controls both actual API schema and instructions
         assert.equal(symbol.properties.labelLocation.type,'null');
         const location = writing.properties.labelLocation;
         assert.equal(location.type,'object');
+        assert.deepEqual(location.properties.side.enum,['inline','above','below','left-margin','right-margin']);
         assert.equal(location.additionalProperties,false);
         assert.deepEqual(new Set(location.required),new Set(['side','left','top','right','bottom','fontSize']));
         assert.deepEqual(location.properties.fontSize,{type:'number',minimum:6,maximum:18});
@@ -69,6 +73,9 @@ test('the requested review mode controls both actual API schema and instructions
         assert.match(b.instructions,/fontSize between 6 and 18/);
         assert.match(b.instructions,/labelLocation:null/);
         assert.match(b.instructions,/must supply labelLocation and fontSize/);
+        assert.match(b.instructions,/Prefer inline placement on the same line/);
+        assert.match(b.instructions,/overlap with the word, nearby handwriting, or ruling is acceptable/);
+        assert.match(b.instructions,/Use a margin only when a nearby placement cannot clearly show which word/);
         assert.match(b.instructions,/strictly outside the anchor/);
       } else {
         assert.equal(Object.hasOwn(correction.properties,'labelLocation'),false);
@@ -81,9 +88,38 @@ test('the requested review mode controls both actual API schema and instructions
     assert.equal(calls,1);
     assert.equal(Object.hasOwn(answer.ink[0].mark,'labelLocation'),mode === 'ai');
     assert.equal(Object.hasOwn(answer.ink[0].mark,'labelLocationIssue'),false);
-    if (mode === 'ai') assert.deepEqual(answer.ink[0].mark.labelLocation,stored(label));
+    if (mode === 'ai') assert.deepEqual(answer.ink[0].mark.labelLocation,stored(inline));
     assert.equal(answer.grade !== null,scoringEnabled);
   }
+});
+
+test('an inline correction over existing writing stays at its exact position and reports teacher edits separately', () => {
+  const inline = {...source,side:'inline',fontSize:9.5};
+  const [entry] = interpretReview(ai,value({...example,labelLocation:inline})).ink;
+  const {mark} = entry;
+  assert.deepEqual(mark.sourceBox,anchors);
+  assert.deepEqual(mark.labelLocation,stored(inline));
+  const surface = {width:600,height:800,coverage:()=>1};
+  const measure = () => ({actualBoundingBoxLeft:0,actualBoundingBoxRight:22,actualBoundingBoxAscent:7,actualBoundingBoxDescent:2});
+  const placed = layoutProofInk(surface,[mark],{score:null,scoreSpot:null},measure).get(mark.id);
+  assert.equal(placed.labelSide,'inline');
+  assert.equal(placed.label.text,example.substitution);
+  assert.equal(placed.label.scale,inline.fontSize/10);
+  const {x,x2,y,y2} = placed.label.bounds;
+  assert.ok(Math.abs((x+x2)/2/PAPER_WIDTH - (source.left+source.right)/2) < 1e-8);
+  assert.ok(Math.abs((y+y2)/2/(PAPER_WIDTH*surface.height/surface.width) - (source.top+source.bottom)/2) < 1e-8);
+  const adjusted = {...mark,teacherLabel:{x:.625,y:.8,fontSize:11}};
+  const preview = {...placed,teacherPlaced:true,label:{...placed.label,scale:1.1}};
+  const language = getLocale();
+  try {
+    for (const [locale,inlineText,movedText] of [['zh','原词所在行','教师已移动'],['en','on the same line','Teacher-placed']]) {
+      setLocale(locale);
+      assert.ok(correctionPlacementHint(mark,placed,'pending').includes(inlineText));
+      const teacherHint = correctionPlacementHint(adjusted,preview,'pending');
+      for (const value of [movedText,'62.5%','80%','11']) assert.ok(teacherHint.includes(value));
+      assert.doesNotMatch(teacherHint,/AI|9\.5/);
+    }
+  } finally { setLocale(language); }
 });
 
 test('AI positions are kept exactly, independent of overlap, word distance, size or named side', () => {

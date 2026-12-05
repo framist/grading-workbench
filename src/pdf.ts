@@ -6,6 +6,7 @@ import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { PDFDocument, PrintScaling, rgb, StandardFonts } from 'pdf-lib';
 import { displayAngle, displaySize, MAX_MB, MAX_PAGES, validatePrivacyMasks } from './model.ts';
 import { drawInk } from './ink.ts';
+import { ensureInkFont, hasChineseInk } from './inkFontLoader.ts';
 import { needsInkLayout } from './inkLayout.ts';
 import { getInkSurface } from './inkSurface.ts';
 
@@ -122,6 +123,7 @@ export async function buildPDF(
   manifest: Manifest,
   onProgress?: (done: number, total: number) => void,
 ) {
+  await ensureInkFont(manifest.pages.some(p => hasChineseInk(p.marks)));
   const dst = await PDFDocument.create();
   if (manifest.mode === 'red') dst.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
   dst.setTitle(manifest.mode === 'red' ? 'Red-mark overprint' : 'Reviewed writing batch');

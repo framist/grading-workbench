@@ -10,6 +10,8 @@ export const labelFixture = {
   context: 'He had left three', quote: 'three', substitution: '3',
   edit: 'optional', reason: '可选数字格式：three 和 3 表达同一数量。',
   source: rect(925,1200,1034,1228),
+  // Center the model's single-digit correction inside the original handwritten word.
+  inline: {side:'inline', ...rect(932,1203,958,1225), fontSize:8},
   // Both blank regions have zero original pixels darker than luminance 161.
   // The identical above region fits 8 and 14 pt. A full 18 pt digit extends beyond it.
   above: {side:'above', ...rect(945,1168,992,1193), fontSize:8},
@@ -34,12 +36,12 @@ function regionBox(region) {
 // Hash the classified red pixels' exact offsets and values on the same surface:
 // RGBA for a canvas, alpha for the PDF ink mask. Cross-surface checks use normalized geometry.
 function measure(offsets,width,height,region,values) {
-  const sides=['above','below','left-margin','right-margin'];
+  const sides=['inline','above','below','left-margin','right-margin'];
   // Allow the word underline and a close side tick. Text elsewhere, including in either
   // outer margin, is measured separately. The two selected lettering zones are disjoint.
   const baseline = rect(922,1225,1038,1237);
   const sideTick = rect(1034,1200,1047,1228);
-  const groups = {bounds:null,symbol:null,above:null,below:null,'left-margin':null,'right-margin':null,elsewhere:null,lettering:null};
+  const groups = {bounds:null,symbol:null,inline:null,above:null,below:null,'left-margin':null,'right-margin':null,elsewhere:null,lettering:null};
   const roi=regionBox(region), samples=Buffer.alloc(offsets.length*8);
   let total=0;
   const columns = new Set();
@@ -142,7 +144,7 @@ export function assertLabelInk(ink,expected,caption='Page') {
   assert.ok(ink.lettering?.count>=5 && ink.lettering.bottom-ink.lettering.top>.0018,
     caption+' should show visible lettering in addition to the source mark');
   if (expected==='legacy' || expected==='direct') return;
-  assert.ok(['above','below','left-margin','right-margin'].includes(expected),'Unexpected label expectation');
+  assert.ok(['inline','above','below','left-margin','right-margin'].includes(expected),'Unexpected label expectation');
   assert.equal(ink.elsewhere,null,caption+' has additional ink outside the offered regions and source mark');
   assert.deepEqual(ink[expected],ink.lettering,caption+' should keep every letter pixel inside the chosen region');
 }

@@ -1,12 +1,10 @@
 import type { Mark, Region } from './provider-contract';
 import type { Page, Point } from './types';
-import { layoutProofInk, needsInkLayout, PAPER_WIDTH, PROOF_FONT } from './inkLayout.ts';
+import { inkFont, layoutProofInk, needsInkLayout, PAPER_WIDTH, PROOF_FONT } from './inkLayout.ts';
 import { scoreAdvance, SCORE_TILT } from './scorePlacement.ts';
 import type { InkSurface } from './inkSurface.ts';
 type Preview = (Region & Pick<Mark, 'id' | 'label' | 'kind'>) | (Point & { kind: 'score' });
 export const INK = '#ab323b';
-const hand = '"Bradley Hand","Comic Sans MS","STKaiti","KaiTi","Noto Serif CJK SC",cursive';
-const serif = '"Bradley Hand","Comic Sans MS","Nimbus Roman","Liberation Serif",Georgia,serif';
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 export function drawInk(
   ctx: CanvasRenderingContext2D,
@@ -83,16 +81,17 @@ export function drawInk(
       );
       ctx.stroke();
     } else if (m.kind === 'note') {
-      const font = 14 * unit;
+      const font = 14;
       ctx.translate(x, y);
       ctx.rotate(-0.026);
-      ctx.font = `italic ${font}px ${hand}`;
+      ctx.scale(unit,unit);
+      ctx.font = inkFont(font);
       ctx.textBaseline = 'top';
       const msg = m.label || '…',
-        maxW = x2 - x;
+        maxW = (x2 - x)/unit;
       let line = '',
         row = 0,
-        maxRows = Math.max(1, Math.floor((y2 - y) / (font * 1.28)));
+        maxRows = Math.max(1, Math.floor((y2 - y) / (unit * font * 1.28)));
       for (const c of msg) {
         const explicit = c === '\n';
         if (explicit || (line && ctx.measureText(line + c).width > maxW)) {
@@ -129,19 +128,19 @@ export function drawInk(
     ctx.save();
     ctx.translate(score.x * width, score.y * height);
     const scale = 'scale' in score && typeof score.scale === 'number' ? score.scale : 1;
-    ctx.scale(scale, scale);
+    ctx.scale(scale*unit, scale*unit);
     ctx.rotate(SCORE_TILT);
-    ctx.font = `italic bold ${24 * unit}px ${serif}`;
+    ctx.font = inkFont(24,700);
     ctx.textBaseline = 'top';
     const n = String(p.score);
     const measured = ctx.measureText(n).width;
-    const w = 'scale' in score ? Math.min(measured, scoreAdvance(p.score)*unit) : measured;
+    const w = 'scale' in score ? Math.min(measured, scoreAdvance(p.score)) : measured;
     if ('scale' in score) ctx.fillText(n, 0, 0, w);
     else ctx.fillText(n, 0, 0);
-    ctx.lineWidth = 1.2 * unit;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(unit, 23 * unit);
-    ctx.quadraticCurveTo(w * 0.42, 25 * unit, w + 3 * unit, 21 * unit);
+    ctx.moveTo(1, 23);
+    ctx.quadraticCurveTo(w * 0.42, 25, w + 3, 21);
     ctx.stroke();
     ctx.restore();
   }

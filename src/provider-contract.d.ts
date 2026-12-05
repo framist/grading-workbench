@@ -7,7 +7,7 @@ export interface Region {
 }
 export type ProofLayout = 'frontend' | 'ai';
 export interface LabelLocation extends Region {
-  side: 'above' | 'below' | 'left-margin' | 'right-margin';
+  side: 'inline' | 'above' | 'below' | 'left-margin' | 'right-margin';
   /** Points on a reference page 595.2756 points wide. */
   fontSize: number;
 }
@@ -75,6 +75,10 @@ export interface Mark extends Region {
   labelLocation?: LabelLocation | null;
   /** Why a new AI correction has a null labelLocation. Older marks did not record this. */
   labelLocationIssue?: 'not-proposed' | 'invalid';
+  /** Teacher's printed correction centre on the oriented page, at the existing reference size. */
+  teacherLabel?: { x: number; y: number; fontSize: number };
+  /** Teacher adjustment to a source-bound proofreading stroke, independent of its label. */
+  teacherStrokeOffset?: { x: number; y: number };
   label: string;
   note: string;
   excerpt: string;

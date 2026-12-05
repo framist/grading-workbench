@@ -381,6 +381,8 @@ try {
     directory: () => verifyDirectoryDisclosure(browser,root),
     grading: () => verifyAssistant({browser,origin,root,output}),
     labels: async () => (await import('./label-location-browser.mjs')).verifyLabelLocations({browser,origin,root,output}),
+    drag: async () => (await import('./drag-browser.mjs')).verifyDrag({browser,origin,root,output}),
+    'drag-touch': async () => (await import('./drag-touch.mjs')).verifyDragTouch({browser,origin,root,output}),
     proofreading: () => verifyProofreadingTools({browser,root,output}),
     range: () => verifyRangeGestures({browser,origin,root,output}),
     parallel: () => verifyConcurrentQueue({browser,origin,root,output,setStreamRoute(handler) { streamRoute = handler; }}),

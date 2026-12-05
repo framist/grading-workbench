@@ -39,7 +39,7 @@ const correctionFields = {
 };
 const normalizedCoordinate = { type: 'number', minimum: 0, maximum: 1 };
 const labelLocation = obj({
-  side: {type: 'string', enum: ['above', 'below', 'left-margin', 'right-margin']},
+  side: {type: 'string', enum: ['inline', 'above', 'below', 'left-margin', 'right-margin']},
   left: normalizedCoordinate, top: normalizedCoordinate,
   right: normalizedCoordinate, bottom: normalizedCoordinate,
   fontSize: {type: 'number', minimum: 6, maximum: 18},
@@ -105,7 +105,8 @@ export const feedbackInstructions = pageReviewInstructions + ' Do not score or r
 const labelInstructions = [
   'For every replacement, insertion, or optional refinement with substitution text, you must supply labelLocation and fontSize. Choose the final writing position yourself after inspecting the entire oriented page.',
   'Use left < right and top < bottom within [0,1]. The full substitution is centered in this box and printed at your exact fontSize between 6 and 18 points on a reference page 595.2756 points wide.',
-  'Choose a readable position above or below the source, or in either margin. On crowded lines inspect the surrounding space and page margins, avoid obscuring the original writing as far as possible, and keep the correction clearly associated with its word. Keep the lettering within the page and outside all masked areas.',
+  'Prefer inline placement on the same line, at or immediately beside the original word or insertion gap. Some overlap with the word, nearby handwriting, or ruling is acceptable when the correction remains legible and its target is clear. A completely blank rectangle is unnecessary.',
+  'If inline placement is hard to read, try immediately above or below the word. Use a margin only when a nearby placement cannot clearly show which word is being corrected. Keep lettering inside the page and outside all masked areas.',
   'Report the original word bounds independently of the label bounds. For an insertion put gapX strictly outside the anchor on the chosen side, in the visible gap beside its edge.',
   'Use labelLocation:null only for a deletion or other entry with no substitution text. If the source occurrence cannot be verified, report that uncertainty without placing a correction on the page.',
 ].join(' ');

@@ -59,7 +59,12 @@ test('caret keeps the exact gap x; optional improvements use dashes and deletion
   assert.ok(inserted.stroke[1].y < inserted.stroke[0].y);
   const optional=mark('refine',word,'refine');
   assert.equal(layout(surface,page(optional)).get(optional.id).dashed,true);
-  assert.equal(layout(surface,page(mark('delete',word,'strike',''))).size,0);
+  const midpoint = (word.y + word.y2) / 2;
+  const deletion={...mark('delete',word,'strike',''),y:midpoint,y2:midpoint};
+  const removed=layout(surface,page(deletion)).get(deletion.id);
+  assert.deepEqual(removed.stroke,[{x:word.x*PAPER_WIDTH,y:midpoint*(PAPER_WIDTH*800/600)},
+    {x:word.x2*PAPER_WIDTH,y:midpoint*(PAPER_WIDTH*800/600)}]);
+  assert.equal(removed.label,null);
 });
 
 test('manual strokes retain the teacher’s precise endpoints; dense pages never receive replacement text', () => {
@@ -118,6 +123,9 @@ test('a dense single line uses its own margin; crowded shared lines require a ma
     }
   }
   assert.equal(hitInkText(paired,crowded(true),{x:.5,y:.1}),null);
+  const moved = layout(crowded(true),page({...first,teacherLabel:{x:.25,y:.52,fontSize:10}},second)).get(first.id);
+  assert.equal(moved.label.text,paired.get(first.id).label.text);
+  assert.deepEqual(moved.tag,paired.get(first.id).tag);
   const blocked = layout(crowded(false), page(first,second));
   for (const [i,entry] of [first,second].entries()) {
     const p = blocked.get(entry.id);
@@ -307,6 +315,9 @@ test('local labels without space on their own row become numbered paper notes qu
     assert.equal(overlap(b,masked),false);
     assert.equal(hitInkText(placements,sheet,{x:(b.x+b.x2)/2,y:(b.y+b.y2)/2}),id);
   }
+  const moved = layout(sheet,{...page({...one,teacherLabel:{x:.4,y:.51,fontSize:10}},two),privacyMasks:[masked]}).get('a');
+  assert.equal(moved.label.text,'[1] walk → walked');
+  assert.equal(moved.paperNumber,1);
   assert.equal(overlap(placements.get('a').label.bounds,placements.get('b').label.bounds),false);
 });
 
@@ -360,4 +371,45 @@ test('symbol-only AI refinement and deletion keep their verified source strokes 
   ]) assert.ok([...blocked.values()].every(p => p.stroke.length===0 && p.label===null));
   const missingLabelBox={...marks[0],label:'walked'};
   assert.deepEqual(layout(surface,page(missingLabelBox)).get(missingLabelBox.id).stroke,[]);
+});
+
+test('a teacher may place only the correction over handwriting without moving its source mark or neighbours', () => {
+  const surface=raster([proofWord,belowWord]);
+  const ai=nominated(aboveWord);
+  const local=mark('neighbour',box(.1,.6,.2,.63));
+  for (const original of [ai,{...mark('local',proofWord)}]) {
+    const before=layout(surface,page(original,local));
+    const moved={...original,teacherLabel:{x:.44,y:.42,fontSize:12}};
+    const after=layout(surface,page(moved,local));
+    const placement=after.get(moved.id);
+    assert.ok(placement.teacherPlaced);
+    assert.equal(placement.label.text,'walked');
+    assert.equal(placement.label.scale,1.2);
+    assert.deepEqual(placement.stroke,before.get(original.id).stroke);
+    assert.deepEqual(after.get(local.id),before.get(local.id));
+    const r=paperToPage(placement.label.bounds,surface);
+    assert.ok(Math.abs((r.x+r.x2)/2-.44)<1e-8 && Math.abs((r.y+r.y2)/2-.42)<1e-8);
+    assert.equal(hitInkText(after,surface,{x:.44,y:.42}),original.id);
+    const inMask={...moved,teacherLabel:{x:.72,y:.55,fontSize:12}};
+    const masked=layout(surface,{...page(inMask),privacyMasks:[box(.73,.546,.745,.56)]}).get(moved.id);
+    assert.equal(masked.privacyBlocked,true);
+    assert.equal(masked.label,null);
+  }
+});
+
+test('moving an adopted proofreading stroke leaves the model label and source word untouched', () => {
+  const surface=raster([proofWord]);
+  const original=nominated(aboveWord);
+  const before=layout(surface,page(original)).get(original.id);
+  const delta={x:-.065,y:.013};
+  const moved={...original,teacherStrokeOffset:delta};
+  const after=layout(surface,page(moved)).get(moved.id);
+  assert.deepEqual(after.label,before.label);
+  assert.deepEqual(after.stroke,before.stroke.map(p=>({x:p.x+delta.x*PAPER_WIDTH,y:p.y+delta.y*(PAPER_WIDTH*800/600)})));
+  const markBounds=paperToPage(box(after.stroke[0].x,after.stroke[0].y-.75,after.stroke[1].x,after.stroke[1].y+.75),surface);
+  const masked=layout(surface,{...page(moved),privacyMasks:[markBounds]}).get(moved.id);
+  assert.deepEqual(masked.stroke,[]);
+  assert.deepEqual(masked.label,before.label);
+  const strike={...mark('delete',proofWord,'strike',''),y:.415,y2:.415};
+  assert.equal(layout(surface,page(strike)).get(strike.id).stroke[0].y,.415*(PAPER_WIDTH*800/600));
 });

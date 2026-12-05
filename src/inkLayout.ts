@@ -6,12 +6,18 @@ import { validLabelLocation } from './labelGeometry.ts';
 // Measure once in paper units. Zoom, screen pixel ratio and output dpi only scale the result.
 import { PAPER_WIDTH, scoreBounds } from './scorePlacement.ts';
 export { PAPER_WIDTH };
-export const PROOF_FONT = 'italic 10px "Bradley Hand","Comic Sans MS","Nimbus Roman","Liberation Serif",Georgia,serif';
-type PaperMark = Pick<Mark, 'id' | 'kind' | 'label' | keyof Region> & Partial<Pick<Mark, 'sourceBox' | 'excerpt' | 'labelLocation'>>;
+export const INK_FACE = 'Workbench Kalam';
+export const KAI_FACE = 'Workbench Kai';
+export function inkFont(size: number, weight: 400 | 700 = 400) {
+  // Unbundled Han characters use the device's Kai face or an available CJK text font.
+  return `${weight} ${size}px "${INK_FACE}","${KAI_FACE}","Kaiti SC",STKaiti,KaiTi,"Noto Sans CJK SC",sans-serif`;
+}
+export const PROOF_FONT = inkFont(10);
+type PaperMark = Pick<Mark, 'id' | 'kind' | 'label' | keyof Region> & Partial<Pick<Mark, 'sourceBox' | 'excerpt' | 'labelLocation' | 'teacherLabel' | 'teacherStrokeOffset'>>;
 export function needsInkLayout(mark: PaperMark) {
   return mark.kind === 'caret' || mark.kind === 'refine' ||
-    (mark.kind === 'underline' && Boolean(mark.label || mark.sourceBox)) ||
-    (mark.kind === 'strike' && Object.hasOwn(mark,'labelLocation'));
+    (mark.kind === 'underline' && Boolean(mark.label || mark.sourceBox || mark.excerpt)) ||
+    (mark.kind === 'strike' && Boolean(mark.sourceBox || mark.excerpt || Object.hasOwn(mark,'labelLocation')));
 }
 interface InkText extends Point {
   text: string;
@@ -25,6 +31,7 @@ export interface InkPlacement {
   tag?: InkText;
   reference?: { number: number; side: 'left-margin' | 'right-margin' };
   privacyBlocked?: true;
+  teacherPlaced?: true;
   paperNumber?: number;
   inMargin?: boolean;
   labelSide?: LabelLocation['side'] | 'beside' | 'page-note';
@@ -88,13 +95,16 @@ export function layoutProofInk(
   if (page.scoreSpot && page.score !== null) {
     reserved.push(paperBox(scoreBounds(page.scoreSpot, page.score, height), height));
   }
-  // Each padded rectangle must be free of visible source strokes and other annotations.
+  function available(box: Region, own = -1) {
+    return box.x >= .7 && box.y >= .7 && box.x2 <= PAPER_WIDTH-.7 && box.y2 <= height-.7 &&
+      !reserved.some((r,i) => i !== own && intersects(r, box));
+  }
+  function inkFraction(box: Region) {
+    return surface.coverage({x:box.x/PAPER_WIDTH,y:box.y/height,x2:box.x2/PAPER_WIDTH,y2:box.y2/height});
+  }
   function free(box: Region, own = -1, text = false) {
-    if (box.x < 0.7 || box.y < 0.7 || box.x2 > PAPER_WIDTH-0.7 || box.y2 > height-0.7 ||
-        reserved.some((r,i) => i !== own && intersects(r, box))) return false;
-    const coverage = surface.coverage({
-      x: box.x/PAPER_WIDTH, y: box.y/height, x2: box.x2/PAPER_WIDTH, y2: box.y2/height,
-    });
+    if (!available(box,own)) return false;
+    const coverage = inkFraction(box);
     if (coverage >= .001) return false;
     if (!text) return true;
     const pixels = (box.x2-box.x)*(box.y2-box.y)*(surface.width/PAPER_WIDTH)**2;
@@ -156,6 +166,15 @@ export function layoutProofInk(
     const center = insertion ? mark.x*PAPER_WIDTH : (x+x2)/2;
     const placed: InkPlacement = { stroke: [], dashed: mark.kind === 'refine', label: null };
     result.set(mark.id, placed);
+    if (mark.kind === 'strike' || (mark.kind === 'underline' && !mark.label && !mark.sourceBox)) {
+      const stroke = [{x:mark.x*PAPER_WIDTH,y:mark.y*height},{x:mark.x2*PAPER_WIDTH,y:mark.y2*height}];
+      const bounds = expand(envelope(stroke), .75);
+      if (!masks.some(mask => intersects(mask, bounds) || intersects(mask, targets[index]))) {
+        placed.stroke = stroke;
+        reserved.push(bounds);
+      }
+      continue;
+    }
 
     const source = mark.sourceBox;
     if (source && ![source.x,source.y,source.x2,source.y2].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) continue;
@@ -265,6 +284,30 @@ export function layoutProofInk(
         }
       }
       placed.label = fit(glyph, origins);
+      if (!placed.label && grounded && mark.excerpt?.trim()) {
+        // Sample the source row and its upper edge. Light overlap with the ruling or
+        // the verified word is acceptable; neighbouring corrections stay reserved.
+        const tops = [y-glyph.h/2, y, lineMiddle-glyph.h/2, y2-glyph.h];
+        const lefts = [center-glyph.w/2, x, x2-glyph.w, x2+1, x-glyph.w-1];
+        let bestCost = Infinity;
+        for (const top of tops) for (const left of lefts) {
+          const item = textAt(glyph,{x:left,y:top},.9);
+          if (top+glyph.h > y2+1 || !available(item.bounds,index)) continue;
+          const area = expand(item.bounds,-.9);
+          const ink = inkFraction(area);
+          // Prefer a point directly aligned with the word (or the actual gap). A sparse
+          // patch above the previous word is less informative than a little ink here.
+          const distance = Math.abs(left+glyph.w/2-center);
+          const cost = ink + .08*distance/Math.max(1,glyph.w,x2-x);
+          if (ink > .12 || cost >= bestCost || (insertion && distance > glyph.w)) continue;
+          // A sparse full box can still conceal a letter under a dense patch.
+          const mid = (area.x+area.x2)/2;
+          if (inkFraction({...area,x2:mid}) > .18 || inkFraction({...area,x:mid}) > .18) continue;
+          placed.label = item;
+          placed.labelSide = 'inline';
+          bestCost = cost;
+        }
+      }
       if (!placed.label) {
         // In a dense paragraph a margin entry stays level with its word. If two marks share a
         // line, the text is only eligible when matching numbers fit both here and at the mark.
@@ -281,7 +324,7 @@ export function layoutProofInk(
         if (placed.label) placed.inMargin = true;
       }
       if (placed.label) {
-        placed.labelSide = placed.inMargin ? (placed.label.x < x ? 'left-margin' : 'right-margin')
+        placed.labelSide ??= placed.inMargin ? (placed.label.x < x ? 'left-margin' : 'right-margin')
           : placed.label.bounds.y2 <= y ? 'above' : 'beside';
         reserved.push(placed.label.bounds);
       }
@@ -345,5 +388,35 @@ export function layoutProofInk(
   }
   for (const placeNote of pageNotes) placeNote();
   for (const placeReference of references) placeReference();
+  // Moving one correction must leave its source mark and every other correction where
+  // the teacher saw them. Apply intentional overrides after the original layout pass.
+  for (const [index, mark] of marks.entries()) {
+    const placed = result.get(mark.id);
+    if (!placed) continue;
+    const offset = mark.teacherStrokeOffset;
+    if (offset && placed.stroke.length && [offset.x,offset.y].every(n => Number.isFinite(n) && Math.abs(n) <= 1)) {
+      const moved = placed.stroke.map(p => ({x:p.x+offset.x*PAPER_WIDTH,y:p.y+offset.y*height}));
+      const bounds = expand(envelope(moved),.75);
+      placed.stroke = bounds.x >= 0 && bounds.y >= 0 && bounds.x2 <= PAPER_WIDTH && bounds.y2 <= height &&
+        !masks.some(mask => intersects(mask,bounds)) ? moved : [];
+    }
+    const point = mark.teacherLabel;
+    if (!point || !mark.label.trim() || ![point.x,point.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1) ||
+        !Number.isFinite(point.fontSize) || point.fontSize < 6 || point.fontSize > 18) continue;
+    if (mark.sourceBox && (surface.coverage(mark.sourceBox) < .001 || masks.some(mask => intersects(mask, targets[index])))) continue;
+    const glyph = size(placed.label?.text ?? mark.label.trim(), point.fontSize / 10);
+    const label = textAt(glyph, {x:point.x*PAPER_WIDTH - glyph.w/2, y:point.y*height - glyph.h/2}, .9);
+    placed.reference = undefined;
+    placed.labelSide = undefined;
+    placed.inMargin = undefined;
+    if (masks.some(mask => intersects(mask, label.bounds))) {
+      placed.label = null;
+      placed.privacyBlocked = true;
+      continue;
+    }
+    placed.label = label;
+    placed.privacyBlocked = undefined;
+    placed.teacherPlaced = true;
+  }
   return result;
 }

@@ -132,6 +132,7 @@ async function mockTransport(ctx, origin) {
       if (expected.format === 'essay_feedback' || expected.format === gradeFormat) {
         const correction = b.text.format.schema.properties.corrections.items;
         if (expected.layoutMode === 'ai') {
+          assert.match(b.instructions,/Prefer inline placement on the same line/);
           const [writing,symbol] = correction.anyOf;
           assert.ok(writing.required.includes('labelLocation'));
           assert.ok(symbol.required.includes('labelLocation'));
@@ -141,7 +142,7 @@ async function mockTransport(ctx, origin) {
           assert.equal(location.type,'object');
           assert.deepEqual([location.properties.fontSize.minimum,location.properties.fontSize.maximum],[6,18]);
           assert.ok(location.required.includes('fontSize'));
-          assert.deepEqual(new Set(location.properties.side.enum),new Set(['above','below','left-margin','right-margin']));
+          assert.deepEqual(new Set(location.properties.side.enum),new Set(['inline','above','below','left-margin','right-margin']));
         } else {
           assert.equal(Object.hasOwn(correction.properties,'labelLocation'),false,'The default renderer does not need model layout coordinates');
         }

@@ -449,7 +449,7 @@ function App() {
                           className={tool === id ? 'tool active' : 'tool'}
                           aria-pressed={tool === id}
                           aria-label={label}
-                          title={label}
+                          title={id==='select' ? t('选择并拖动纸面批注','Select and drag annotations on the page') : label}
                           onClick={() => {
                             setTool(id as Tool);
                             setSelection(null);
@@ -518,6 +518,13 @@ function App() {
                 selected={selection}
                 onSelect={setSelection}
                 onMark={addMark}
+                onMove={(before,patch) => {
+                  commit(b => {
+                    if (desk.live.current?.doc!==doc || b.pages[index]!==before)
+                      throw new Error(t('本页已更新，请重新选择批注。','This page changed. Select the annotation again.'));
+                    return markedChange(b,index,patch);
+                  });
+                }}
                 onScore={(position) => {
                   change({ scoreSpot: position });
                   setTool('select');

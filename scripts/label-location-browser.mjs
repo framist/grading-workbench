@@ -142,7 +142,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
   const imageHashes = new Set();
   const measurements = {};
   const sample = await practicePages([1]);
-  const sides = {above:'原词上方',below:'原词下方','left-margin':'同一行左页边','right-margin':'同一行右页边'};
+  const sides = {inline:'原词所在行',above:'原词上方',below:'原词下方','left-margin':'同一行左页边','right-margin':'同一行右页边'};
   for (const scenario of ['mixed',...Object.keys(sides),'small','tooBig','invalid','null','missing','unanchored','masked','outside','frontend']) {
     const ctx = await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:960}});
     const transport = await mockTransport(ctx, origin);
@@ -257,10 +257,11 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
       const screenInk = await canvasLabelInk(paper);
       assertLabelInk(screenInk,where,'Adopted page · '+scenario);
       if (scenario==='masked') assert.equal((await canvasLabelInk(paper,labelMask)).total,0);
-      if (scenario==='invalid') {
+      if (scenario==='invalid' || scenario==='inline') {
         const collision=await canvasInkOverDark(paper,screenInk.lettering);
         assert.ok(collision.collisions>0,'The nominated lettering should visibly overlap source ink on this synthetic page');
-        measurements.sourceInkOverlap=collision;
+        if (scenario==='inline') measurements.inlineSourceOverlap=collision;
+        else measurements.sourceInkOverlap=collision;
       }
       await button(page,'确认本页').last().click();
       await button(page,'导出已确认批次').click();
@@ -274,6 +275,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
       assertSameLabelInk(previewInk,screenInk,'Preview vs. paper · '+scenario);
       assertSameLabelInk(screenInk,exportedInk,'Paper vs. PDF · '+scenario);
       measurements[scenario] = {hint,previewInk,screenInk,exportedInk};
+      if (scenario==='inline') await file.saveAs(resolve(output,'correction-inline.pdf'));
       if (scenario === 'above' || scenario === 'below' || scenario === 'frontend' || scenario === 'small') {
         await file.saveAs(resolve(output,'correction-'+scenario+'.pdf'));
         // A future preference change cannot reflow this page's saved teacher decision.
@@ -301,6 +303,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
     } finally { await ctx.close(); }
   }
   for (const surface of ['previewInk','screenInk','exportedInk']) {
+    verifyCenteredGlyph(measurements.inline[surface],labelFixture.inline,measurements.small[surface],8,surface+' inline lettering over source word');
     verifyCenteredGlyph(measurements.tooBig[surface],{...labelFixture.above,fontSize:18},measurements.above[surface],14,surface+' small box, 18 pt');
     verifyCenteredGlyph(measurements.invalid[surface],labelFixture.invalid,measurements.below[surface],6,surface+' lettering on original ink');
     const small = measurements.small[surface].lettering, large = measurements.above[surface].lettering;

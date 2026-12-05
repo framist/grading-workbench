@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict';
+import {readFile, writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {PDFDocument} from 'pdf-lib';
+import {batchData, configure, mockTransport, practicePages, upload} from './template-browser.mjs';
+import {canvasInkOverDark, canvasLabelInk, pdfLabelInk} from './label-pixels.mjs';
+import {practiceScoreField} from './score-pixels.mjs';
+
+const button=(page,name)=>page.getByRole('button',{name,exact:true});
+const field=(page,name)=>page.getByLabel(name,{exact:true});
+const fileName='Move ink.pdf', model='gpt-6.2-sol';
+const start={x:.36,y:.477}, destination={x:.787,y:.692};
+const around=(p,dx=.055,dy=.021)=>({left:p.x-dx,right:p.x+dx,top:p.y-dy,bottom:p.y+dy});
+
+function assertBoundsMatch(a,b,message) {
+  assert.ok(a.bounds && b.bounds,message+' must contain ink on both surfaces');
+  for (const edge of ['left','right','top','bottom']) {
+    const tolerance=2/Math.min(a.width,b.width);
+    assert.ok(Math.abs(a.bounds[edge]-b.bounds[edge])<tolerance,message+' disagrees on '+edge);
+  }
+}
+
+async function dragBy(page,paper,handle,dx,dy) {
+  await handle.scrollIntoViewIfNeeded();
+  const target=await handle.boundingBox(), doc=await paper.boundingBox();
+  const x=target.x+target.width/2,y=target.y+target.height/2;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+dx*doc.width,y+dy*doc.height,{steps:8});
+  await page.mouse.up();
+}
+
+async function clearSelection(page,paper) {
+  await paper.click({position:{x:12,y:12}});
+  await page.getByText('本机工作台',{exact:true}).waitFor();
+}
+
+async function prepareReview(page,transport,root) {
+  await page.goto(root);
+  await button(page,'查看固定任务草案').waitFor();
+  await configure(page,model);
+  await button(page,'网站设置').click();
+  await field(page,'改词排版').selectOption('ai');
+  await button(page,'关闭').click();
+  await upload(page,'Move ink',await practicePages([1]));
+  await button(page,'设置任务与模板').click();
+  await field(page,'题名').fill('A Place to Learn');
+  await field(page,'完整题干').fill('Continue the garden story. Use the two printed paragraph starters.');
+  await field(page,'批阅重点与例外').fill('Review only the handwritten continuation.');
+  await button(page,'使用练习用 25 分细则').click();
+  await button(page,'确认任务、细则与模板').click();
+  const {setup}=await batchData(page,fileName);
+  await button(page,'查看待发送整页').click();
+  const preview=page.getByAltText('将发送的整页 JPEG');
+  await preview.evaluate(img=>img.decode());
+  const originalJPEG=await preview.getAttribute('src');
+  await page.getByText('遮挡身份信息（可选）',{exact:true}).click();
+  for (const [side,value] of [['左',12],['上',10],['右',19],['下',17]])
+    await field(page,'遮挡'+side+'边界 (%)').fill(String(value));
+  await button(page,'添加遮挡').click();
+  await page.waitForFunction(src=>[...document.images].some(img=>img.alt==='将发送的整页 JPEG' && img.complete && img.src!==src),originalJPEG);
+  await preview.evaluate(img=>img.decode());
+  const response=transport.expect({model,format:'essay_review',setup,layoutMode:'ai',image:await preview.getAttribute('src'),result:{
+    legible:true,taskMatch:'match',taskEvidence:'Both printed openings match the school garden story.',
+    transcript:'dry. Everyone bring a bottle to water them. I kept\nHe had left three',
+    summary:'The continuation uses a past-tense narrative.',scoreLocation:practiceScoreField,uncertainties:[],
+    breakdown:setup.rubric.map(item=>({id:item.id,points:item.weight-1,reason:'Synthetic review of this page.'})),
+    corrections:[{source:'student',line:1,quote:'bring',substitution:'brought',context:'Everyone bring a bottle',
+      edit:'replace',gapX:null,certain:true,reason:'Use the past tense in this sentence.',
+      left:.32,top:.465,right:.402,bottom:.489,
+      labelLocation:{side:'inline',...around(start,.04,.009),fontSize:12}},
+      {source:'student',line:2,quote:'left',substitution:'also',context:'He had left three',edit:'insert-before',gapX:.669,
+       certain:true,reason:'An optional connective before this verb.',left:.673,top:.684,right:.735,bottom:.702,
+       labelLocation:{side:'left-margin',...around({x:.14,y:.69},.04,.012),fontSize:10}},
+      {source:'student',line:2,quote:'had',substitution:'',context:'He had left three',edit:'delete',gapX:null,
+       certain:true,reason:'The simpler past tense also works in this sentence.',left:.603,top:.684,right:.662,bottom:.702,labelLocation:null}],
+  }});
+  await button(page,'批阅 1 页').click();
+  await response.arrived;
+  await button(page,'采用所选项').click();
+  await button(page,'关闭').click();
+  await page.locator('.mark-card').getByText('bring → brought',{exact:true}).waitFor();
+  await button(page,'确认本页').last().click();
+  await button(page,'导出已确认批次').waitFor();
+}
+
+export async function verifyDrag({browser,origin,root,output}) {
+  const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:960}});
+  const transport=await mockTransport(ctx,origin);
+  // Record the actual canvas font used for this fixture's words/scores. Never inspect requests.
+  await ctx.addInitScript(()=>{
+    window.inkFaceSamples=[];
+    const fill=CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+      if (this.fillStyle==='#ab323b' && (['brought','Check 核对'].includes(text) || /^\d+(\.\d+)?$/.test(text))) {
+        const key=[this.canvas.isConnected?'screen':'export',text,this.font].join('|');
+        if (!window.inkFaceSamples.includes(key)) window.inkFaceSamples.push(key);
+      }
+      return fill.call(this,text,...args);
+    };
+  });
+  const page=await ctx.newPage();
+  try {
+    await prepareReview(page,transport,root);
+    const paper=page.locator('.paper[data-ready="true"]'), ink=paper.locator('.paper-ink');
+    const state=()=>batchData(page,fileName);
+    const initial=await state(), original=initial.pages[0], mark=original.marks[0];
+    assert.equal(mark.label,'brought');
+    assert.equal(mark.labelLocation.side,'inline');
+    assert.ok(original.scoreSpot && original.aid.criterionScores?.length);
+    const handle=button(paper,'移动改词 brought');
+    const sourceLine={left:.317,top:.487,right:.405,bottom:.497};
+    const originalLine=await canvasLabelInk(ink,sourceLine);
+    await dragBy(page,paper,handle,destination.x-start.x,destination.y-start.y);
+    await clearSelection(page,paper);
+    const moved=(await state()).pages[0];
+    const {teacherLabel,...unchanged}=moved.marks[0];
+    assert.ok(teacherLabel,'Dragging the painted AI word must persist a teacher label position');
+    assert.ok(Math.abs(teacherLabel.x-destination.x)<.004 && Math.abs(teacherLabel.y-destination.y)<.004);
+    assert.equal(teacherLabel.fontSize,12);
+    assert.deepEqual(unchanged,mark,'Moving the lettering must preserve the model rectangle, source box, symbol and comment');
+    assert.deepEqual(moved.aid,original.aid);
+    assert.equal(moved.approvedRevision,null,'Moving paper ink requires teacher confirmation again');
+    assert.equal((await canvasLabelInk(ink,sourceLine)).redHash,originalLine.redHash,'Source underline must stay anchored');
+    const overWriting=await canvasInkOverDark(ink,around(teacherLabel));
+    assert.ok(overWriting.collisions>0,'Teacher can place the correction directly over original handwriting');
+    await handle.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.getByText('本机工作台',{exact:true}).waitFor();
+    const nudged=(await state()).pages[0].marks[0].teacherLabel;
+    assert.ok(nudged.x>teacherLabel.x && nudged.x-teacherLabel.x<.03);
+    assert.equal(nudged.y,teacherLabel.y);
+    const beforeBlocked=(await state()).pages[0];
+    await dragBy(page,paper,handle,.155-nudged.x,.135-nudged.y);
+    await page.getByRole('alert').filter({hasText:'这里有隐私遮挡'}).waitFor();
+    assert.deepEqual((await state()).pages[0],beforeBlocked,'A drop on a redaction must not change the page or revision');
+    await button(page,'关闭提示').click();
+
+    const movedStrokes=[];
+    const initialStrokes=(await state()).pages[0].marks;
+    for (const [kind,dx,dy] of [['underline',-.08,.07],['caret',.09,-.05],['strike',-.06,.09]]) {
+      const originalMark=initialStrokes.find(m=>m.kind===kind);
+      assert.ok(originalMark,'The real parser should have produced '+kind);
+      const grip=paper.locator('.ink-move-target[data-kind="stroke"]').and(paper.locator('[data-mark-id="'+originalMark.id+'"]'));
+      await dragBy(page,paper,grip,dx,dy);
+      await clearSelection(page,paper);
+      const after=(await state()).pages[0].marks.find(m=>m.id===originalMark.id);
+      const {teacherStrokeOffset,...preserved}=after;
+      assert.deepEqual(preserved,originalMark,'Dragging the '+kind+' must preserve both original and teacher lettering');
+      assert.ok(Math.abs(teacherStrokeOffset.x-dx)<.004 && Math.abs(teacherStrokeOffset.y-dy)<.004);
+      const r=around({x:(after.x+after.x2)/2+dx,y:(after.y+after.y2)/2+dy},Math.abs(after.x2-after.x)/2+.008,.009);
+      const pixels=await canvasLabelInk(ink,r);
+      assert.ok(pixels.total>=3,'Moved '+kind+' must leave visible ink');
+      movedStrokes.push({kind,teacherStrokeOffset,r,pixels});
+    }
+    assert.equal((await canvasLabelInk(ink,sourceLine)).total,0,'Teacher moved the underline separately from the word');
+
+    const score=paper.locator('.ink-move-target[data-kind="score"]');
+    await dragBy(page,paper,score,-.23,.095);
+    await clearSelection(page,paper);
+    const changed=await state(), spot=changed.pages[0].scoreSpot;
+    assert.equal(changed.pages[0].score,original.score);
+    assert.equal(spot.scale,original.scoreSpot.scale);
+    assert.ok(Math.abs(spot.x-original.scoreSpot.x+.23)<.004 && Math.abs(spot.y-original.scoreSpot.y-.095)<.004);
+    assert.deepEqual(changed.runs,initial.runs);
+    assert.deepEqual(changed.pages[0].aid,original.aid);
+
+    await button(page,'按纸面坐标落笔').click();
+    const form=page.getByRole('dialog');
+    await field(form,'坐标批注工具').selectOption('note');
+    for (const [name,value] of [['起点横向 %',11],['起点纵向 %',27],['终点横向 %',26],['终点纵向 %',31]])
+      await field(form,name).fill(String(value));
+    await field(form,'坐标批注文字').fill('Check 核对');
+    await button(form,'添加到当前页').click();
+    const note=paper.locator('.ink-move-target[data-kind="mark"]');
+    await note.waitFor();
+    const beforeNote=(await state()).pages[0].marks.find(m=>m.kind==='note');
+    await dragBy(page,paper,note,.17,-.06);
+    await clearSelection(page,paper);
+    const saved=(await state()).pages[0], movedNote=saved.marks.find(m=>m.kind==='note');
+    assert.equal(movedNote.label,'Check 核对');
+    for (const [edge,delta] of [['x',.17],['y',-.06],['x2',.17],['y2',-.06]])
+      assert.ok(Math.abs(movedNote[edge]-beforeNote[edge]-delta)<.004,'Wrong note translation on '+edge);
+    assert.deepEqual(saved.marks[0],changed.pages[0].marks[0]);
+    await page.reload();
+    await paper.waitFor();
+    assert.deepEqual((await state()).pages[0].marks,saved.marks);
+    assert.deepEqual((await state()).pages[0].scoreSpot,spot);
+    const letterRegion=around(nudged), scoreRegion={left:spot.x-.03,top:spot.y-.03,right:spot.x+.12,bottom:spot.y+.06};
+    const screenLetter=await canvasLabelInk(ink,letterRegion), screenScore=await canvasLabelInk(ink,scoreRegion);
+    const noteRegion={left:.26,top:.18,right:.44,bottom:.26}, screenNote=await canvasLabelInk(ink,noteRegion);
+    const renderedSource=await canvasLabelInk(ink,sourceLine);
+    assert.equal(renderedSource.total,0);
+    await paper.screenshot({path:resolve(output,'dragged-correction-and-score.png')});
+    await button(page,'确认本页').last().click();
+    let layerHash;
+    for (const [action,name] of [['下载 PDF','annotated'],['下载套印','ink-only']]){
+      await button(page,'导出已确认批次').click();
+      const wait=page.waitForEvent('download');
+      await button(page,action).click();
+      const file=await wait;
+      await file.saveAs(resolve(output,'dragged-'+name+'.pdf'));
+      const pdf=await PDFDocument.load(await readFile(await file.path()));
+      assertBoundsMatch(screenLetter,pdfLabelInk(pdf,0,letterRegion),name+' moved correction');
+      assertBoundsMatch(screenScore,pdfLabelInk(pdf,0,scoreRegion),name+' moved score');
+      assertBoundsMatch(screenNote,pdfLabelInk(pdf,0,noteRegion),name+' moved teacher note');
+      assert.equal(pdfLabelInk(pdf,0,sourceLine).total,0,name+' should not duplicate the moved underline');
+      for (const {kind,r,pixels} of movedStrokes)
+        assertBoundsMatch(pixels,pdfLabelInk(pdf,0,r),name+' '+kind);
+      const digest=pdfLabelInk(pdf).redHash;
+      if (layerHash) assert.equal(digest,layerHash);
+      layerHash=digest;
+    }
+    const fonts=await page.evaluate(()=>({faces:[...document.fonts].map(f=>({family:f.family,weight:f.weight,status:f.status})),
+      chineseReady:document.fonts.check('14px "Workbench Kai"','核对'),samples:window.inkFaceSamples}));
+    for (const weight of ['400','700'])
+      assert.ok(fonts.faces.some(f=>f.family.includes('Workbench Kalam') && f.weight===weight && f.status==='loaded'));
+    assert.ok(fonts.chineseReady && fonts.faces.some(f=>f.family.includes('Workbench Kai') && f.status==='loaded'),
+      'A note using common Chinese characters must load the bundled Chinese handwriting face');
+    for (const surface of ['screen','export'])
+      for (const text of ['brought','Check 核对',String(original.score)])
+        assert.ok(fonts.samples.some(item=>item.startsWith(surface+'|'+text+'|') && item.includes('Workbench Kalam')),
+          'Missing handwritten '+surface+' '+text);
+    assert.equal(transport.audit.length,1);
+    transport.assertClean();
+    await writeFile(resolve(output,'drag-evidence.json'),JSON.stringify({original:mark.labelLocation,teacherLabel:nudged,
+      sourceLine,redPixels:overWriting.redPixels,pixelsOverOriginalInk:overWriting.collisions,
+      strokes:movedStrokes.map(({kind,teacherStrokeOffset})=>({kind,teacherStrokeOffset})),
+      originalScore:original.scoreSpot,teacherScore:spot,fonts,layerHash,interceptedPosts:transport.audit.length},null,2));
+  } finally {await ctx.close();}
+}

@@ -18,6 +18,7 @@ import { batchReviewSummary, jobDisplay } from './assistance.ts';
 import { approved, displayAngle, displaySize, MARK_KINDS, scoreOk, toolLabel } from './model.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
+import { ensureInkFont, hasChineseInk } from './inkFontLoader.ts';
 import { needsInkLayout, PAPER_WIDTH, type InkPlacement } from './inkLayout.ts';
 import { getInkSurface } from './inkSurface.ts';
 
@@ -743,10 +744,10 @@ function InkPreview({ request, onReady }: {
       const paper = document.createElement('canvas');
       const size = displaySize(p);
       task = makeRender(src, paper, p, 1700 / Math.max(size.width, size.height));
-      await task.promise;
-      if (!active) return;
       const existing = new Set(p.marks.map(mark => mark.id));
       const marks = [...p.marks, ...ink.map(item => item.mark).filter(mark => !existing.has(mark.id))];
+      await Promise.all([task.promise, ensureInkFont(hasChineseInk(marks))]);
+      if (!active) return;
       const surface = marks.some(needsInkLayout) ? await getInkSurface(doc.pdf, p) : null;
       if (!active) return;
       const placements = drawInk(

@@ -7,6 +7,6 @@ export function validLabelLocation(value: unknown): value is LabelLocation {
   const coordinate = (n: unknown): n is number =>
     typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
   return coordinate(x) && coordinate(y) && coordinate(x2) && coordinate(y2) && x < x2 && y < y2 &&
-    (side === 'above' || side === 'below' || side === 'left-margin' || side === 'right-margin') &&
+    (side === 'inline' || side === 'above' || side === 'below' || side === 'left-margin' || side === 'right-margin') &&
     typeof fontSize === 'number' && Number.isFinite(fontSize) && fontSize >= 6 && fontSize <= 18;
 }

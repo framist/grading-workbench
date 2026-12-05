@@ -1,0 +1,5 @@
+Workbench Kai is a WOFF2 subset derived from LXGW WenKai Lite Regular, v1.530.
+It covers the 3,755 first-level GB2312 Chinese characters and common punctuation.
+The subset was renamed. Copyright and the SIL Open Font License 1.1 are provided
+in Workbench-Kai-OFL.txt.
+https://github.com/lxgw/LxgwWenKai-Lite/tree/v1.530

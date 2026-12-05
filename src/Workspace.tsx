@@ -33,6 +33,9 @@ import { approved, correctionBounds, displaySize, scoreOk, toolLabel } from './m
 import { jobDisplay, gateMessage } from './assistance.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
+import { moveAnnotation, moveTargets, type MoveTarget, type MovePatch } from './annotationMove.ts';
+import './annotationMove.css';
+import { ensureInkFont, hasChineseInk, inkFontReady } from './inkFontLoader.ts';
 import { hitInkText, needsInkLayout, type InkPlacement } from './inkLayout.ts';
 import { getInkSurface, type InkSurface } from './inkSurface.ts';
 import { correctionCaption, correctionPlacementHint, reviewLabel } from './reviewLabels';
@@ -62,6 +65,7 @@ interface PaperProps {
   selected: string | null;
   onSelect: (s: string | null) => void;
   onMark: (m: Mark) => void;
+  onMove: (page: Page, patch: MovePatch) => void;
   onScore: (p: Point) => void;
   onReady: (v: boolean) => void;
   onProof: (proof: PaperProof | null) => void;
@@ -254,6 +258,7 @@ export function Paper({
   selected,
   onSelect,
   onMark,
+  onMove,
   onScore,
   onReady,
   onProof,
@@ -264,6 +269,12 @@ export function Paper({
     ink = useRef<HTMLCanvasElement>(null),
     shell = useRef<HTMLDivElement>(null),
     pointer = useRef<{ id: number; start: Point } | null>(null);
+  const drag = useRef<{
+    id: number; start: Point; client: Point; page: Page; target: MoveTarget; moved: boolean;
+  } | null>(null);
+  const [targets, setTargets] = useState<MoveTarget[]>([]);
+  const [movePreview, setMovePreview] = useState<MovePatch | null>(null);
+  const [dragState,setDragState] = useState<'moving' | 'invalid' | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null),
     [hover, setHover] = useState<Point | null>(null),
     [ready, setReady] = useState(false);
@@ -274,6 +285,7 @@ export function Paper({
   } | null>(null);
   const surface = surfacePage?.doc === doc && surfacePage.index === p.sourceIndex && surfacePage.angle === p.angle
     ? surfacePage.surface : null;
+  const needsChinese = hasChineseInk(p.marks);
   const needsSurface = p.marks.some(needsInkLayout) || tool === 'caret' || tool === 'refine';
   useEffect(() => {
     let active = true,
@@ -286,7 +298,7 @@ export function Paper({
         if (!active || !original.current) return;
         const scale = Math.min(2.25, 1550 / width) * Math.max(1, Math.min(1.25, zoom));
         task = makeRender(page, original.current, p, scale);
-        await task.promise;
+        await Promise.all([task.promise, ensureInkFont(needsChinese)]);
         if (!active) return;
         const next = needsSurface ? await getInkSurface(doc.pdf, p) : null;
         if (active) {
@@ -305,12 +317,18 @@ export function Paper({
       active = false;
       task?.cancel();
     };
-  }, [doc, p.sourceIndex, p.angle, zoom, width, needsSurface]);
+  }, [doc, p.sourceIndex, p.angle, zoom, width, needsSurface, needsChinese]);
   useEffect(() => {
+    cancel();
+  }, [p.id, p.revision, tool, p.angle, disabled, zoom]);
+  function cancel() {
     pointer.current = null;
+    drag.current = null;
     setPreview(null);
     setHover(null);
-  }, [p.id, tool, p.angle]);
+    setMovePreview(null);
+    setDragState(null);
+  }
   useLayoutEffect(() => {
     if (!ink.current) return;
     const c = ink.current,
@@ -318,26 +336,34 @@ export function Paper({
       h = Math.ceil(height * 2);
     c.width = w;
     c.height = h;
-    const paperInk = batch.setup.scoringEnabled === false ? { ...p, score: null, scoreSpot: null } : p;
+    if (!ready || !inkFontReady(needsChinese)) {
+      placements.current = null;
+      return;
+    }
+    const painted = movePreview ? { ...p, ...movePreview } : p;
+    const scoring = batch.setup.scoringEnabled !== false;
+    const paperInk = scoring ? painted : { ...painted, score: null, scoreSpot: null };
     placements.current = drawInk(c.getContext('2d')!, w, h, paperInk, batch.maxScore, {
       preview, selected, hover, surface,
     });
-  }, [p, batch.maxScore, batch.setup.scoringEnabled, width, height, preview, selected, hover, surface]);
+    if (!drag.current?.moved && !preview && tool==='select')
+      setTargets(moveTargets(p, placements.current, height/width, scoring, surface ? surface.height/surface.width : height/width));
+  }, [p, batch.maxScore, batch.setup.scoringEnabled, width, height, ready, preview, movePreview, selected, hover, surface, tool]);
 
   // Announce committed ink after it is painted. Hover, selection and a drag in progress
   // do not change the committed annotations the teacher is reviewing.
   useLayoutEffect(() => {
-    if (preview) return;
+    if (preview || drag.current?.moved) return;
     onProof(ready && placements.current?.size
       ? { doc, page: p, scoringEnabled: batch.setup.scoringEnabled !== false, placements: placements.current }
       : null);
   }, [p, doc, batch.setup.scoringEnabled, ready, surface, preview, onProof]);
 
-  function at(e: PointerEvent<HTMLDivElement>) {
+  function at(e: PointerEvent<HTMLDivElement>, clip = true) {
     const box = e.currentTarget.getBoundingClientRect();
     return {
-      x: bounded((e.clientX - box.left) / box.width),
-      y: bounded((e.clientY - box.top) / box.height),
+      x: clip ? bounded((e.clientX-box.left)/box.width) : (e.clientX-box.left)/box.width,
+      y: clip ? bounded((e.clientY-box.top)/box.height) : (e.clientY-box.top)/box.height,
     };
   }
   function nearest(atPoint: Point) {
@@ -360,11 +386,35 @@ export function Paper({
         })?.id ?? null
     );
   }
+  function moveError(kind: 'edge' | 'mask' | 'changed') {
+    onError(kind === 'mask'
+      ? t('这里有隐私遮挡。请将批注移到未遮挡处。', 'This area is redacted. Move the annotation to an unredacted area.')
+      : kind === 'edge'
+        ? t('这个位置超出可落笔范围。请往纸内移动。', 'This position is outside the writable area. Move farther onto the page.')
+        : t('本页已更新，请重新选择批注。', 'This page changed. Select the annotation again.'));
+  }
+  function selectTarget(target: MoveTarget) {
+    onSelect(target.kind==='score' ? null : target.id);
+  }
   function start(e: PointerEvent<HTMLDivElement>) {
-    if (disabled || !ready || e.button !== 0) return;
+    if (disabled || !ready || e.button !== 0 || !e.isPrimary || drag.current || pointer.current) return;
     const a = at(e);
     if (tool === 'select') {
-      onSelect(nearest(a));
+      const button = (e.target as Element).closest<HTMLButtonElement>('.ink-move-target');
+      let target = button && targets.find(t=>t.kind===button.dataset.kind && t.id===button.dataset.markId);
+      if (!target || !button) { onSelect(nearest(a)); return; }
+      // A larger touch target may cover an adjacent symbol. Give the actual painted area priority.
+      const contains = (r: Region) => a.x>=r.x && a.x<=r.x2 && a.y>=r.y && a.y<=r.y2;
+      if (!contains(target.bounds)) {
+        target = [...targets].reverse().find(t=>t.kind!=='mark' && contains(t.bounds)) ?? target;
+      }
+      e.preventDefault();
+      const focusTarget = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('.ink-move-target')]
+        .find(el=>el.dataset.kind===target.kind && el.dataset.markId===target.id);
+      focusTarget?.focus({preventScroll:true});
+      selectTarget(target);
+      drag.current={id:e.pointerId, start:a, client:{x:e.clientX,y:e.clientY}, page:p, target, moved:false};
+      e.currentTarget.setPointerCapture(e.pointerId);
       return;
     }
     e.preventDefault();
@@ -379,6 +429,17 @@ export function Paper({
   }
   function move(e: PointerEvent<HTMLDivElement>) {
     if (disabled || !ready) return;
+    const current = drag.current;
+    if (current) {
+      if (current.id!==e.pointerId || current.page!==p) return;
+      if (!current.moved && Math.hypot(e.clientX-current.client.x,e.clientY-current.client.y)<5) return;
+      current.moved=true;
+      const point=at(e,false);
+      const result=moveAnnotation(p,current.target,{x:point.x-current.start.x,y:point.y-current.start.y},height/width);
+      setMovePreview('patch' in result ? result.patch : null);
+      setDragState('patch' in result ? 'moving' : 'invalid');
+      return;
+    }
     const a = at(e);
     if (!pointer.current) {
       if (tool !== 'select') setHover(a);
@@ -391,6 +452,18 @@ export function Paper({
     setHover(null);
   }
   function end(e: PointerEvent<HTMLDivElement>) {
+    const current=drag.current;
+    if (current) {
+      if(current.id!==e.pointerId) return;
+      cancel();
+      if(disabled || !ready || current.page!==p || tool!=='select') return;
+      const point=at(e,false);
+      const delta={x:point.x-current.start.x,y:point.y-current.start.y};
+      if(Math.hypot(e.clientX-current.client.x,e.clientY-current.client.y)<5) return;
+      const result=moveAnnotation(p,current.target,delta,height/width);
+      if('patch' in result) onMove(current.page,result.patch); else moveError(result.error);
+      return;
+    }
     if (!pointer.current || pointer.current.id !== e.pointerId || tool === 'score' || tool === 'select')
       return;
     const bounds = correctionBounds(tool, pointer.current.start, at(e));
@@ -408,16 +481,14 @@ export function Paper({
         <div
           className={'paper ' + (tool === 'select' ? 'paper-select' : 'paper-draw')}
           data-ready={ready}
+          data-drag={dragState ?? undefined}
           style={{ aspectRatio: `${width} / ${height}` }}
           onPointerDown={start}
           onPointerMove={move}
           onPointerUp={end}
           onPointerLeave={() => setHover(null)}
-          onPointerCancel={() => {
-            pointer.current = null;
-            setPreview(null);
-            setHover(null);
-          }}
+          onPointerCancel={e => {if(e.pointerId===drag.current?.id || e.pointerId===pointer.current?.id) cancel();}}
+          onLostPointerCapture={e => {if(e.target===e.currentTarget && (e.pointerId===drag.current?.id || e.pointerId===pointer.current?.id)) cancel();}}
           aria-label={t(`第 ${p.sourceIndex + 1} 页扫描件，纸面批注预览`, `Scanned page ${p.sourceIndex + 1}, annotation preview`)}
         >
           <canvas ref={original} className="paper-image" aria-hidden="true" />
@@ -427,6 +498,43 @@ export function Paper({
             aria-hidden="true"
             style={{ visibility: ready ? 'visible' : 'hidden' }}
           />
+          {tool==='select' && ready && !disabled && targets.map(target=>{
+            const {x,y,x2,y2}=target.bounds;
+            const mark=p.marks.find(m=>m.id===target.id);
+            const name=target.kind==='score' ? t('移动卷面分数','Move score')
+              : target.kind==='label' ? t('移动改词 ','Move correction ')+mark?.label
+                : target.kind==='stroke' ? t('移动校对符号 ','Move proofreading symbol ')+(mark?.excerpt || '')
+                  : t('移动','Move ')+(mark ? toolLabel(mark.kind) : '')+t('批注',' annotation');
+            // Leave whitespace inside a large circle or beside a diagonal line available for touch scrolling.
+            const outline = target.kind==='mark' && mark && x2-x>.12 && y2-y>.07
+              ? mark.kind==='circle' ? 'circle' : ['underline','strike','refine'].includes(mark.kind) ? 'line' : null : null;
+            return <button type="button" key={target.kind+':'+target.id} className="ink-move-target"
+              data-kind={target.kind} data-mark-id={target.id}
+              data-outline={outline ?? undefined} data-selected={target.id && target.id===selected ? true : undefined}
+              aria-label={name} aria-describedby="ink-move-help"
+              title={name+t(' · 拖动或用方向键微调',' · Drag or use the arrow keys')}
+              style={{left:((x+x2)*50)+'%',top:((y+y2)*50)+'%',width:((x2-x)*100)+'%',height:((y2-y)*100)+'%'}}
+              onClick={()=>selectTarget(target)}
+              onKeyDown={e=>{
+                if (e.key==='Escape' && drag.current) {e.stopPropagation();cancel();return;}
+                const direction: Record<string,Point>={ArrowLeft:{x:-1,y:0},ArrowRight:{x:1,y:0},ArrowUp:{x:0,y:-1},ArrowDown:{x:0,y:1}};
+                if (!Object.hasOwn(direction,e.key) || e.ctrlKey || e.altKey || e.metaKey) return;
+                e.preventDefault();e.stopPropagation();
+                const step=e.shiftKey?8:1;
+                const d=direction[e.key];
+                const result=moveAnnotation(p,target,{x:d.x*step/width,y:d.y*step/height},height/width);
+                if('patch' in result) { selectTarget(target);onMove(p,result.patch); } else moveError(result.error);
+              }}
+            >{outline && <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              {outline==='circle' ? <ellipse cx="50" cy="50" rx="49" ry="49" />
+                : <line x1="0" x2="100" y1={mark && (mark.x2-mark.x)*(mark.y2-mark.y)<0?'100':'0'}
+                    y2={mark && (mark.x2-mark.x)*(mark.y2-mark.y)<0?'0':'100'} />}
+            </svg>}</button>;
+          })}
+          {tool==='select' && <span className="visually-hidden" id="ink-move-help">{t(
+            '可拖动位置。方向键微调，按住 Shift 加大步长。拖动改词只移动文字。',
+            'Drag to reposition. Use arrow keys to nudge, or hold Shift for a larger step. Moving a correction moves only its text.',
+          )}</span>}
           {!ready && (
             <div className="paper-loading" role="status">
               <LoaderCircle className="spin" size={22} /> {t("正在渲染纸面", "Rendering page…")}
@@ -481,6 +589,10 @@ function MarkCard({
       {!selected && m.note && <p>{m.note}</p>}
       {selected && (
         <div className="mark-edit">
+          {modelCorrection && placement?.label && <small className="placement-hint">
+            {t('用选择工具分别拖动红字或校对符号。',
+              'With Select, drag the red text or the proofreading symbol independently.')}
+          </small>}
           {(m.kind === 'note' || m.kind === 'underline' || m.kind === 'refine' || m.kind === 'caret') && (
             <label>
               {labelTitle}

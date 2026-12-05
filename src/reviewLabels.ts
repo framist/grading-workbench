@@ -1,7 +1,7 @@
 import type { InkPlacement } from './inkLayout';
 import type { Mark } from './provider-contract';
 import type { Decision } from './types';
-import { displaySystemMessage, t } from './i18n';
+import { displaySystemMessage, getLocale, t } from './i18n.ts';
 
 const reviewLabels = {
   normal: ['正常顺序', 'Normal priority'], review: ['建议优先复核', 'Prioritize review'],
@@ -73,6 +73,7 @@ export function correctionPlacementHint(
 ) {
   if (!mark.label || !(mark.kind === 'underline' || mark.kind === 'caret' || mark.kind === 'refine')) return '';
   const sides = {
+    inline: t('原词所在行，就近落字', 'on the same line, at or beside the original word'),
     above: t('原词上方', 'above the original word'),
     below: t('原词下方', 'below the original word'),
     'left-margin': t('同一行左页边', 'in the left margin on the same line'),
@@ -82,6 +83,14 @@ export function correctionPlacementHint(
   };
   const size = mark.labelLocation?.fontSize;
   if (placed?.privacyBlocked) return t('改词与隐私遮挡相交，仅在复核中显示。', 'This correction intersects a redaction and appears only in review.');
+  if (placed?.teacherPlaced && placed.label && mark.teacherLabel) {
+    const locale = getLocale();
+    const percent = new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:1});
+    const x = percent.format(mark.teacherLabel.x), y = percent.format(mark.teacherLabel.y);
+    const font = (placed.label.scale * 10).toLocaleString(locale,{maximumFractionDigits:3});
+    return t(`教师已移动改词，中心距页左 ${x}、距页顶 ${y}，字号 ${font} 磅。`,
+      `Teacher-placed label, centered ${x} from the left and ${y} from the top, at ${font} pt.`);
+  }
   const missingPosition = mark.labelLocationIssue === 'not-proposed' ? t('AI 未提供改词位置。', 'The AI did not propose a label position. ')
     : mark.labelLocationIssue === 'invalid' ? t('AI 的位置无效。', 'The proposed position was invalid. ')
     : t('没有可用的 AI 改词位置。', 'No usable AI label position was recorded. ');
