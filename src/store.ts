@@ -1,7 +1,7 @@
 import { t } from './i18n.ts';
-import type { Batch, Run, Usage } from './types';
+import type { Batch, Run, Usage, VisualReview } from './types';
 import type { ReasoningEffort, ServiceSpeed } from './responses';
-import { attachRunReceipt, retainRunReceipts } from './reviewQueue';
+import { attachRunReceipt, attachVisualReview, retainRunReceipts } from './reviewQueue';
 import type { Source } from './catalog';
 import { SYNTHETIC, builtin } from './catalog';
 
@@ -191,12 +191,18 @@ export async function save(key: string, before: Batch, next: Batch, resetPage = 
 // A transport that finishes while the original batch is closing may still return
 // a receipt. Only attach the numbers to a matching existing attempt, atomically.
 export async function saveLateReviewReceipt(key: string, instance: Batch['instance'], attemptId: string, usage: Usage) {
+  return updateStoredReceipt(key, instance, batch => attachRunReceipt(batch, attemptId, usage));
+}
+export async function saveLateVisualReview(key: string, instance: Batch['instance'], attemptId: string, pass: VisualReview) {
+  return updateStoredReceipt(key, instance, batch => attachVisualReview(batch, attemptId, pass));
+}
+async function updateStoredReceipt(key: string, instance: Batch['instance'], update: (batch: Batch) => Batch) {
   const tx = (await database()).transaction('batches', 'readwrite');
   const end = complete(tx), store = tx.objectStore('batches'), read = store.get(key);
   read.onsuccess = () => {
     const current = read.result as Batch | undefined;
     if (!current || current.instance !== instance) return;
-    const next = attachRunReceipt(current, attemptId, usage);
+    const next = update(current);
     if (next !== current) store.put(next, key);
   };
   await end;

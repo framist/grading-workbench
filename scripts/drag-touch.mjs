@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {canvasLabelInk} from './label-pixels.mjs';
+import {expectErrorNotification} from './notifications-browser.mjs';
 
 export async function verifyDragTouch({browser,origin,root,output}) {
   const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,
@@ -39,7 +40,7 @@ export async function verifyDragTouch({browser,origin,root,output}) {
   }
   async function savedPages() {
     await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
-    await page.getByText('本机工作台',{exact:true}).waitFor({state:'attached'});
+    await page.getByText('已保存到本机',{exact:true}).waitFor({state:'attached'});
     return page.evaluate(async()=>{
       const read=req=>new Promise((ok,fail)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>fail(req.error);});
       const db=await read(indexedDB.open('essay-grader-v1'));
@@ -108,7 +109,8 @@ export async function verifyDragTouch({browser,origin,root,output}) {
     const afterCancelInk=(await painted()).redHash;
     assert.equal(afterCancelInk,committedInk,'Touch cancellation must restore the original painted pixels');
     await tapButton('顺时针旋转 90 度');
-    await page.getByText(/请先移除本页纸面批注和落分位置/).waitFor();
+    await expectErrorNotification(page,'请先移除本页纸面批注和落分位置');
+    await button('关闭提示').tap();
     assert.deepEqual((await savedPages())[0],moved);
 
     await beginDrag(.04,.03);

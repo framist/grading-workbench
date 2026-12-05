@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, KeyRound, ScanLine } from 'lucide-react';
 import { approved } from './model.ts';
 import { PageMaskPreview } from './PageMaskPreview';
-import { ParallelismSelect } from './ParallelismSelect';
+import { ParallelismSlider } from './ParallelismSlider';
 import { PageRangePicker } from './PageRangePicker';
-import { pageInputKey, type PageInputPreview } from './pageInput';
+import { pageInputKey, pageInputSelection, type PageInputPreview, type PageInputSelection } from './pageInput';
 import type { Region } from './provider-contract';
 import {
   DEFAULT_MODEL, DEFAULT_SPEED, EFFORTS, SPEEDS, effortLabel, requestEffort, requestSpeed,
@@ -46,17 +46,18 @@ export function RequestSettingsPreview({ model, reasoningEffort, serviceSpeed }:
   </p>;
 }
 
-export function ConnectionPanel({
-  config,
-  onSave,
-  onClear,
-  allowPreferencesOnly = false,
-}: {
-  config: ApiConfig;
-  onSave: (c: ApiConfig) => void;
-  onClear: () => void;
+interface ConnectionActions {
+  onSave(config: ApiConfig): Promise<void>;
+  onClear(config: ApiConfig): Promise<void>;
   allowPreferencesOnly?: boolean;
-}) {
+}
+
+export function ConnectionPanel({config, ...actions}: ConnectionActions & {config?: ApiConfig}) {
+  if (!config) return <p role="status">{t('正在读取模型设置…','Loading model settings…')}</p>;
+  return <ConnectionForm config={config} {...actions} />;
+}
+
+function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}: ConnectionActions & {config: ApiConfig}) {
   const [key, setKey] = useState(config.key);
   const [model, setModel] = useState(config.model);
   const [effort, setEffort] = useState(config.reasoningEffort);
@@ -65,7 +66,7 @@ export function ConnectionPanel({
   const [status, setStatus] = useState('');
   const [testing, setTesting] = useState(false);
   const current = useRef<AbortController | null>(null);
-  const editedSettings = useRef(false);
+  const [saving, setSaving] = useState(false);
   useEffect(() => () => current.current?.abort(), []);
 
   function invalidate() {
@@ -75,15 +76,18 @@ export function ConnectionPanel({
     setTesting(false);
   }
 
-  // An IndexedDB read at startup may finish after this form opens.
-  // Restore saved preferences without replacing an in-progress edit or typed key.
-  useEffect(() => {
-    if (editedSettings.current) return;
+  async function save(action: () => Promise<void>) {
+    if (saving) return;
+    setSaving(true);
     invalidate();
-    setModel(config.model);
-    setEffort(config.reasoningEffort);
-    setSpeed(config.serviceSpeed);
-  }, [config.model, config.reasoningEffort, config.serviceSpeed]);
+    try {
+      await action();
+    } catch (error) {
+      setStatus(messageOf(error));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const keyInvalid = /\s/.test(key.trim());
   const modelInvalid = !!model.trim() && (!validModel(model.trim()) || model.trim() === key.trim());
@@ -113,9 +117,11 @@ export function ConnectionPanel({
   return (
     <form
       className="setup-form"
+      inert={saving}
+      aria-busy={saving}
       onSubmit={(e) => {
         e.preventDefault();
-        if (canSave) onSave({ key: key.trim(), model: model.trim(), reasoningEffort: effort, serviceSpeed: speed });
+        if (canSave) void save(() => onSave({ key: key.trim(), model: model.trim(), reasoningEffort: effort, serviceSpeed: speed }));
       }}
     >
       <label className="reason-label">
@@ -156,7 +162,6 @@ export function ConnectionPanel({
           placeholder={DEFAULT_MODEL}
           onChange={(e) => {
             invalidate();
-            editedSettings.current = true;
             setModel(e.target.value);
           }}
         />
@@ -175,8 +180,7 @@ export function ConnectionPanel({
               const next = e.target.value;
               if (!validEffort(next)) return;
               invalidate();
-              editedSettings.current = true;
-              setEffort(next);
+                setEffort(next);
             }}>
             {usingSol ? EFFORTS.map(value => <option key={value} value={value}>{t(...effortOptions[value])}</option>)
               : <option value="auto">{t('由模型决定', 'Model default')}</option>}
@@ -190,8 +194,7 @@ export function ConnectionPanel({
               const next = e.target.value;
               if (!validSpeed(next)) return;
               invalidate();
-              editedSettings.current = true;
-              setSpeed(next);
+                setSpeed(next);
             }}>
             {(usingSol ? SPEEDS : [DEFAULT_SPEED]).map(value =>
               <option key={value} value={value}>{speedLabel(value)}</option>)}
@@ -220,24 +223,23 @@ export function ConnectionPanel({
           {t('使用可信设备和可撤销的项目 Key。起草和批阅需要支持图像输入与结构化输出的模型。限权 Key 可跳过模型信息检查，直接启用。', 'Use a trusted device and a revocable project key. Drafting and review require image input and structured output. Restricted keys can be enabled without the model information check.')}
         </p>
       </details>
-      {missingConfig && <p id="connection-hint" className="assist-hint action-hint">{missingConfig}</p>}
+      {missingConfig && <p id="connection-hint" className="assist-hint action-hint"><span className="marker-text">{missingConfig}</span></p>}
       <footer className="assist-actions">
         {config.key && (
-          <button className="outline" type="button" onClick={onClear}>
+          <button className="outline" type="button" disabled={saving} onClick={() => void save(() => onClear({...config, key:''}))}>
             {t('断开并清除 Key', 'Disconnect and clear key')}
           </button>
         )}
-        <button className="primary" disabled={!canSave} aria-describedby={missingConfig ? 'connection-hint' : undefined}>
-          {saveWithoutKey ? t('保存模型设置', 'Save model settings') : t('在本标签页启用', 'Enable in this tab')}
+        <button className="primary" disabled={saving || !canSave} aria-describedby={missingConfig ? 'connection-hint' : undefined}>
+          {saving ? t('保存中…', 'Saving…') : saveWithoutKey ? t('保存模型设置', 'Save model settings') : t('在本标签页启用', 'Enable in this tab')}
         </button>
       </footer>
     </form>
   );
 }
 
-export type AuthorizedCrop = PageInputPreview;
-
 interface ReviewRequestProps {
+  reviewRounds: number;
   parallelism: number;
   onParallelismChange(value: number): void;
   onChangeMasks(index: number, masks: Region[]): boolean;
@@ -247,7 +249,7 @@ interface ReviewRequestProps {
   model: string;
   reasoningEffort: ReasoningEffort;
   serviceSpeed: ServiceSpeed;
-  onStart: (c: AuthorizedCrop[]) => void;
+  onStart: (pages: PageInputSelection[]) => void;
   onSetup: () => void;
 }
 
@@ -267,7 +269,7 @@ export function ReviewRequestPanel(props: ReviewRequestProps) {
   return <AnswerSelection key={JSON.stringify(revision)} {...props} />;
 }
 
-function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, serviceSpeed, parallelism,
+function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, serviceSpeed, parallelism, reviewRounds,
   onParallelismChange, onSetup, onStart, onChangeMasks }: ReviewRequestProps) {
   const [indices, setIndices] = useState<number[]>([current]);
   const [index, setIndex] = useState(current);
@@ -283,17 +285,12 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, s
   }
   const viewed = indices.filter(i => currentPreview(i));
   const nextUnseen = indices.find(i => i !== index && !viewed.includes(i));
-  const firstUnseen = indices.find(i => !viewed.includes(i));
   const sendHint = editingMask ? t('请先应用或取消本页遮挡。', 'Apply or cancel this page’s redaction first.')
-    : !indices.length ? t('请选择至少一页。', 'Select at least one page.')
-    : firstUnseen === undefined ? '' : firstUnseen === index
-      ? t('请待当前整页预览显示；载入失败时可在预览区重试。', 'Wait for the full-page preview. If it fails to load, retry in the preview.')
-      : t(`请先预览第 ${firstUnseen + 1} 页。可使用「下一页预览」。`, `Preview page ${firstUnseen + 1} first. Use “Preview next page” to continue.`);
+    : !indices.length ? t('请选择至少一页。', 'Select at least one page.') : '';
   const ready = !sendHint;
   function send() {
     if (!ready || sending.current) return;
-    const authorized = indices.flatMap(i => currentPreview(i) ?? []);
-    if (authorized.length !== indices.length) return;
+    const authorized = indices.map(i => currentPreview(i) ?? pageInputSelection(batch, i));
     sending.current = true;
     onStart(authorized);
   }
@@ -302,7 +299,7 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, s
       <PageRangePicker count={batch.pages.length} current={current} preview={index}
         selected={indices} pending={pending} disabled={editingMask} onSelect={setIndices} onPreview={setIndex}>
         {nextUnseen !== undefined && (
-          <button type="button" className="outline" disabled={editingMask || !currentPreview(index)}
+          <button type="button" className="outline" disabled={editingMask}
             onClick={() => setIndex(nextUnseen)}>
             {t('下一页预览', 'Preview next page')} <ChevronRight size={15} aria-hidden="true" />
           </button>
@@ -342,9 +339,13 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, s
             </p>
           </details>
           <RequestSettingsPreview model={model} reasoningEffort={reasoningEffort} serviceSpeed={serviceSpeed} />
-          <ParallelismSelect pages={indices.length} value={parallelism} onChange={onParallelismChange} />
+          <ParallelismSlider pages={indices.length} value={parallelism} onChange={onParallelismChange} />
+          {viewed.length < indices.length && <p>{t('建议先预览，核对页序、方向和隐私遮挡。也可直接开始批阅。', 'We recommend checking page order, orientation and redactions in the preview. You can also start reviewing now.')}</p>}
           <p>{t(`将所选 ${indices.length} 张整页 JPEG 与已确认的批次任务发送至 OpenAI，按用量计费。`, `OpenAI will receive the confirmed task and ${indices.length} full-page JPEG${indices.length === 1 ? '' : 's'}. Usage charges apply.`)}</p>
-          {sendHint && <p className="assist-hint action-hint" id="send-page-hint" role="status">{sendHint}</p>}
+          <p>{reviewRounds === 0 ? t('AI 批注复核已关闭。', 'AI annotation review is off.') :
+            t(`每页最多复核 ${reviewRounds} 轮。每轮另发当前卷面整页图，含建议批注和已有纸面笔迹，沿用本页遮挡，按用量计费。`,
+              `Up to ${reviewRounds} visual review ${reviewRounds === 1 ? 'round' : 'rounds'} per page. Each pass sends the full page with proposed annotations, existing ink and the same redactions, and is billed separately.`)}</p>
+          {sendHint && <p className="assist-hint action-hint" id="send-page-hint" role="status"><span className="marker-text">{sendHint}</span></p>}
           <footer className="assist-actions">
             <button className="outline" onClick={onSetup}>
               {t('调整批次任务', 'Edit batch task')}

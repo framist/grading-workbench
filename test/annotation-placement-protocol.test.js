@@ -7,7 +7,7 @@ import {layoutProofInk, PAPER_WIDTH} from '../src/inkLayout.ts';
 import {correctionPlacementHint} from '../src/reviewLabels.ts';
 import {markOk, newBatch} from '../src/model.ts';
 import {reviewInstructions, reviewSchema} from '../src/protocol.ts';
-import {ENDPOINT, gradePage} from '../src/responses.ts';
+import {ENDPOINT, gradePage, revisePageAnnotations, ReviewResponseError} from '../src/responses.ts';
 
 const geometry = {width:842,height:595,rotate:90,printSafe:true};
 const batch = reviseSetup(assistedNew(newBatch('synthetic','test.pdf','upload',[geometry])),
@@ -30,6 +30,57 @@ function value(correction = example, transcript = correction.context) {
 }
 const stored = r => ({side:r.side,x:r.left,y:r.top,x2:r.right,y2:r.bottom,fontSize:r.fontSize});
 const ai = {...base, proofLayout:'ai'};
+
+test('revision sends one masked proof, only changes identified suggestions, and reports its own usage', async () => {
+  const proof='data:image/jpeg;base64,U1RBTVA=';
+  const previous=interpretReview(ai,value({...example,labelLocation:label}));
+  const snapshot=structuredClone(previous);
+  const id=previous.ink[0].mark.id;
+  const newSource={...source,top:.47,bottom:.49};
+  const newLabel={...label,top:.45,bottom:.47};
+  async function revise(changes, req=ai) {
+    return revisePageAnnotations('test-only',req,previous,proof,{fetcher:async(url,init) => {
+      assert.equal(url,ENDPOINT);
+      const body=JSON.parse(init.body);
+      assert.equal(body.text.format.name,'annotation_revision');
+      assert.equal(body.store,false);
+      assert.equal(body.stream,true);
+      const [text,image]=body.input[0].content;
+      assert.deepEqual(image,{type:'input_image',detail:'high',image_url:proof});
+      const context=JSON.parse(text.text);
+      assert.deepEqual(Object.keys(context).sort(),['allowLabelMove','annotations']);
+      assert.equal(context.annotations[0].id,id);
+      assert.equal(context.annotations[0].quote,'bring');
+      assert.equal(context.annotations[0].line,1);
+      assert.equal(context.annotations[0].substitution,'brings');
+      return Response.json({status:'completed',usage:{input_tokens:225,output_tokens:81},
+        output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({changes})}]}]});
+    }});
+  }
+  const adjust={id,action:'adjust',sourceBox:newSource,gapX:null,labelLocation:newLabel};
+  const revised=await revise([adjust]);
+  assert.equal(revised.usage.input,225);
+  assert.equal(revised.usage.output,81);
+  assert.deepEqual(revised.ink[0].mark.sourceBox,{x:newSource.left,y:newSource.top,x2:newSource.right,y2:newSource.bottom});
+  assert.equal(revised.ink[0].mark.y,newSource.bottom);
+  assert.deepEqual(revised.ink[0].mark.labelLocation,stored(newLabel));
+  assert.equal(revised.ink[0].mark.excerpt,'bring');
+  assert.equal(revised.ink[0].mark.label,'brings');
+  assert.equal((await revise([])).ink,previous.ink);
+  assert.deepEqual((await revise([{id,action:'remove'}])).ink,[]);
+  for (const illegal of [
+    [adjust,{id,action:'remove'}], [{...adjust,id:'teacher-mark'}], [{...adjust,grade:25}],
+    [{...adjust,gapX:.8}], [{...adjust,labelLocation:{...newLabel,fontSize:120}}],
+  ]) await assert.rejects(revise(illegal),e=>e instanceof ReviewResponseError && e.usage.output===81);
+  await assert.rejects(revise([adjust],{...ai,privacyMasks:[{x:.43,y:.465,x2:.50,y2:.47}]}),ReviewResponseError);
+  await assert.rejects(revise([adjust],{...ai,proofLayout:'frontend'}),ReviewResponseError);
+  await assert.rejects(revise([adjust],{...ai,scorePaper:{surface:{coverage:()=>0}}}),ReviewResponseError);
+  assert.deepEqual(previous,snapshot);
+  const signal=AbortSignal.abort();
+  let sent=false;
+  await assert.rejects(revisePageAnnotations('test-only',ai,previous,proof,{signal,fetcher:()=>{sent=true;}}),{name:'AbortError'});
+  assert.equal(sent,false);
+});
 
 test('the requested review mode controls both actual API schema and instructions, independently of scoring', async () => {
   for (const scoringEnabled of [true,false]) for (const mode of [undefined,'frontend','ai']) {

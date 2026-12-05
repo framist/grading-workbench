@@ -7,6 +7,7 @@ import { sampleScan } from './pdf';
 import { analyzeScan } from './scan';
 import { FULL_PAGE, pageInputKey, type PageInputPreview } from './pageInput';
 import { PageMaskPreview } from './PageMaskPreview';
+import { NumberSlider } from './NumberSlider';
 import type { Criterion, Region, ScanReport } from './provider-contract';
 import {
   chooseTemplatePage,
@@ -417,21 +418,8 @@ function TemplateEditor({
             <h3>
               <ScanLine size={16} /> {t('参考页', 'Reference page')}
             </h3>
-            <label>
-              {t('来源页', 'Source page')}{' '}
-              <select
-                aria-label={t('来源页', 'Source page')}
-                disabled={editingMask || !includePage}
-                value={sourceIndex}
-                onChange={(e) => changeSource(Number(e.target.value))}
-              >
-                {batch.pages.map((p, i) => (
-                  <option key={p.id} value={i}>
-                    {t(`第 ${i + 1} 页`, `Page ${i + 1}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <NumberSlider label={t('来源页', 'Source page')} min={1} max={batch.pages.length}
+              value={sourceIndex + 1} disabled={editingMask || !includePage} onChange={page => changeSource(page - 1)} />
           </div>
           {includePage ? (
             <>
@@ -500,7 +488,7 @@ function TemplateEditor({
                 {includePage && materials.trim() && t('、教师资料', ' and teacher materials')}
                 {connected && t(' · OpenAI 按用量计费', ' · OpenAI charges for usage')}
               </p>
-              {connected && sourceHint && <p id="template-source-hint" className="assist-hint action-hint" role="status">{sourceHint}</p>}
+              {connected && sourceHint && <p id="template-source-hint" className="assist-hint action-hint" role="status"><span className="marker-text">{sourceHint}</span></p>}
               {!connected ? (
                 <button
                   className="primary"
@@ -715,7 +703,7 @@ function TemplateEditor({
       <p className="tpl-live" role="status" aria-live="polite">
         {status ? editorMessage(status) : (pending ? t('AI 助手正在起草任务。', 'The AI assistant is drafting the task.') : '')}
       </p>
-      {confirmHint && <p id="template-confirm-hint" className="assist-hint action-hint">{confirmHint}</p>}
+      {confirmHint && <p id="template-confirm-hint" className="assist-hint action-hint"><span className="marker-text">{confirmHint}</span></p>}
       <footer className="tpl-footer">
         <button type="button" className="outline" onClick={onClose}>
           {t('关闭草案', 'Close draft')}

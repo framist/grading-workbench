@@ -5,12 +5,12 @@ export type { ProofLayout } from './provider-contract';
 const storageKey = 'grading-workbench.proof-layout';
 
 export function normalizeProofLayout(value: unknown): ProofLayout {
-  return value === 'ai' ? 'ai' : 'frontend';
+  return value === 'frontend' ? 'frontend' : 'ai';
 }
 
 export function readProofLayout(): ProofLayout {
   try { return normalizeProofLayout(localStorage.getItem(storageKey)); }
-  catch { return 'frontend'; }
+  catch { return 'ai'; }
 }
 
 export function writeProofLayout(value: ProofLayout) {

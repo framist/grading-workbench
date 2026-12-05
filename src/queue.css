@@ -32,32 +32,21 @@
   padding: 3px 0; min-height: 30px; white-space: nowrap; font-size: 12px;
 }
 .queue-control:hover { border-bottom-style: solid; }
-.parallelism-field {
-  display: inline-flex; align-items: center; gap: 7px;
-  width: fit-content; min-height: 32px; font-size: 13px;
-}
-.parallelism-field select {
-  width: auto; min-width: 3.5em; min-height: 30px; margin: 0; padding: 2px 5px;
-  border: 1px solid var(--desk-liner,#aebcc3); border-radius: 0;
-  background: var(--desk-board,#fff); color: inherit; font: inherit; font-variant-numeric: tabular-nums;
-}
+.parallelism-field { width: min(100%, 11rem); font-size: 13px; }
 .queue-parallelism { display: flex; align-items: center; flex-wrap: wrap; gap: 0 9px; }
 .queue-parallelism > span { color: var(--desk-faded,#50616e); font-size: 12px; }
-.queue-meter, .queue-receipt {
-  display: flex; align-items: baseline; flex-wrap: wrap;
-  color: var(--desk-faded, #50616e); font-variant-numeric: tabular-nums;
-}
+.queue-usage { grid-column: 1 / -1; min-width: 0; }
 .queue-meter {
-  grid-column: 1 / -1; grid-row: 2; gap: 2px 10px; margin: 0; font-size: 13px;
+  display: flex; align-items: baseline; gap: clamp(3px, 2cqi, 10px);
+  list-style: none; cursor: help; white-space: nowrap;
+  font-size: 12px; color: var(--desk-faded, #50616e); font-variant-numeric: tabular-nums;
 }
-.queue-meter > div { display: inline-flex; align-items: baseline; gap: 3px; white-space: nowrap; }
-.queue-meter dt, .queue-meter dd { margin: 0; font: inherit; }
-.queue-meter dt { color: var(--queue-accent); }
+.queue-meter::-webkit-details-marker { display: none; }
+.queue-meter b { font-weight: inherit; }
 .modal .queue-note, .queue-note { margin: 4px 0 0; font-size: 12px; line-height: 1.45; color: var(--desk-faded,#50616e); }
-.queue-receipt { gap: 2px 10px; }
 @container (min-width: 29rem) {
   .queue-page-row { grid-template-columns: auto minmax(0,1fr); column-gap: 14px; }
-  .queue-meter { grid-column: 2; grid-row: 1; }
+  .queue-usage { grid-column: 2; grid-row: 1; }
 }
 .queue-log { margin: 8px 0 0; border-top: 1px dashed var(--desk-liner,#c5d1da); }
 .queue-log summary { display: flex; align-items: center; gap: 4px; width: fit-content; min-height: 32px; cursor: pointer; font-size: 12px; }
@@ -71,7 +60,7 @@
 }
 @media (max-width: 780px) {
   .review-queue { padding: 10px 12px; }
-  .queue-control, .queue-log summary, .parallelism-field select { min-height: 44px; }
+  .queue-control, .queue-log summary { min-height: 44px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .queue-log summary svg { transition: transform 130ms ease-out; }

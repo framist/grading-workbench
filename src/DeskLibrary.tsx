@@ -11,7 +11,7 @@ import { Directory } from './registry';
 import { t } from './i18n';
 
 interface Props extends ComponentProps<typeof Directory> {
-  saveStatus: string;
+  saveStatus: 'conflict' | 'saving' | 'saved' | null;
   canEdit: boolean;
   referenceLabel?: string;
   toolsAvailable: boolean;
@@ -75,10 +75,11 @@ export function DeskLibrary({
         </nav>
       )}
       {children}
-      <span className="local-indicator" role="status">
+      {saveStatus && <span className="local-indicator" role="status" aria-label={t('批次保存状态', 'Batch save status')} data-state={saveStatus}>
         <span aria-hidden="true" />
-        {saveStatus}
-      </span>
+        {saveStatus === 'saved' ? t('已保存到本机', 'Saved locally') :
+          saveStatus === 'conflict' ? t('保存冲突', 'Save conflict') : t('正在保存', 'Saving')}
+      </span>}
     </aside>
   );
 }

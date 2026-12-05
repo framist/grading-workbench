@@ -30,12 +30,13 @@ export function useDesk() {
   const [busy, setBusy] = useState(t('正在恢复批次…', 'Restoring batch…')),
     [pending, setPending] = useState(0),
     [blocked, setBlocked] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ id: number; text: string; error: boolean } | null>(null);
+  const nextNoticeId = useRef(0);
   const lock = useRef(false),
     failed = useRef(false),
     writes = useRef(Promise.resolve()),
     alive = useRef(true);
-  const notify = useCallback((text: string, error = false) => setNotice({ text, error }), []);
+  const notify = useCallback((text: string, error = false) => setNotice({ id: ++nextNoticeId.current, text, error }), []);
   const cancel = useRef<() => void>(() => {});
 
   function commit(transform: (b: Batch) => Batch) {

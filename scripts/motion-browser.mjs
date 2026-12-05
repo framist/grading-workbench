@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
 import { activeBatch, switchScreen } from './desk-layout.mjs';
 
-// Record the animation actually started by a control and sample its painted ink on the next frame.
+// Record the animation actually started by a control and check for a decorative strip on the next frame.
 function observePresses() {
   const animate = Element.prototype.animate;
   window.pressLog = [];
   Element.prototype.animate = function(...args) {
     const motion = animate.apply(this,args);
     if (motion.id !== 'desk-press-release') return motion;
-    const entry = {control:this, motion, duration:motion.effect.getTiming().duration, ink:0, result:'playing'};
+    const entry = {control:this, motion, duration:motion.effect.getTiming().duration, result:'playing'};
     window.pressLog.push(entry);
     motion.ready.then(() => {
-      entry.ink = Number(getComputedStyle(this,'::before').opacity);
-      entry.shift = getComputedStyle(this).getPropertyValue('--desk-key-travel');
+      entry.decoration = getComputedStyle(this,'::before').content;
     }, () => {});
     motion.finished.then(() => { entry.result='finished'; }, () => { entry.result='cancelled'; });
     return motion;
@@ -108,11 +107,11 @@ export async function verifyMotion({browser, origin, root}) {
         await disclosure.evaluate(el => window.pressLog.find(r => r.control === el).motion.finished);
         const sample = await disclosure.evaluate(el => {
           const r = window.pressLog.find(r => r.control === el);
-          return {duration:r.duration,ink:r.ink,shift:r.shift,restingInk:getComputedStyle(el,'::before').opacity};
+          return {duration:r.duration,decoration:r.decoration,restingDecoration:getComputedStyle(el,'::before').content};
         });
-        assert.ok(sample.duration >= 160 && sample.duration <= 240);
-        assert.ok(sample.ink > .05 && parseFloat(sample.shift) !== 0, 'Quick activation should paint a visible release');
-        assert.equal(sample.restingInk,'0');
+        assert.ok(sample.duration > 0 && sample.duration <= 150);
+        assert.equal(sample.decoration,'none', 'A press should not paint a decorative strip');
+        assert.equal(sample.restingDecoration,'none');
       }
       await disclosure.focus();
       await page.keyboard.press('Space');

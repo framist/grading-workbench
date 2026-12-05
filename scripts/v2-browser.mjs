@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {activeBatch as selected, verifyWholePagePreview, verifyOptionalMask} from './desk-layout.mjs';
+import {expectErrorNotification} from './notifications-browser.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -40,7 +41,7 @@ async function inspectLocal(page) {
   });
 }
 async function expectSaved(page) {
-  await page.getByText('本机工作台', { exact: true }).waitFor();
+  await page.getByText('已保存到本机', { exact: true }).waitFor();
 }
 async function makeSetup(page, earlyCase = false) {
   await button(page, '任务与模板').click();
@@ -147,7 +148,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     assert.equal(
       img.image_url === (selection?.image ?? expectedImage),
       true,
-      'request pixels must equal the whole-page JPEG the teacher previewed',
+      'request pixels must match the selected whole page with its saved redactions',
     );
     assert.deepEqual(Object.keys(JSON.parse(teacher.text)).sort(), ['maximum', 'rubric', 'task']);
     assert.ok(
@@ -241,6 +242,9 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await page.getByText(/预设分数 19/).waitFor();
   await close(page);
   await button(page, '网站设置').click();
+  await page.getByRole('slider',{name:'AI 批注复核轮数'}).press('Home');
+  // This fixture supplies source boxes and delegates word placement to the local renderer.
+  await page.getByLabel('改词排版',{exact:true}).selectOption('frontend');
   await page.getByLabel('个人项目 Key').fill(token);
   const test = button(page, '测试连接'),
     id = page.getByLabel('OpenAI 模型 ID');
@@ -284,8 +288,8 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(await previewNumber.inputValue(), '1');
   await button(page,'全部待处理页').click();
   const sendAll = button(page,'批阅 5 页');
-  assert.equal(await sendAll.isDisabled(), true);
-  assert.match(await page.locator('#send-page-hint').innerText(), /预览/);
+  assert.equal(await sendAll.isEnabled(), true);
+  await page.getByText(/建议先预览.*直接开始批阅/).waitFor();
   for (let i=0; i<5; i++) {
     if (i) await viewPage(i + 1);
     await page.getByText('已预览 ' + (i+1) + ' / 5 页',{exact:true}).waitFor();
@@ -538,17 +542,28 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   const beforeSelection = requests.length;
   await rerun();
   await pickPage(1).uncheck();
-  for (const n of [5,2]) await pickPage(n).check();
-  assert.equal(await button(page,'批阅 2 页').isDisabled(), true);
+  await pickPage(5).check();
   await viewPage(5);
+  const previewImage = page.getByAltText('将发送的整页 JPEG');
+  await previewImage.evaluate(image => image.decode());
+  await verifyOptionalMask(page, previewImage);
+  await pickPage(2).check();
   await page.getByText('已预览 1 / 2 页',{exact:true}).waitFor();
-  const fifth = await page.getByAltText('将发送的整页 JPEG').getAttribute('src');
+  const fifth = await previewImage.getAttribute('src');
   await button(page, '下一页预览').click();
   await page.getByText('已预览 2 / 2 页',{exact:true}).waitFor();
   assert.equal(await previewNumber.inputValue(), '2');
-  const secondImage = await page.getByAltText('将发送的整页 JPEG').getAttribute('src');
+  const secondImage = await previewImage.getAttribute('src');
   selectedImages.push({index:1, image:secondImage}, {index:4, image:fifth});
-  await page.getByRole('combobox', {name:/并行页数/}).selectOption('1');
+  // Start fresh with neither selected page visited. The queue must generate the
+  // same whole-page JPEGs, including the redaction previously saved on page 5.
+  await close(page);
+  await rerun();
+  await pickPage(1).uncheck();
+  for (const n of [5,2]) await pickPage(n).check();
+  await page.getByText('已预览 0 / 2 页',{exact:true}).waitFor();
+  assert.equal(await button(page,'批阅 2 页').isEnabled(), true);
+  await page.getByRole('slider', {name:/并行页数/}).press('Home');
   assert.equal(requests.length, beforeSelection);
   const received = page.waitForResponse(r => r.url().endsWith('/v1/responses') && requests.length === beforeSelection + 2);
   await button(page,'批阅 2 页').click();
@@ -602,7 +617,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     generation,
   );
   await second.getByLabel('本页得分').fill('7');
-  await second.getByRole('alert').filter({ hasText: '其他标签页' }).waitFor();
+  await expectErrorNotification(second,'其他标签页');
   assert.equal((await inspectLocal(page)).batches.find((b) => b.kind === 'demo').pages[0].score, null);
   await second.close();
   assert.deepEqual(unexpected, []);

@@ -2,8 +2,11 @@ import { instructionsForLanguage, t, type Locale } from './i18n.ts';
 import { responseInput, responseUsage, type Usage } from './billing.ts';
 import { readResponseStream, ReviewResponseError, type ResponseEnvelope, type GradeProgress } from './responseStream.ts';
 import { interpretReview } from './interpret.ts';
-import { checkSetup } from './assistance.ts';
+import { annotationRevisionContext, applyAnnotationRevision } from './annotationRevision.ts';
+import { checkSetup, validateResult } from './assistance.ts';
 import {
+  annotationRevisionInstructions,
+  annotationRevisionSchema,
   reviewSchema,
   reviewInstructions,
   taskOnlySchema,
@@ -14,7 +17,7 @@ import {
   templateInstructions,
 } from './protocol.ts';
 import { parseTemplateDraft, validateTemplateSource, validPageImage, wholePage, type TemplateSource } from './templateDraft.ts';
-import type { AssistanceRequest, Task, Criterion } from './provider-contract';
+import type { AssistanceRequest, AssistanceResult, Task, Criterion } from './provider-contract';
 export { ReviewResponseError, type GradeProgress };
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
 export const PROMPT_VERSION = 'essay-review/whole-page-v9';
@@ -281,7 +284,7 @@ export async function gradePage(
   settings: GradeOptions = {},
 ) {
   if (!req.setup.confirmed || !wholePage(req.setup.region) || !validPageImage(image))
-    throw new Error(t('请先确认本批任务并预览准备发送的整页图像。', 'Confirm the batch task and preview the full-page image before sending.'));
+    throw new Error(t('批阅需要已确认的批次任务和有效整页图像。', 'Review requires a confirmed batch task and a valid full-page image.'));
   const scoring = req.setup.scoringEnabled !== false;
   const layout = req.proofLayout ?? 'frontend';
   const { title, prompt, reviewGuidance } = req.setup.task;
@@ -316,6 +319,29 @@ export async function gradePage(
     throw new ReviewResponseError(e instanceof Error ? e.message : t('模型建议未通过校验。', 'The model suggestions did not pass validation.'), usage);
   }
 }
+export async function revisePageAnnotations(
+  key:string, req:AssistanceRequest, previous:AssistanceResult, annotatedImage:string, settings:GradeOptions = {},
+) {
+  if (!req.setup.confirmed || !wholePage(req.setup.region) || !validPageImage(annotatedImage) ||
+      previous.provider !== SOURCE || previous.taskMatch !== 'match') {
+    throw new Error(t('复核需要本页已生成的 AI 批注与整页预览。','Revision requires AI proposals and a full-page preview for this page.'));
+  }
+  const captured = {...req};
+  validateResult(previous,captured);
+  const context = annotationRevisionContext(previous,captured);
+  const {value,...receipt} = await request(key,'annotation_revision',annotationRevisionSchema,annotationRevisionInstructions,[
+    {type:'input_text',text:JSON.stringify(context)},
+    {type:'input_image',image_url:annotatedImage,detail:'high'},
+  ],settings,{onProgress:settings.onProgress});
+  try {
+    const ink = applyAnnotationRevision(previous,captured,value);
+    validateResult({...previous,ink},captured);
+    return {...receipt,ink};
+  } catch (e) {
+    throw new ReviewResponseError(e instanceof Error ? e.message : t('批注复核失败。','Annotation revision failed.'),receipt.usage);
+  }
+}
+
 export async function draftRubric(key: string, task: Task, max: number, settings: Options = {}) {
   if (
     !Number.isInteger(max) ||

@@ -1,6 +1,6 @@
 import type { Basis } from './provider-contract';
 export { MAX_REVIEW_PARALLELISM, validReviewParallelism } from './reviewPool.ts';
-import type { Batch, ReviewQueue, ReviewQueuePage, Usage } from './types';
+import type { Batch, ReviewQueue, ReviewQueuePage, Usage, VisualReview } from './types';
 
 export function createReviewQueue(tasks: Basis[]): ReviewQueue {
   return {
@@ -56,13 +56,37 @@ export function attachRunReceipt(batch: Batch, id: string, usage: Usage): Batch 
   return { ...batch, runs };
 }
 
+export function attachVisualReview(batch: Batch, id: string, pass: VisualReview): Batch {
+  const index = batch.runs?.findIndex(r => r.basis.attemptId === id) ?? -1;
+  if (!batch.runs || index < 0) return batch;
+  const runs = batch.runs.slice();
+  const passes = [...(runs[index].visualReviews ?? [])];
+  const at = passes.findIndex(p => p.round === pass.round);
+  if (at < 0) passes.push(pass);
+  else passes[at] = pass;
+  runs[index] = { ...runs[index], visualReviews:passes };
+  return { ...batch,runs };
+}
+
 // A receipt-only write in another tab must survive a later save of the teacher's
 // already-open copy. Receipts have their own attempt IDs and never replace a grade.
 export function retainRunReceipts(next: Batch, stored: Batch): Batch {
   if (!next.runs?.length || !stored.runs || next.instance !== stored.instance) return next;
   const receipts = new Map(stored.runs.flatMap(r => r.usage && !r.result ? [[r.basis.attemptId, r.usage] as const] : []));
-  if (!receipts.size) return next;
+  const completed = new Map(stored.runs.filter(r => r.visualReviews?.length).map(r => [r.basis.attemptId,r.visualReviews!]));
+  if (!receipts.size && !completed.size) return next;
   return { ...next, runs: next.runs.map(r => {
+    const saved = completed.get(r.basis.attemptId);
+    if (saved) {
+      const passes = new Map(r.visualReviews?.map(pass => [pass.round,pass]));
+      for (const final of saved) {
+        if (final.status === 'preparing' || final.status === 'sent') continue;
+        const local = passes.get(final.round);
+        if (!local || local.status === 'preparing' || local.status === 'sent' || (!local.usage && final.usage))
+          passes.set(final.round,final);
+      }
+      if (passes.size) r = { ...r,visualReviews:[...passes.values()].sort((a,b) => a.round-b.round) };
+    }
     const usage = receipts.get(r.basis.attemptId);
     return usage && !r.usage && !r.result ? { ...r, usage } : r;
   }) };

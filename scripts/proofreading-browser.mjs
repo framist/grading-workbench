@@ -45,8 +45,13 @@ export async function verifyProofreadingTools({ browser, root, output }) {
     assert.equal(await row.getAttribute('aria-expanded'), 'true');
     await button('删除标记').click();
     assert.equal(await row.count(), 0);
+    await page.keyboard.press('Control+z');
+    await row.waitFor();
+    await page.keyboard.press('Control+z');
+    assert.equal(await row.count(), 0);
     await place('caret', [70, 95.5], null, 'test');
     await button('删除标记').click();
+    await page.getByText('已保存到本机',{exact:true}).waitFor();
     await page.reload();
     await paper.waitFor();
     for (const name of ['插入号', '下划线', '润色虚线']) await button('编辑' + name + '批注').waitFor();

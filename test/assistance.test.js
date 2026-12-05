@@ -9,6 +9,7 @@ import {
 } from '../src/assistance.ts';
 import {analyzeScan} from '../src/scan.ts';
 import {offlineProvider,runQueue} from '../src/provider.ts';
+import { countAdoptablePages, planBatchAdoption, suggestionDraftKey } from '../src/batchAdoption.ts';
 const asset=JSON.parse(readFileSync(new URL('../public/demo/results.json',import.meta.url),'utf8'));
 const legacyRegion = { x: 0.073, y: 0.42, x2: 0.931, y2: 0.917 };
 const meta={width:595.2756,height:841.8898,rotate:0,printSafe:true};
@@ -191,5 +192,106 @@ test('per-page task mismatch and uncertainty cannot carry a score, transcript, p
       {transcript:{...fixture.transcript, origin:'model-page'}}, {taskEvidence:'x'.repeat(251)}]) {
       assert.throws(()=>validateResult({...result,...extra},req));
     }
+  }
+});
+
+test('bulk adoption applies current drafts from every page and records the same decisions as individual review', async () => {
+  const first = await reply(setupBatch(), 0);
+  const second = await reply(first.next, 1);
+  const remote = { ...second.result, provider: 'openai-responses-v2', taskMatch: 'match', taskEvidence: '',
+    transcript: { ...second.result.transcript, origin: 'model-page' }, scoreSpot: null };
+  const ready = setJob(second.next, 1, second.request.basis, 'ready', { result: remote });
+  const batch = { ...ready, instance: 'test-copy', runs: [{ basis: second.request.basis, result: remote, status: 'ready' }] };
+  const ink = [first.result.ink[0].mark.id];
+  const drafts = new Map([
+    [suggestionDraftKey(batch, batch.pages[0].id), { attempt: first.request.basis.attemptId,
+      draft: { humanScore: '17.5', intake: true, scoreSpot: false, transcript: false, ink, reason: '已核对' } }],
+    [suggestionDraftKey(batch, batch.pages[1].id), { attempt: second.request.basis.attemptId,
+      draft: { score: false, ink: [], edited: 'Edited by teacher' } }],
+  ]);
+  const unchanged = structuredClone(batch);
+  const expected = decide(decide(batch, 0, 'adopted', {
+    reason: '已核对', selections: { score: true, scoreValue: 17.5, intake: true, ink },
+  }), 1, 'adopted', { selections: { transcript: true, transcriptText: 'Edited by teacher' } });
+  const result = planBatchAdoption(batch, drafts);
+  assert.equal(countAdoptablePages(batch, drafts), 2);
+  assert.deepEqual([result.adopted, result.skipped], [2, 0]);
+  assert.deepEqual(result.adoptedPages, batch.pages.map(p => ({ pageId: p.id, attempt: p.aid.job.basis.attemptId })));
+  assert.deepEqual(result.batch, expected);
+  assert.deepEqual(batch, unchanged);
+  assert.equal(countAdoptablePages(result.batch, drafts), 0);
+  assert.equal(planBatchAdoption(result.batch, drafts).batch, result.batch);
+});
+
+test('bulk adoption preserves prior decisions, approvals, edited pages, and ignores unusable current jobs', async () => {
+  const { next, result, request } = await reply(setupBatch(), 0);
+  const p = next.pages[0];
+  const draft = new Map([[suggestionDraftKey(next, p.id), { attempt: request.basis.attemptId, draft: { intake: true } }]]);
+  const update = patch => setJob(next, 0, request.basis, 'ready', { result: { ...result, ...patch } });
+  const protectedBatches = [
+    markedChange(next, 0, { comment: 'Teacher edited after inference' }),
+    reviseSetup(next, { ...next.setup, task: { ...next.setup.task, title: 'Changed task' } }),
+    decide(next, 0, 'manual', { reason: 'Keep my review' }),
+    decide(next, 0, 'rejected', { reason: 'Do not use' }),
+    decide(next, 0, 'adopted', { selections: { intake: true } }),
+    setJob(next, 0, basisFor(next, 0, 'new-attempt'), 'queued'),
+    setJob(next, 0, request.basis, 'failed'),
+    setJob(next, 0, request.basis, 'cancelled'),
+    { ...next, setup: { ...next.setup, confirmed: false } },
+    { ...next, runs: [{ basis: request.basis, decision: { status: 'rejected' } }] },
+    update({ grade: null, scoreSpot: null, transcript: null, ink: [] }),
+    update({ provider: 'openai-responses-v2', taskMatch: 'uncertain', taskEvidence: 'Unknown task' }),
+    update({ basis: { ...request.basis, attemptId: 'older' } }),
+    update({ grade: { ...result.grade, score: 99 } }),
+    (await reply(setupBatch('upload'), 0)).next,
+    (await reply(pageApproval(changePage(setupBatch(), 0, { score: 20 }), 0), 0)).next,
+  ];
+  // The teacher may have decided before generating a newer suggestion or completing any job.
+  const manual = decide(setupBatch(), 0, 'manual', { reason: 'I will grade this page' });
+  protectedBatches.push((await reply(manual, 0)).next);
+  for (const batch of protectedBatches) {
+    assert.equal(countAdoptablePages(batch, draft), 0);
+    assert.equal(planBatchAdoption(batch, draft).batch, batch);
+  }
+});
+
+test('bulk adoption respects existing ink, score, placement, transcript and remaining capacity', async () => {
+  const initial = setupBatch();
+  const fixture = await offlineProvider(asset.pages).run(Request(initial, 0));
+  const existing = { ...fixture.ink[0].mark, label: 'Edited by teacher' };
+  const marks = [existing, ...Array.from({ length: 98 }, (_, i) => ({ ...existing, id: 'hand-' + i }))];
+  const teacher = changePage(initial, 0, { marks, score: 12, scoreSpot: { x: 0.1, y: 0.18 },
+    aid: { ...initial.pages[0].aid, transcript: 'Teacher transcript' } });
+  const { next, result } = await reply(teacher, 0);
+  const added = result.ink.find(({ mark }) => mark.id !== existing.id).mark;
+  const reviewed = planBatchAdoption(next).batch.pages[0];
+  assert.deepEqual(reviewed.marks, [...marks, added]);
+  assert.equal(reviewed.score, 12);
+  assert.deepEqual(reviewed.scoreSpot, teacher.pages[0].scoreSpot);
+  assert.equal(reviewed.aid.transcript, 'Teacher transcript');
+  assert.equal(reviewed.checked, false);
+  const noScoring = reviseSetup(initial, { ...initial.setup, scoringEnabled: false });
+  const disabled = planBatchAdoption((await reply(noScoring, 0)).next).batch.pages[0];
+  assert.equal(disabled.score, null);
+  assert.equal(disabled.scoreSpot, null);
+  assert.ok(disabled.marks.length);
+});
+
+test('bulk adoption skips invalid or cancelled selections but ignores drafts from obsolete attempts', async () => {
+  const { next: first } = await reply(setupBatch(), 0);
+  const { next, request } = await reply(first, 1);
+  const key = suggestionDraftKey(next, next.pages[1].id);
+  for (const draft of [
+    { humanScore: '' }, { humanScore: '25.1' }, { edited: ' ' }, { edited: 'a'.repeat(8001) },
+    { score: false, transcript: false, ink: [] },
+  ]) {
+    const drafts = new Map([[key, { attempt: request.basis.attemptId, draft }]]);
+    assert.equal(countAdoptablePages(next, drafts), 1);
+    const revision = planBatchAdoption(next, drafts);
+    assert.deepEqual([revision.adopted, revision.skipped], [1, 1]);
+    assert.equal(revision.batch.pages[1], next.pages[1]);
+    drafts.set(key, { attempt: 'obsolete', draft });
+    assert.equal(countAdoptablePages(next, drafts), 2);
+    assert.equal(planBatchAdoption(next, drafts).adopted, 2);
   }
 });

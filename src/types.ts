@@ -71,7 +71,18 @@ export interface Page {
     criterionScores: CriterionSuggestion[] | null;
   };
 }
+export interface VisualReview {
+  round: number;
+  status: 'preparing' | 'sent' | 'changed' | 'unchanged' | 'failed' | 'cancelled';
+  sent: boolean;
+  imageHash?: string;
+  usage?: Usage | null;
+  model?: string;
+  error?: string;
+}
 export interface Run {
+  reviewRounds?: number;
+  visualReviews?: VisualReview[];
   /** Set at the transport boundary; absent on older records. */
   sent?: boolean;
   /** Input reported separately when there is no complete usage receipt. */
@@ -174,6 +185,8 @@ export const messageOf = (error: unknown) =>
 
 export type QueuePhase = 'queued' | 'sending' | 'waiting' | 'receiving' | 'completed' | 'failed' | 'cancelled';
 export interface ReviewQueuePage {
+  reviewRounds?: number;
+  visualReviews?: VisualReview[];
   attemptId: string;
   sourceIndex: number;
   phase: QueuePhase;

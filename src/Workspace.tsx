@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import { PaperTooltip, PaperTooltipProvider } from './PaperTooltip';
 import {
   useEffect,
   useLayoutEffect,
@@ -22,7 +23,6 @@ import {
   MousePointer2,
   PenLine,
   Sparkles,
-  Strikethrough,
   Trash2,
   Type,
   Underline,
@@ -38,7 +38,7 @@ import './annotationMove.css';
 import { ensureInkFont, hasChineseInk, inkFontReady } from './inkFontLoader.ts';
 import { hitInkText, needsInkLayout, type InkPlacement } from './inkLayout.ts';
 import { getInkSurface, type InkSurface } from './inkSurface.ts';
-import { correctionCaption, correctionPlacementHint, reviewLabel } from './reviewLabels';
+import { correctionCaption, correctionPlacementHint, priorityReason, reviewLabel } from './reviewLabels';
 import type { Mark, Region } from './provider-contract';
 import {
   messageOf,
@@ -100,7 +100,7 @@ export const ICONS = {
   ]),
   caret: ChevronUp,
   circle: Circle,
-  strike: Strikethrough,
+  strike: X,
   note: Type,
   score: PenLine,
 };
@@ -197,14 +197,17 @@ export function PageRail({
         </strong>
       </div>
       <progress value={n} max={batch.pages.length} aria-label={t("复核进度", "Review progress")} />
+      <PaperTooltipProvider delayDuration={300}>
       <ol className="page-list">
         {batch.pages.map((p, i) => {
           const status = approved(p, batch) ? 'approved' : 'pending';
           const statusLabel = status === 'approved' ? t('已确认', 'Confirmed') : t('待复核', 'Awaiting review');
           const pageNo = String(i + 1).padStart(2, '0');
-          const priority = jobDisplay(batch, i)?.result?.priority;
+          const result = jobDisplay(batch, i)?.result;
+          const reason = result && result.priority !== 'normal' ? priorityReason(result) : undefined;
           return (
             <li key={p.id}>
+              <PaperTooltip text={reason}>
               <button
                 type="button"
                 className={i === index ? 'page-card current' : 'page-card'}
@@ -221,8 +224,8 @@ export function PageRail({
                   <span className={'state ' + status}>
                     <i />
                     {statusLabel}
-                    {priority && priority !== 'normal' && (
-                      <b className="rail-priority" title={reviewLabel(priority)}>
+                    {reason && (
+                      <b className="rail-priority">
                         {' '}
                         {t("· 优先", "· Priority")}
                       </b>
@@ -231,10 +234,12 @@ export function PageRail({
                 </span>
                 {i === index && <ChevronRight size={16} className="current-arrow" />}
               </button>
+              </PaperTooltip>
             </li>
           );
         })}
       </ol>
+      </PaperTooltipProvider>
       <div className="rail-foot">
         <button
           className="subtle wide"
@@ -272,6 +277,10 @@ export function Paper({
   const drag = useRef<{
     id: number; start: Point; client: Point; page: Page; target: MoveTarget; moved: boolean;
   } | null>(null);
+  const pan = useRef<{
+    id: number; client: Point; left: number; top: number; clickedMark?: string | null; moved: boolean;
+  } | null>(null);
+  const [panning, setPanning] = useState(false);
   const [targets, setTargets] = useState<MoveTarget[]>([]);
   const [movePreview, setMovePreview] = useState<MovePatch | null>(null);
   const [dragState,setDragState] = useState<'moving' | 'invalid' | null>(null);
@@ -322,12 +331,40 @@ export function Paper({
     cancel();
   }, [p.id, p.revision, tool, p.angle, disabled, zoom]);
   function cancel() {
+    stopPan();
     pointer.current = null;
     drag.current = null;
     setPreview(null);
     setHover(null);
     setMovePreview(null);
     setDragState(null);
+  }
+  function stopPan() {
+    const current = pan.current;
+    pan.current = null;
+    if (current && shell.current?.hasPointerCapture(current.id)) shell.current.releasePointerCapture(current.id);
+    setPanning(false);
+  }
+  function startPan(e: PointerEvent<HTMLDivElement>, clickedMark?: string | null) {
+    const viewport = shell.current;
+    if (!viewport || pan.current || tool !== 'select' || e.pointerType !== 'mouse' || e.button !== 0 || !e.isPrimary) return;
+    e.preventDefault();
+    viewport.focus({preventScroll: true});
+    pan.current = {id: e.pointerId, client: {x: e.clientX, y: e.clientY},
+      left: viewport.scrollLeft, top: viewport.scrollTop, clickedMark, moved: false};
+    viewport.setPointerCapture(e.pointerId);
+  }
+  function movePan(e: PointerEvent<HTMLDivElement>) {
+    const current = pan.current;
+    if (!current || current.id !== e.pointerId) return;
+    const dx = e.clientX - current.client.x, dy = e.clientY - current.client.y;
+    if (!current.moved) {
+      if (Math.hypot(dx, dy) < 4) return;
+      current.moved = true;
+      setPanning(true);
+    }
+    e.currentTarget.scrollLeft = current.left - dx;
+    e.currentTarget.scrollTop = current.top - dy;
   }
   useLayoutEffect(() => {
     if (!ink.current) return;
@@ -402,7 +439,11 @@ export function Paper({
     if (tool === 'select') {
       const button = (e.target as Element).closest<HTMLButtonElement>('.ink-move-target');
       let target = button && targets.find(t=>t.kind===button.dataset.kind && t.id===button.dataset.markId);
-      if (!target || !button) { onSelect(nearest(a)); return; }
+      if (!target || !button) {
+        if (e.pointerType === 'mouse') startPan(e, nearest(a));
+        else onSelect(nearest(a));
+        return;
+      }
       // A larger touch target may cover an adjacent symbol. Give the actual painted area priority.
       const contains = (r: Region) => a.x>=r.x && a.x<=r.x2 && a.y>=r.y && a.y<=r.y2;
       if (!contains(target.bounds)) {
@@ -473,7 +514,20 @@ export function Paper({
       onMark({ id: crypto.randomUUID(), kind: tool, ...bounds, label: '', note: '', excerpt: '' });
   }
   return (
-    <div className="paper-scroll" ref={shell} tabIndex={0} aria-label={t("扫描页预览区域", "Scanned page preview")}>
+    <div className="paper-scroll" ref={shell} tabIndex={0} aria-label={t("扫描页预览区域", "Scanned page preview")}
+      data-panning={panning || undefined}
+      onPointerDown={e => {
+        if ((e.target as Element).matches('.paper-inner')) startPan(e);
+      }}
+      onPointerMove={movePan}
+      onPointerUp={e => {
+        const current = pan.current;
+        if (current?.id !== e.pointerId) return;
+        if (!current.moved && current.clickedMark !== undefined) onSelect(current.clickedMark);
+        stopPan();
+      }}
+      onPointerCancel={e => { if (pan.current?.id === e.pointerId) stopPan(); }}
+      onLostPointerCapture={e => { if (pan.current?.id === e.pointerId) stopPan(); }}>
       <div
         className="paper-inner"
         style={{ width: `${zoom * 100}%`, '--max-paper': `${zoom * 680}px` } as CSSProperties}
@@ -507,7 +561,7 @@ export function Paper({
                   : t('移动','Move ')+(mark ? toolLabel(mark.kind) : '')+t('批注',' annotation');
             // Leave whitespace inside a large circle or beside a diagonal line available for touch scrolling.
             const outline = target.kind==='mark' && mark && x2-x>.12 && y2-y>.07
-              ? mark.kind==='circle' ? 'circle' : ['underline','strike','refine'].includes(mark.kind) ? 'line' : null : null;
+              ? mark.kind==='circle' ? 'circle' : mark.kind==='strike' ? 'cross' : ['underline','refine'].includes(mark.kind) ? 'line' : null : null;
             return <button type="button" key={target.kind+':'+target.id} className="ink-move-target"
               data-kind={target.kind} data-mark-id={target.id}
               data-outline={outline ?? undefined} data-selected={target.id && target.id===selected ? true : undefined}
@@ -527,6 +581,7 @@ export function Paper({
               }}
             >{outline && <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               {outline==='circle' ? <ellipse cx="50" cy="50" rx="49" ry="49" />
+                : outline==='cross' ? <><line x1="0" y1="0" x2="100" y2="100"/><line x1="0" y1="100" x2="100" y2="0"/></>
                 : <line x1="0" x2="100" y1={mark && (mark.x2-mark.x)*(mark.y2-mark.y)<0?'100':'0'}
                     y2={mark && (mark.x2-mark.x)*(mark.y2-mark.y)<0?'0':'100'} />}
             </svg>}</button>;
@@ -731,7 +786,7 @@ export function Review({
             </div>
           </div>
         )}
-        {showScoreHint && <p id="teacher-score-hint" className="field-error action-hint" role="alert">{scoreHint}</p>}
+        {showScoreHint && <p id="teacher-score-hint" className="field-error action-hint" role="alert"><span className="marker-text">{scoreHint}</span></p>}
         <div className="assistant-inline" aria-live="polite">
           <div>
             <strong>{fixedSuggestion ? t("固定演示建议", "Preset suggestions") : t("本页建议", "Page suggestions")}</strong>
@@ -829,7 +884,9 @@ export function Review({
         </label>
       </div>
       <div className="review-foot">
-        {!isApproved && approvalHint && !hintAtField && <p id="approval-hint" className="approval-hint action-hint">{approvalHint}</p>}
+        {!isApproved && approvalHint && !hintAtField && (
+          <p id="approval-hint" className="approval-hint action-hint"><span className="marker-text">{approvalHint}</span></p>
+        )}
         {isApproved ? (
           <div className="approval-actions">
             <button className="outline compact" type="button" disabled={!interact} onClick={onReopen}>
@@ -866,11 +923,13 @@ export function Modal({
   onClose,
   children,
   wide = false,
+  footerRef,
 }: {
   name: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  footerRef?: (node: HTMLDivElement | null) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -922,6 +981,7 @@ export function Modal({
         </header>
         {children}
       </div>
+      {footerRef && <div className="modal-footer" ref={footerRef} />}
     </dialog>
   );
 }

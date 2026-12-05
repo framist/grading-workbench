@@ -50,6 +50,8 @@ summary { cursor: pointer; }
 .top-actions, .local-indicator { display: flex; align-items: center; gap: 8px; }
 .top-actions { gap: 16px; }
 .local-indicator > span, .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+.local-indicator[data-state="saving"] > span { background: var(--muted); }
+.local-indicator[data-state="conflict"] > span { background: var(--rose); }
 .primary, .outline, .subtle, .tiny, .tool, .icon-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   border: 1px solid transparent; font-size: 13px; font-weight: 650; background: transparent; white-space: nowrap;
@@ -129,7 +131,8 @@ progress::-moz-progress-bar { background: var(--green); }
 .paper-inner { max-width: var(--max-paper, 576px); min-width: 0; margin-inline: auto; padding: 19px 23px 26px; }
 .paper { position: relative; isolation: isolate; width: 100%; background: var(--paper); user-select: none; outline: 1px solid rgb(92 99 94 / 22%); box-shadow: var(--paper-contact); }
 .paper-draw { cursor: crosshair; touch-action: none; }
-.paper-select { cursor: default; }
+.paper-select { cursor: grab; }
+.paper-scroll[data-panning], .paper-scroll[data-panning] .paper-select { cursor: grabbing; }
 .paper-image, .paper-ink { position: absolute; display: block; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .paper-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 7px; background: var(--paper); color: var(--muted); font-size: 13px; }
 .stage-foot { min-height: 32px; padding: 4px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
@@ -141,11 +144,11 @@ progress::-moz-progress-bar { background: var(--green); }
 .status-pill .status-dot { width: 6px; height: 6px; background: transparent; border: 1px solid currentColor; }
 .status-pill.confirmed { background: var(--green-soft); color: var(--green); }
 .review-body { flex: 1; min-height: 0; overflow: auto; padding: 11px 15px; }
-.score-card { display: flex; justify-content: space-between; align-items: center; gap: 5px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+.score-card { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
 .score-card label { font-size: 15px; font-weight: 750; }
 .score-card small { display: block; margin-top: 4px; font-size: 12px; color: var(--green); }
-.score-field { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
-.score-field input { width: 72px; padding: 0 3px; border: 0; border-bottom: 1px solid #8299ad; color: var(--accent); background: transparent; font: italic 700 31px/1.2 Georgia,var(--serif); text-align: right; appearance: textfield; }
+.score-field { display: flex; align-items: baseline; flex: none; margin-inline-start: auto; gap: 4px; white-space: nowrap; }
+.score-field input { width: calc(5ch + .6em); min-height: 44px; padding: 0 .18em; border: 0; border-bottom: 1px solid #8299ad; color: var(--accent); background: transparent; font: italic 700 31px/1.2 Georgia,var(--serif); font-variant-numeric: lining-nums tabular-nums; text-align: right; appearance: textfield; }
 .score-field input::-webkit-inner-spin-button, .score-field input::-webkit-outer-spin-button { appearance: none; }
 .score-field span { color: var(--muted); font: 13px/1.4 var(--mono); }
 input[type=checkbox] { width: 17px; height: 17px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--green); }
@@ -176,10 +179,21 @@ textarea { resize: vertical; }
 .busybar { padding: 9px 12px; background: var(--green-soft); }
 .spin { animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.toast { position: fixed; z-index: 12; right: 18px; bottom: 14px; max-width: calc(100vw - 28px); padding: 7px 8px 7px 12px; border: 1px solid #96b5a9; background: #f4fbf7; box-shadow: var(--paper-contact); }
-.toast.error { border-color: #c2949c; background: var(--tint); color: #85303c; }
-.toast { pointer-events: none; }
-.toast .icon-button { pointer-events: auto; }
+.toast-stack {
+  position: fixed; z-index: 12; top: max(14px, env(safe-area-inset-top)); right: max(18px, env(safe-area-inset-right));
+  display: grid; justify-items: end; gap: 6px; max-width: calc(100vw - 36px); pointer-events: none;
+}
+.toast-viewport { list-style: none; margin: 0; padding: 0; }
+.toast { min-width: 0; max-width: 100%; overflow-wrap: anywhere; padding: 7px 8px 7px 12px;
+  border: 1px solid rgb(107 145 128 / 53%); background-color: rgb(246 253 249 / 72%);
+  -webkit-backdrop-filter: blur(14px) saturate(125%); backdrop-filter: blur(14px) saturate(125%);
+  box-shadow: 0 2px 10px rgb(39 60 54 / 12%); }
+.toast.error { border-color: rgb(173 103 117 / 58%); background-color: rgb(255 241 244 / 80%); color: #762c38; }
+.toast-viewport .toast { pointer-events: auto; }
+.toast[data-swipe=move] { transform: translateX(var(--radix-toast-swipe-move-x)); }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .toast, .toast.error { background: Canvas; color: CanvasText; border-color: CanvasText; backdrop-filter: none; }
+}
 .toast > svg { flex-shrink: 0; }
 .modal { width: min(95vw,540px); max-height: min(91dvh,1000px); padding: 0; border: 1px solid #9ab0c0; border-top: 3px solid var(--accent); color: var(--deep); background: #fbfcfd; box-shadow: var(--paper-contact); overflow-y: auto; }
 .modal::backdrop { background: #243d5085; }
@@ -214,7 +228,6 @@ textarea { resize: vertical; }
   .thumb { width: 30px; height: 42px; }
   .review-body, .rail-head, .review-head { padding-inline: 10px; }
   .paper-inner { padding-inline: 12px; }
-  .score-field input { width: 54px; }
 }
 @media (max-width: 780px) {
   .top-inner, .app-main { width: calc(100% - 20px); }
@@ -239,7 +252,6 @@ textarea { resize: vertical; }
   .page-list { flex: auto; max-height: 55dvh; }
   .page-card { padding: 7px 12px; gap: 12px; }
   .thumb { width: 36px; height: 49px; }
-  .score-field input { width: 78px; }
   .review-body { padding: 12px; overflow: visible; }
 }
 @media (max-width: 390px) {

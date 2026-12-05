@@ -1,0 +1,9 @@
+@font-face {
+  font-family: "Workbench Kai";
+  src: url("./fonts/workbench-kai.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+00B7, U+00D7, U+2014, U+2026, U+2192, U+221A, U+3000-303F,
+    U+3400-9FFF, U+FE4F, U+FF00-FFEF;
+}

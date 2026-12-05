@@ -39,6 +39,16 @@ export async function verifyBlockerHints({ browser, origin, root, output }) {
       await approve.click();
       await page.getByRole('dialog',{name:'AI 助手'}).waitFor();
       await button('生成本页离线建议').click();
+      await button('退回本页建议').waitFor();
+      const anchored = await page.locator('dialog[open]').evaluate(dialog => {
+        const content=dialog.querySelector('.modal-inner'), bar=dialog.querySelector('.assistant-apply');
+        content.scrollTop=0;
+        const top=bar.getBoundingClientRect().top;
+        content.scrollTop=content.scrollHeight;
+        return content.scrollTop>0 && bar.getBoundingClientRect().top===top &&
+          content.getBoundingClientRect().bottom<=top+1 && bar.getBoundingClientRect().bottom<=innerHeight;
+      });
+      assert.ok(anchored,'Decision buttons stay visible below the scrolling suggestions');
       await button('退回本页建议').click();
       assert.ok(await page.getByLabel('备注或处理理由').evaluate(el => el === document.activeElement));
       const transcript = page.getByLabel('建议转写');

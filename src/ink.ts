@@ -1,6 +1,6 @@
 import type { Mark, Region } from './provider-contract';
 import type { Page, Point } from './types';
-import { inkFont, layoutProofInk, needsInkLayout, PAPER_WIDTH, PROOF_FONT } from './inkLayout.ts';
+import { deletionCross, inkFont, layoutProofInk, needsInkLayout, PAPER_WIDTH, PROOF_FONT } from './inkLayout.ts';
 import { scoreAdvance, SCORE_TILT } from './scorePlacement.ts';
 import type { InkSurface } from './inkSurface.ts';
 type Preview = (Region & Pick<Mark, 'id' | 'label' | 'kind'>) | (Point & { kind: 'score' });
@@ -51,8 +51,10 @@ export function drawInk(
         ctx.lineWidth = 1.05;
         if (placed.dashed) ctx.setLineDash([2.3, 2.6]);
         ctx.beginPath();
-        ctx.moveTo(placed.stroke[0].x, placed.stroke[0].y);
-        for (const point of placed.stroke.slice(1)) ctx.lineTo(point.x, point.y);
+        for (const [i,point] of placed.stroke.entries()) {
+          if (i === 0 || (m.kind === 'strike' && i === 2)) ctx.moveTo(point.x, point.y);
+          else ctx.lineTo(point.x, point.y);
+        }
         ctx.stroke();
       }
       for (const letter of [placed.label, placed.tag]) {
@@ -106,8 +108,16 @@ export function drawInk(
         } else line += c;
       }
       if (line && row < maxRows) ctx.fillText(line, 0, row * font * 1.28, maxW);
-    } else if (m.kind === 'underline' || m.kind === 'strike') {
-      ctx.lineWidth = (m.kind === 'strike' ? 1.4 : 1.48) * unit;
+    } else if (m.kind === 'strike') {
+      const [a,b,c,d] = deletionCross(m,height/unit);
+      ctx.scale(unit,unit);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
+      ctx.moveTo(c.x,c.y); ctx.lineTo(d.x,d.y);
+      ctx.stroke();
+    } else if (m.kind === 'underline') {
+      ctx.lineWidth = 1.48 * unit;
       const bend = clamp(Math.abs(x2 - x) * 0.024, 0.6 * unit, 2.4 * unit);
       ctx.beginPath();
       ctx.moveTo(x, y);

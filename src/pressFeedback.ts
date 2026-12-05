@@ -8,10 +8,9 @@ export function installPressFeedback() {
         typeof control.animate !== 'function') return;
     playing.get(control)?.cancel();
     const animation = control.animate([
-      { '--desk-key-travel': '2.5px', '--desk-key-ink': '.7', easing: 'cubic-bezier(.18,.78,.32,1)' },
-      { '--desk-key-travel': '-.8px', '--desk-key-ink': '.36', offset: .6, easing: 'ease-out' },
-      { '--desk-key-travel': '0px', '--desk-key-ink': '0' },
-    ], { id: 'desk-press-release', duration: 215 });
+      { '--desk-key-travel': '1px', easing: 'cubic-bezier(.18,.78,.32,1)' },
+      { '--desk-key-travel': '0px' },
+    ], { id: 'desk-press-release', duration: 110 });
     playing.set(control, animation);
     animation.onfinish = animation.oncancel = () => {
       if (playing.get(control) === animation) playing.delete(control);

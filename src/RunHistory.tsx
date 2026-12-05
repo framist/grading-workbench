@@ -4,6 +4,7 @@ import { reportedTierLabel, amountLabel, formatUSD } from './billing';
 import { RequestCost } from './RequestCost';
 import { effortLabel, speedLabel } from './responses';
 import type { Batch, Run } from './types';
+import { reviewTotals, visualReviewStatus } from './reviewReceipts';
 import { decisionReason, reviewLabel } from './reviewLabels';
 function regionText(run: Run) {
   if (run.inputScope === 'whole-page') return run.maskCount ? t(`整页 · 遮挡 ${run.maskCount} 处`, `Full page · ${run.maskCount} masked area(s)`) : t("整页", "Full page");
@@ -26,8 +27,8 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
   const scoring = batch.setup.scoringEnabled !== false;
   const runs = (batch.runs ?? []).filter((r) => r.basis.sourceIndex === index);
   const amounts = runs.flatMap(r => {
-    const estimate = (r.usage ?? r.result?.usage)?.estimate;
-    return estimate ? [estimate.nanoUSD] : [];
+    const totals = reviewTotals(r.usage ?? r.result?.usage,r.visualReviews ?? []);
+    return totals.priced ? [totals.nanoUSD] : [];
   });
   const status = {
     queued: t("排队中", "Queued"),
@@ -48,7 +49,7 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
           <summary>
             {t(`第 ${i + 1} 轮`, `Run ${i + 1}`)} · {r.model} ·{' '}
             {!active && ['queued', 'running'].includes(r.status) ? t("此会话未收到结果", "No result received in this session") : status[r.status]}
-            {' · '}{amountLabel(r.usage ?? r.result?.usage)}
+            {' · '}{r.visualReviews?.length ? reviewTotals(r.usage,r.visualReviews).cost : amountLabel(r.usage ?? r.result?.usage)}
           </summary>
           <dl>
             <dt>{t("模型", "Model")}</dt>
@@ -70,10 +71,25 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
             <dd>
               {r.decision ? reviewLabel(r.decision.status) + ' · ' + decisionReason(r.decision) : t("尚未采用", "Not applied")}
             </dd>
-            <dt>{t("用量", "Usage")}</dt>
+            <dt>{r.visualReviews?.length ? t("初次批阅用量", "Initial grading usage") : t("用量", "Usage")}</dt>
             <dd>{describeUsage(r)}</dd>
             <RequestCost usage={r.usage ?? r.result?.usage} />
           </dl>
+          {r.reviewRounds !== undefined && <details>
+            <summary>{t('整页批注复核','Annotated-page review')} · {r.visualReviews?.length ?? 0} / {r.reviewRounds}</summary>
+            {r.visualReviews?.map(pass => <div key={pass.round}>
+              <strong>{t(`第 ${pass.round} 轮`,`Pass ${pass.round}`)} · {!active && (pass.status === 'sent' || pass.status === 'preparing')
+                ? t('此会话未收到结果','No result received in this session') : visualReviewStatus(pass)}</strong>
+              <dl>
+                <dt>{t('发送','Sent')}</dt><dd>{pass.sent ? t('已发送带批注整页','Annotated page sent') : t('未发送','Not sent')}</dd>
+                {pass.imageHash && <><dt>SHA-256</dt><dd>{pass.imageHash}</dd></>}
+                {pass.model && <><dt>{t('模型','Model')}</dt><dd>{pass.model}</dd></>}
+                {pass.usage && <><dt>Tokens ↑ / ↓</dt><dd>{pass.usage.input} / {pass.usage.output}</dd></>}
+                {pass.sent && <RequestCost usage={pass.usage}/>}
+              </dl>
+              {pass.error && <p>{pass.error}</p>}
+            </div>)}
+          </details>}
           <details>
             <summary>{t("任务版本与发送记录", "Task version and request details")}</summary>
             <dl>
@@ -87,7 +103,7 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
                 {regionText(r)} · {r.basis.angle}°
               </dd>
               <dt>{t("图像 SHA-256", "Image SHA-256")}</dt>
-              <dd>{r.cropHash ?? t("旧版未记录", "Not recorded in this version")}</dd>
+              <dd>{r.cropHash ?? (r.sent === false ? t("未发送", "Not sent") : t("旧版未记录", "Not recorded in this version"))}</dd>
               <dt>{t("请求推理强度", "Requested reasoning effort")}</dt><dd>{effortLabel(r.reasoningEffort)}</dd>
               <dt>{t("轮次 ID", "Run ID")}</dt>
               <dd>{r.basis.attemptId}</dd>

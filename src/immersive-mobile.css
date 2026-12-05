@@ -98,12 +98,51 @@
   }
   .mobile-desk-nav[data-keyboard] { visibility: hidden; }
 
-  .immersive-desk ~ .toast {
-    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
-    right: max(10px, env(safe-area-inset-right, 0px));
+  .toast-stack {
+    --notice-top: max(10px, env(safe-area-inset-top, 0px));
+    --notice-right: max(10px, env(safe-area-inset-right, 0px));
+    top: calc(64px + env(safe-area-inset-top, 0px));
+    right: var(--notice-right);
     max-width: calc(100% - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   }
-  .immersive-desk ~ .toast .icon-button { flex-shrink: 0; min-width: 38px; height: 38px; }
+  main[data-screen="paper"] .desk-paper:not([data-tools-open="true"]) > .stage-head,
+  main[data-screen="paper"] .desk-paper[data-tools-open="true"] > .toolbar,
+  main[data-screen="library"] .desk-identity,
+  main[data-screen="queue"] .rail-head,
+  main[data-screen="review"] .desk-review > .review-queue:first-child .queue-heading,
+  main[data-screen="review"] .desk-review > .workflow-next:first-child,
+  main[data-screen="review"] .desk-review > .review:first-child .review-head { anchor-name: --desk-header; }
+  .modal-inner > header { anchor-name: --dialog-header; }
+  @supports (position-area: top span-all) {
+    body > .toast-stack { top: max(var(--notice-top), calc(anchor(--desk-header bottom, 64px) + 6px)); }
+    /* Use the space above a short dialog; flip below its heading if the notice cannot fit. */
+    dialog > .toast-stack {
+      position-anchor: --dialog-header;
+      position-area: top span-all;
+      position-try-fallbacks: --notice-below-dialog-header;
+      inset: auto;
+      place-self: start end;
+      margin: var(--notice-top) var(--notice-right) 6px 0;
+    }
+    @position-try --notice-below-dialog-header {
+      position-area: none;
+      top: max(var(--notice-top), calc(anchor(bottom) + 6px));
+      right: var(--notice-right);
+      margin: 0;
+    }
+  }
+  @supports not (position-area: top span-all) {
+    body:has(main[data-screen="paper"] .desk-paper[data-tools-open="true"]) > .toast-stack {
+      top: calc(108px + env(safe-area-inset-top, 0px));
+    }
+    .immersive-desk ~ dialog.modal[open]:has(> .toast-stack) {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+    dialog > .toast-stack { position: static; grid-row: 1; justify-self: end; margin: 6px; }
+    dialog:has(> .toast-stack) > .modal-inner { grid-row: 2; }
+  }
+  .toast .icon-button { flex-shrink: 0; min-width: 38px; height: 38px; }
   .desk-paper .stage-head, .desk-paper .toolbar, .desk-paper .stage-foot {
     min-width: 0;
     width: 100%;

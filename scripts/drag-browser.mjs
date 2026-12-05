@@ -5,6 +5,7 @@ import {PDFDocument} from 'pdf-lib';
 import {batchData, configure, mockTransport, practicePages, upload} from './template-browser.mjs';
 import {canvasInkOverDark, canvasLabelInk, pdfLabelInk} from './label-pixels.mjs';
 import {practiceScoreField} from './score-pixels.mjs';
+import {expectErrorNotification} from './notifications-browser.mjs';
 
 const button=(page,name)=>page.getByRole('button',{name,exact:true});
 const field=(page,name)=>page.getByLabel(name,{exact:true});
@@ -32,15 +33,20 @@ async function dragBy(page,paper,handle,dx,dy) {
 
 async function clearSelection(page,paper) {
   await paper.click({position:{x:12,y:12}});
-  await page.getByText('本机工作台',{exact:true}).waitFor();
+  await page.getByText('已保存到本机',{exact:true}).waitFor();
 }
 
-async function prepareReview(page,transport,root) {
+export async function prepareReview(page,transport,root,reviewRounds) {
   await page.goto(root);
   await button(page,'查看固定任务草案').waitFor();
   await configure(page,model);
   await button(page,'网站设置').click();
   await field(page,'改词排版').selectOption('ai');
+  if (reviewRounds !== undefined) {
+    const slider = field(page,'AI 批注复核轮数');
+    assert.equal(await slider.inputValue(),'1');
+    if (reviewRounds !== 1) await slider.fill(String(reviewRounds));
+  }
   await button(page,'关闭').click();
   await upload(page,'Move ink',await practicePages([1]));
   await button(page,'设置任务与模板').click();
@@ -105,9 +111,42 @@ export async function verifyDrag({browser,origin,root,output}) {
     const paper=page.locator('.paper[data-ready="true"]'), ink=paper.locator('.paper-ink');
     const state=()=>batchData(page,fileName);
     const initial=await state(), original=initial.pages[0], mark=original.marks[0];
+    assert.notEqual(original.approvedRevision,null);
+    const viewport=page.getByLabel('扫描页预览区域',{exact:true});
+    const scroll=()=>viewport.evaluate(el=>[el.scrollLeft,el.scrollTop]);
+    for (let i=0;i<2;i++) await button(page,'放大').click();
+    await paper.waitFor();
+    const [left,top]=await scroll();
+    const {x,y,dx,dy}=await viewport.evaluate(el=>{
+      const box=el.getBoundingClientRect(), x=box.left+el.clientWidth*.54, y=box.top+el.clientHeight*.22;
+      if (!document.elementFromPoint(x,y)?.matches('.paper-select')) throw Error('Start on paper away from ink controls');
+      const dx=el.scrollWidth-el.clientWidth-el.scrollLeft>=72 ? -72 : 72;
+      const dy=el.scrollHeight-el.clientHeight-el.scrollTop>=64 ? -64 : 64;
+      return {x,y,dx,dy};
+    });
+    await page.mouse.move(x,y);
+    for (const [endX,endY,expected] of [[x+dx,y+dy,[left-dx,top-dy]], [x,y,[left,top]]]) {
+      await page.mouse.down();
+      await page.mouse.move(endX,endY,{steps:8});
+      await page.mouse.up();
+      assert.deepEqual(await scroll(),expected,
+        'Dragging blank paper pans both axes and preserves the offset after release');
+    }
+    for (let i=0;i<2;i++) await button(page,'缩小').click();
+    await paper.waitFor();
+    assert.deepEqual(await state(),initial,'Panning preserves the page confirmation, score, ink and revisions');
     assert.equal(mark.label,'brought');
     assert.equal(mark.labelLocation.side,'inline');
     assert.ok(original.scoreSpot && original.aid.criterionScores?.length);
+    const priorityPage=page.locator('.page-card.current');
+    const priorityTip=page.getByRole('tooltip').filter({hasText:'3 条纸面批注建议'});
+    await priorityPage.hover();
+    await priorityTip.waitFor({state:'attached'});
+    await page.keyboard.press('Escape');
+    await priorityTip.waitFor({state:'detached'});
+    await priorityPage.focus();
+    await priorityTip.waitFor({state:'attached'});
+    await page.keyboard.press('Escape');
     const handle=button(paper,'移动改词 brought');
     const sourceLine={left:.317,top:.487,right:.405,bottom:.497};
     const originalLine=await canvasLabelInk(ink,sourceLine);
@@ -126,13 +165,19 @@ export async function verifyDrag({browser,origin,root,output}) {
     assert.ok(overWriting.collisions>0,'Teacher can place the correction directly over original handwriting');
     await handle.focus();
     await page.keyboard.press('ArrowRight');
-    await page.getByText('本机工作台',{exact:true}).waitFor();
+    await page.getByText('已保存到本机',{exact:true}).waitFor();
     const nudged=(await state()).pages[0].marks[0].teacherLabel;
     assert.ok(nudged.x>teacherLabel.x && nudged.x-teacherLabel.x<.03);
     assert.equal(nudged.y,teacherLabel.y);
+    await page.keyboard.press('Control+z');
+    await page.getByText('已保存到本机',{exact:true}).waitFor();
+    assert.deepEqual((await state()).pages[0].marks,moved.marks,'Undo restores only the last nudge');
+    await handle.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.getByText('已保存到本机',{exact:true}).waitFor();
     const beforeBlocked=(await state()).pages[0];
     await dragBy(page,paper,handle,.155-nudged.x,.135-nudged.y);
-    await page.getByRole('alert').filter({hasText:'这里有隐私遮挡'}).waitFor();
+    await expectErrorNotification(page,'这里有隐私遮挡');
     assert.deepEqual((await state()).pages[0],beforeBlocked,'A drop on a redaction must not change the page or revision');
     await button(page,'关闭提示').click();
 

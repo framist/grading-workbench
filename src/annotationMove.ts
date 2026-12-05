@@ -1,6 +1,6 @@
 import type { Mark, Region } from './provider-contract';
 import type { Page, Point } from './types';
-import { needsInkLayout, type InkPlacement } from './inkLayout.ts';
+import { deletionCross, needsInkLayout, type InkPlacement } from './inkLayout.ts';
 import { PAPER_WIDTH, scoreBounds, validScoreSpot } from './scorePlacement.ts';
 import { pointOk, touchesPrivacyMask } from './model.ts';
 
@@ -20,7 +20,10 @@ function shift(r: Region, d: Point): Region {
 function markBounds(m: Mark, h: number): Region {
   let x = Math.min(m.x,m.x2), y = Math.min(m.y,m.y2);
   let x2 = Math.max(m.x,m.x2), y2 = Math.max(m.y,m.y2);
-  if (m.kind === 'caret') {
+  if (m.kind === 'strike') {
+    const [a,b] = deletionCross(m,h);
+    x=a.x/PAPER_WIDTH; x2=b.x/PAPER_WIDTH; y=a.y/h; y2=b.y/h;
+  } else if (m.kind === 'caret') {
     x -= 2.25/PAPER_WIDTH; x2 += 2.25/PAPER_WIDTH; y -= .75/h; y2 += 3.5/h;
   } else if (m.kind === 'circle') {
     const cy = (y+y2)/2, radius = Math.max(6/h,(y2-y)/2);

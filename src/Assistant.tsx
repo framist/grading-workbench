@@ -2,6 +2,7 @@ import { displaySystemMessage, t } from './i18n';
 import { correctionCaption, correctionPlacementHint, decisionReason, localEvidenceText, reviewLabel } from './reviewLabels';
 import type { RenderTask } from 'pdfjs-dist';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowRight, Check, ScanLine } from 'lucide-react';
 import type { InkSuggestion, Region, ScanReport } from './provider-contract';
 import type {
@@ -15,6 +16,7 @@ import type {
   Tool,
 } from './types';
 import { batchReviewSummary, jobDisplay } from './assistance.ts';
+import { countAdoptablePages, suggestionChoices, suggestionDraftKey, suggestionInkChoices, type SuggestionDraft, type SuggestionDrafts } from './batchAdoption.ts';
 import { approved, displayAngle, displaySize, MARK_KINDS, scoreOk, toolLabel } from './model.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
@@ -200,19 +202,8 @@ export function IntakePanel({
   );
 }
 
-type SuggestionDraft = {
-  score?: boolean;
-  scoreSpot?: boolean;
-  transcript?: boolean;
-  intake?: boolean;
-  ink?: string[];
-  humanScore?: string;
-  edited?: string;
-  reason?: string;
-};
-export type SuggestionDrafts = Map<string, { attempt: string; draft: SuggestionDraft }>;
-
 type SuggestionProps = {
+  footer: HTMLDivElement | null;
   drafts: SuggestionDrafts;
   hasOnlineQueue: boolean;
   batch: Batch;
@@ -223,6 +214,7 @@ type SuggestionProps = {
   onRun: () => void;
   onStop: () => void;
   onDecide: (s: Disposition, o: ReviewOptions) => boolean;
+  onAdoptAll: () => void;
   onPrev: () => void;
   onNext: () => void;
   onClose: () => void;
@@ -243,6 +235,7 @@ export function SuggestionPanel(props: SuggestionProps) {
 }
 
 function PageSuggestions({
+  footer,
   drafts,
   hasOnlineQueue,
   batch,
@@ -253,6 +246,7 @@ function PageSuggestions({
   onRun,
   onStop,
   onDecide,
+  onAdoptAll,
   onPrev,
   onNext,
   onClose,
@@ -268,34 +262,16 @@ function PageSuggestions({
   const usable = !!result && batch.setup.confirmed && !decidedThisRound && !frozen;
   const attempt = job?.basis.attemptId;
   // A page keeps its unsubmitted choices while the teacher visits another page or closes the panel.
-  const pageKey = JSON.stringify([batch.instance ?? batch.id, p.id]);
+  const pageKey = suggestionDraftKey(batch, p.id);
   const [draft, setDraft] = useState<SuggestionDraft>(() => {
     const prior = drafts.get(pageKey);
     return prior && prior.attempt === attempt ? prior.draft : {};
   });
   const [verifiedPreview, setVerifiedPreview] = useState<PreviewDrawing | null>(null);
-  const scoreAvailable = batch.setup.scoringEnabled !== false && !!result?.grade && p.score === null;
-  const transcriptAvailable = !!result?.transcript?.text.trim() && !p.aid.transcript;
-  const existing = useMemo(() => new Set(p.marks.map(mark => mark.id)), [p.marks]);
-  const capacity = Math.max(0, 100 - p.marks.length);
-  const marksToAdd = useMemo(() => result?.ink.filter(({mark}) => !existing.has(mark.id)) ?? [],
-    [result, existing]);
-  const selectedInk = draft.ink;
-  const previewInk = useMemo(() =>
-    usable ? marksToAdd.filter(({mark}) => !selectedInk || selectedInk.includes(mark.id)).slice(0, capacity)
-      : result?.ink.filter(({mark}) => existing.has(mark.id)) ?? [],
-    [usable, marksToAdd, selectedInk, capacity, result, existing]);
-  const score = usable && scoreAvailable && (draft.score ?? true);
-  const canPlaceScore = usable && batch.setup.scoringEnabled !== false && !!result?.scoreSpot &&
-    !p.scoreSpot && (score || p.score !== null);
-  const include = {
-    score,
-    scoreSpot: canPlaceScore && (draft.scoreSpot ?? true),
-    transcript: usable && transcriptAvailable && (draft.transcript ?? true),
-    intake: usable && (draft.intake ?? false),
-    ink: usable ? previewInk.map(({mark}) => mark.id) : [],
-  };
-  const humanScore = draft.humanScore ?? String(result?.grade?.score ?? '');
+  const inkChoices = useMemo(() => suggestionInkChoices(p, result, draft.ink, usable), [p, result, draft.ink, usable]);
+  const {scoreAvailable, transcriptAvailable, capacity, marksToAdd, previewInk, canPlaceScore,
+    include, humanScore, edited, reason, invalid} = suggestionChoices(batch, p, result, draft, usable, inkChoices);
+  const adoptable = useMemo(() => countAdoptablePages(batch, drafts), [batch, drafts, draft]);
   const paperScore = batch.setup.scoringEnabled === false ? null :
     include.score && humanScore.trim() && scoreOk(Number(humanScore), batch.maxScore) ? Number(humanScore) : p.score;
   const paperSpot = batch.setup.scoringEnabled === false ? null : include.scoreSpot ? result?.scoreSpot ?? null : p.scoreSpot;
@@ -303,20 +279,17 @@ function PageSuggestions({
     [doc, p, previewInk, paperScore, paperSpot, batch.maxScore]);
   const verified = verifiedPreview?.request === previewRequest ? verifiedPreview : null;
   const previewReady = !!verified;
-  const reason = draft.reason ?? '';
-  const edited = draft.edited ?? result?.transcript?.text ?? '';
   function editDraft(patch: SuggestionDraft) {
     const next = { ...draft, ...patch };
     setDraft(next);
     if (attempt) drafts.set(pageKey, { attempt, draft: next });
   }
-  const selected = include.intake || include.score || include.scoreSpot || include.transcript || include.ink.length > 0;
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const [needsReason, setNeedsReason] = useState(false);
-  const adoptionHint = !selected ? t("请勾选要采用的建议，或选择保留人工批阅。", "Select suggestions to apply, or keep your own review.")
-    : include.score && (!humanScore.trim() || !scoreOk(Number(humanScore), batch.maxScore))
+  const adoptionHint = invalid === 'empty' ? t("请勾选要采用的建议，或选择保留人工批阅。", "Select suggestions to apply, or keep your own review.")
+    : invalid === 'score'
       ? t(`请填写 0–${batch.maxScore} 分的采用分数，步长 0.5。`, `Enter a score from 0 to ${batch.maxScore} in steps of 0.5.`)
-    : include.transcript && !edited.trim() ? t("请补全所选转写，或取消采用转写。", "Complete the selected transcript or deselect it.")
+    : invalid === 'transcript' ? t("请补全所选转写，或取消采用转写。", "Complete the selected transcript or deselect it.")
     : (include.ink.length > 0 || include.scoreSpot) && !previewReady ? t("请在纸面预览中核对所选批注；载入失败时可重试或取消该项。", "Check the selected changes in the page preview. If it fails to load, retry or deselect them.")
     : '';
   const showDecision = !!decision && (decidedThisRound || !result);
@@ -347,6 +320,12 @@ function PageSuggestions({
       <div className="assist-heading suggestions-page">
         <h3>{t(`第 ${p.sourceIndex + 1} 页`, `Page ${p.sourceIndex + 1}`)}</h3>
         {result && <span className="assist-tag">{source}</span>}
+        {adoptable > 0 && (
+          <button type="button" className="outline compact" onClick={onAdoptAll}
+            title={t('按各页勾选采用。已处理的页会跳过。', 'Apply each page’s selections. Pages already handled are skipped.')}>
+            {t(`采用所有页建议（${adoptable} 页）`, `Apply all suggestions (${adoptable} ${adoptable === 1 ? 'page' : 'pages'})`)}
+          </button>
+        )}
         <button
           type="button"
           className="outline compact"
@@ -572,9 +551,9 @@ function PageSuggestions({
               placeholder={t("退回时请填写理由", "Give a reason when rejecting suggestions")}
             />
           </label>
-          {needsReason && !reason.trim() && <p id="reject-hint" className="assist-hint action-hint" role="alert">{t("请填写退回理由。", "Enter a reason for rejecting the suggestions.")}</p>}
-          {usable && adoptionHint && <p id="adoption-hint" className="assist-hint action-hint" role="status">{adoptionHint}</p>}
-          <footer className="assist-actions assistant-apply">
+          {needsReason && !reason.trim() && <p id="reject-hint" className="assist-hint action-hint" role="alert"><span className="marker-text">{t("请填写退回理由。", "Enter a reason for rejecting the suggestions.")}</span></p>}
+          {usable && adoptionHint && <p id="adoption-hint" className="assist-hint action-hint" role="status"><span className="marker-text">{adoptionHint}</span></p>}
+          {footer && createPortal(<footer className="assist-actions assistant-apply">
             <button
               type="button"
               className="outline"
@@ -608,7 +587,7 @@ function PageSuggestions({
                 {t("采用所选项", "Apply selected items")}
               </button>
             )}
-          </footer>
+          </footer>, footer)}
         </>
       )}
       {(showDecision || frozen) && (

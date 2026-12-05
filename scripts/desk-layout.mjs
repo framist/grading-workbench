@@ -62,15 +62,14 @@ export async function inspectDesk(page, mobile) {
   if (geometry.plainSurface) {
     assert.equal(geometry.deskImage,'none','Contrast preferences must remove the decorative cloth');
     for (const side of geometry.sideStyles)
-      assert.equal(side.image,'none','Contrast preferences must remove the wax texture');
+      assert.equal(side.image,'none','Contrast preferences must remove the panel decoration');
   } else {
     assert.match(geometry.deskImage, /url\(/, 'The entire desk shares the linen surface');
+    assert.equal(geometry.sideStyles[0].paint,geometry.sideStyles[1].paint,'Side panels must use the same flat wash');
     for (const side of geometry.sideStyles) {
-      assert.equal(side.paint,'rgba(0, 0, 0, 0)','An opaque panel would hide the woven surface');
-      assert.match(side.image,/gradient\(/,'Each side needs its translucent wax layer');
-      assert.match(side.image,/rgba\([^)]*,\s*0?\.\d+\)/,'The side material must let the cloth show through');
-      assert.doesNotMatch(side.image,/url\(/,'The cloth belongs to the desk beneath both panels');
-      assert.equal(side.opacity,'1','Wax must not fade the controls or text');
+      assert.match(side.paint,/^rgba\([^)]*,\s*0?\.\d+\)$/,'The flat panel color must show the linen beneath it');
+      assert.equal(side.image,'none','The panel wash must be uniform through both edges');
+      assert.equal(side.opacity,'1','The panel color must not fade the controls or text');
       assert.ok(side.left !== 'solid' && side.right !== 'solid','A solid rule splits the desk');
     }
     assert.equal(geometry.center.paint,'rgba(0, 0, 0, 0)','The workspace between the two sheets must expose the desk');

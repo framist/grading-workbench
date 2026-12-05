@@ -14,24 +14,11 @@ main.immersive-desk .desk-review .review {
   background: transparent;
   border-inline: 0;
 }
-/* The weave is painted once on the desk. A warm translucent wash softens it under
-   the controls; the taper at each inner edge lets the cloth run into the middle. */
-main.immersive-desk > .desk-library {
-  --wax-across: to right;
-  --wax-light-x: 10%;
-}
-main.immersive-desk > .desk-review {
-  --wax-across: to left;
-  --wax-light-x: 90%;
-}
 main.immersive-desk > :is(.desk-library, .desk-review) {
-  background:
-    radial-gradient(ellipse 95% 55% at var(--wax-light-x) 24%,
-      rgb(255 255 252 / 40%), transparent 94%),
-    radial-gradient(ellipse 72% 40% at var(--wax-light-x) 84%,
-      rgb(248 247 238 / 19%), transparent 95%),
-    linear-gradient(var(--wax-across), rgb(255 252 240 / 65%) 0%,
-      rgb(255 253 246 / 58%) 65%, rgb(255 253 246 / 42%) calc(100% - 12px), transparent);
+  background: rgb(255 253 246 / 72%);
+}
+.immersive-desk .stage-head.batch-heading :is(h2, small) {
+  font-family: "Workbench Kai", Georgia, "Kaiti SC", KaiTi, var(--serif);
 }
 .immersive-desk .desk-paper .toolbar { border: 0; }
 .immersive-desk .desk-paper .toolbar .tools-right { border-inline-start: 1px dashed var(--cloth-rule); }
@@ -68,26 +55,18 @@ main.immersive-desk > :is(.desk-library, .desk-review) {
   border-bottom: 1px dashed var(--cloth-rule);
 }
 
-/* Swashes sit behind short pieces of type and leave controls' hit areas intact. */
-.immersive-desk .chosen .catalog-open strong,
-.immersive-desk .next-step .action-label,
-.immersive-desk .paper-next .action-label {
-  position: relative;
-  isolation: isolate;
+/* The inline background is cloned on each wrapped line, including the last short line. */
+.marker-text, .immersive-desk .chosen .catalog-open strong {
+  background: linear-gradient(to bottom, transparent 53%, var(--marker-color) 56% 87%, transparent 91%);
+  box-decoration-break: clone;
+  padding-inline: .08em;
+}
+.immersive-desk .chosen .catalog-open strong {
+  --marker-color: var(--marker-sage);
   width: fit-content;
   max-width: 100%;
 }
-.immersive-desk .chosen .catalog-open strong::before,
-.immersive-desk .action-label::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 34% 0 3%;
-  background: var(--marker-sage);
-  clip-path: polygon(0 13%,23% 6%,61% 10%,98% 0,100% 76%,81% 89%,38% 91%,1% 100%);
-  pointer-events: none;
-}
-.immersive-desk .action-label::before { inset-inline: -.18em; background: var(--marker-lemon); }
+.immersive-desk .action-label { --marker-color: var(--marker-lemon); min-width: 0; }
 .immersive-desk .desk-review .workflow-next .next-step,
 .immersive-desk .desk-paper .paper-next {
   justify-content: space-between;
@@ -107,16 +86,16 @@ main.immersive-desk > :is(.desk-library, .desk-review) {
   border-color: #9cafa574;
 }
 :is(.immersive-desk, .modal) .action-hint {
+  --marker-color: #ecd8b4ad;
   color: #704932;
-  background: linear-gradient(176deg, transparent 24%, #ecd8b4ad 37% 78%, transparent 91%)
-    left top / 2.5em 1.5em no-repeat;
+  background: none;
 }
 .immersive-desk .desk-paper .toolbar .tool.active {
   background: #edf4efcf;
   box-shadow: inset 0 -2px #628273;
 }
 
-/* The memo has one piece of paper tape; it scrolls with the note. */
+/* Anchor the tape to the paper edge while the dialog content scrolls. */
 .immersive-desk ~ dialog.modal {
   --desk-board: #fffefa;
   --panel: #f4f4ee;
@@ -125,20 +104,22 @@ main.immersive-desk > :is(.desk-library, .desk-review) {
   background: linear-gradient(106deg, #fffefb 10%, #f8f7f1 100%);
   border: 1px solid #a4a89b94;
   border-radius: 0;
+  overflow: visible;
 }
 .immersive-desk ~ .modal::backdrop { background: #273d444f; }
 .immersive-desk ~ .modal .modal-inner {
-  position: relative;
-  padding-block-start: 26px;
+  max-height: calc(min(91dvh, 1000px) - 2px);
+  overflow: auto;
 }
-.immersive-desk ~ .modal .modal-inner::before {
+.immersive-desk ~ .modal::before {
   content: '';
   position: absolute;
-  left: calc(50% - 34px);
-  top: 3px;
+  left: 50%;
+  top: 0;
   width: 68px;
   height: 11px;
-  transform: rotate(-2deg);
+  transform: translate(-50%, -50%) rotate(-2deg);
+  pointer-events: none;
   background: repeating-linear-gradient(96deg, #b6b49536 0 1px, transparent 1px 3px), #d9d5a9a8;
   clip-path: polygon(2% 0,100% 3%,98% 34%,100% 53%,98% 76%,99% 97%,0 100%,2% 74%,0 54%,2% 30%);
   pointer-events: none;
@@ -165,7 +146,6 @@ main.immersive-desk > :is(.desk-library, .desk-review) {
   .immersive-desk .desk-paper .stage-head, .immersive-desk .desk-paper .stage-foot { border: 0; }
   .immersive-desk .desk-library .directory { border-bottom: 1px dashed var(--cloth-rule); }
   .immersive-desk .desk-review .review-foot { padding-inline: 12px; }
-  .immersive-desk ~ .modal .modal-inner { padding-block-start: 22px; }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
   main.app-main.immersive-desk { background: Canvas; --cloth-rule: GrayText; }
@@ -174,8 +154,8 @@ main.immersive-desk > :is(.desk-library, .desk-review) {
   .immersive-desk .chosen .catalog-open strong, .immersive-desk .action-label {
     text-decoration: underline 2px; text-underline-offset: .2em;
   }
-  .immersive-desk .chosen .catalog-open strong::before,
-  .immersive-desk .action-label::before, .immersive-desk ~ .modal .modal-inner::before { display: none; }
+  .marker-text, .immersive-desk .chosen .catalog-open strong { background: none; }
+  .immersive-desk ~ .modal::before { display: none; }
   :is(.immersive-desk, .modal) .action-hint { color: CanvasText; background: none; font-weight: 650; }
   .immersive-desk ~ dialog.modal { background: Canvas; border: 1px solid CanvasText; box-shadow: none; }
   .immersive-desk .desk-paper .paper { outline: 1px solid GrayText; }

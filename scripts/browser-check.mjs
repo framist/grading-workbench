@@ -1,8 +1,9 @@
 import {activateByKeyboard,activeBatch,inspectDesk,switchScreen} from './desk-layout.mjs';
 import {verifyAssistant,verifyMigration} from './v2-browser.mjs';
-import {verifyConcurrentQueue,verifyStreamQueue} from './queue-browser.mjs';
+import {verifyBatchAdoption,verifyConcurrentQueue,verifyStreamQueue} from './queue-browser.mjs';
 import {verifyBlockerHints} from './blockers-browser.mjs';
 import {verifyProofreadingTools} from './proofreading-browser.mjs';
+import {expectErrorNotification,verifyNotifications} from './notifications-browser.mjs';
 import {verifyRangeGestures} from './range-browser.mjs';
 import {verifyMotion} from './motion-browser.mjs';
 import {verifySiteSettings} from './settings-browser.mjs';
@@ -37,6 +38,48 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
+async function verifyTitleGlyphs(page, language) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await page.evaluate(() => document.fonts.ready.then(() => {}));
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const {root:{nodeId:doc}} = await cdp.send('DOM.getDocument');
+    for (const selector of ['.stage-title h2','.stage-title small']) {
+      const title = page.locator(selector);
+      if (selector.endsWith('small') && !await title.isVisible()) continue;
+      const {nodeId} = await cdp.send('DOM.querySelector',{nodeId:doc,selector});
+      const {fonts} = await cdp.send('CSS.getPlatformFontsForNode',{nodeId});
+      const text = await title.innerText();
+      if (language === 'zh') {
+        const kai = fonts.find(face => face.isCustomFont && face.familyName === 'Workbench Kai');
+        assert.ok(kai?.glyphCount >= [...text].filter(c => /\p{Script=Han}/u.test(c)).length,
+          'Expected the bundled Kai face to paint the Chinese title: '+JSON.stringify({selector,text,fonts}));
+      } else {
+        assert.match(text,/[a-z]/i);
+        assert.ok(fonts.some(face => !face.isCustomFont && face.glyphCount > 0),'English title must paint the serif fallback');
+      }
+    }
+  } finally { await cdp.detach(); }
+}
+
+async function verifyScoreFit(page, value) {
+  const field = page.locator('#teacher-score');
+  await field.fill(value);
+  await field.press('End');
+  const fit = await field.evaluate(el => {
+    const style = getComputedStyle(el), ctx = document.createElement('canvas').getContext('2d');
+    ctx.font = [style.fontStyle,style.fontWeight,style.fontSize,style.fontFamily].join(' ');
+    const ink = ctx.measureText(el.value), card = el.closest('.score-card').getBoundingClientRect();
+    const row = el.parentElement.getBoundingClientRect();
+    return {valid:el.validity.valid, available:el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight),
+      needed:Math.max(ink.width,ink.actualBoundingBoxLeft+ink.actualBoundingBoxRight),
+      fits:row.left >= card.left-1 && row.right <= card.right+1 && el.scrollLeft === 0, height:el.clientHeight};
+  });
+  assert.ok(fit.valid && fit.fits && fit.height >= 42 && fit.available >= fit.needed,
+    'Score must be legible without scrolling: '+JSON.stringify({value,...fit}));
+}
+
 async function verifyAppearance(browser,root) {
   const page=await browser.newPage({viewport:{width:1440,height:960},hasTouch:true,reducedMotion:'reduce'});
   try {
@@ -44,6 +87,14 @@ async function verifyAppearance(browser,root) {
     await activeBatch(page,'合成演示批次');
     await page.locator('.paper[data-ready="true"]').waitFor();
     await inspectDesk(page,false);
+    await verifyTitleGlyphs(page,'zh');
+    await verifyScoreFit(page,'23.5');
+    await page.getByRole('button',{name:'任务与模板',exact:true}).click();
+    await page.getByLabel('批次满分').fill('150');
+    const criterion = page.getByLabel('维度 1 分值',{exact:true});
+    await criterion.fill(String(Number(await criterion.inputValue()) + 125));
+    await page.getByRole('button',{name:'确认任务、细则与模板',exact:true}).click();
+    await verifyScoreFit(page,'149.5');
     await page.screenshot({path:resolve(output,'wax-desktop.png')});
     const settings=page.getByRole('button',{name:'网站设置',exact:true});
     await activateByKeyboard(page,settings);
@@ -61,13 +112,18 @@ async function verifyAppearance(browser,root) {
     await page.emulateMedia({contrast:'more'});
     await inspectDesk(page,false);
     await page.emulateMedia({contrast:'no-preference'});
-    await page.setViewportSize({width:390,height:844});
+    await page.setViewportSize({width:810,height:844});
+    await verifyScoreFit(page,'149.5');
+    await page.setViewportSize({width:320,height:844});
     await inspectDesk(page,true);
+    await verifyTitleGlyphs(page,'zh');
     for (const [view,selector] of [['批次目录','.desk-library'],['页序','.desk-library'],['复核表单','.desk-review']]) {
       await switchScreen(page,view);
       await page.locator(selector).waitFor();
-      assert.match(await page.locator(selector).evaluate(el=>getComputedStyle(el).backgroundImage),/gradient\(/);
+      assert.equal(await page.locator(selector).evaluate(el=>getComputedStyle(el).backgroundImage),'none');
     }
+    await verifyScoreFit(page,'149.5');
+    await page.locator('#teacher-score').blur();
     await page.screenshot({path:resolve(output,'wax-phone-review.png')});
     await switchScreen(page,'扫描页');
     await page.emulateMedia({forcedColors:'active'});
@@ -95,6 +151,15 @@ async function verifyAppearance(browser,root) {
     await page.goto(legacy);
     await page.waitForURL(new URL('?batch=early',root).href);
     await activeBatch(page,'早期实卷案例');
+    await verifyTitleGlyphs(page,'zh');
+    await page.setViewportSize({width:1440,height:960});
+    await verifyTitleGlyphs(page,'zh');
+    await settings.click();
+    await page.getByLabel('网站语言').selectOption('en');
+    await page.keyboard.press('Escape');
+    await verifyTitleGlyphs(page,'en');
+    await page.setViewportSize({width:320,height:844});
+    await verifyTitleGlyphs(page,'en');
   } finally { await page.close(); }
 }
 
@@ -112,7 +177,7 @@ async function verifyDesk(browser, root) {
   const box=page.getByLabel('已核对页码与正向');
   const approve=page.getByRole('button',{name:'确认本页',exact:true});
   const exporter=page.getByRole('button',{name:'导出批次',exact:true});
-  const saved=()=>page.getByText('本机工作台',{exact:true}).waitFor();
+  const saved=()=>page.getByText('已保存到本机',{exact:true}).waitFor();
   const waitPaper=()=>page.locator('.paper-loading').waitFor({state:'detached'});
   const confirm=async()=>{assert.equal(await box.count(),0);await approve.click();await saved();};
   const select=async(n)=>{await page.getByRole('button',{name:new RegExp('^第 '+n+' 页，')}).click();await waitPaper();};
@@ -182,7 +247,7 @@ async function verifyDesk(browser, root) {
   await page.getByRole('button',{name:'编辑文字批注'}).click();
   assert.equal(await page.getByLabel('落在纸上的文字').inputValue(),'Good ending! Revised.');
   await page.getByRole('button',{name:'顺时针旋转 90 度'}).click();
-  await text(page.getByRole('alert'),'先移除');
+  await expectErrorNotification(page,'先移除');
   await page.getByRole('button',{name:'关闭提示'}).click();
 
   // Draw a separate mark using actual browser pointer gestures.
@@ -335,7 +400,7 @@ async function verifyDirectoryDisclosure(browser, root) {
       await toggle.tap();
     } else {
       await page.getByRole('button', {name:/^第 2 页，/}).click();
-      await page.getByText('本机工作台', {exact:true}).waitFor();
+      await page.getByText('已保存到本机', {exact:true}).waitFor();
       await activateByKeyboard(page, toggle);
       assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
       assert.match(await page.locator('.sheet-index').textContent(), /02/);
@@ -374,6 +439,7 @@ try {
   const root=origin+prefix;
   const cases = {
     appearance: () => verifyAppearance(browser,root),
+    notifications: () => verifyNotifications({browser,root}),
     settings: () => verifySiteSettings({browser,origin,root,output}),
     blockers: () => verifyBlockerHints({browser,origin,root,output}),
     motion: () => verifyMotion({browser,origin,root}),
@@ -382,9 +448,11 @@ try {
     grading: () => verifyAssistant({browser,origin,root,output}),
     labels: async () => (await import('./label-location-browser.mjs')).verifyLabelLocations({browser,origin,root,output}),
     drag: async () => (await import('./drag-browser.mjs')).verifyDrag({browser,origin,root,output}),
+    revisions: async () => (await import('./revision-browser.mjs')).verifyRevisions({browser,origin,root}),
     'drag-touch': async () => (await import('./drag-touch.mjs')).verifyDragTouch({browser,origin,root,output}),
     proofreading: () => verifyProofreadingTools({browser,root,output}),
     range: () => verifyRangeGestures({browser,origin,root,output}),
+    adoption: () => verifyBatchAdoption({browser,origin,root,setStreamRoute(handler) { streamRoute = handler; }}),
     parallel: () => verifyConcurrentQueue({browser,origin,root,output,setStreamRoute(handler) { streamRoute = handler; }}),
     queue: () => verifyStreamQueue({browser,origin,root,output, setStreamRoute(handler) { streamRoute = handler; }}),
     migration: async () => {

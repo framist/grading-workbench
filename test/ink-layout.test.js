@@ -50,7 +50,17 @@ test('a replacement stays above or beside the word and clears both the original 
   if (old.label) assert.equal(surface.coverage(paperToPage(old.label.bounds,surface)),0);
 });
 
-test('caret keeps the exact gap x; optional improvements use dashes and deletions use a centered strike', () => {
+function assertCross(stroke, mark) {
+  const [a,b,c,d] = stroke;
+  assert.equal(stroke.length,4);
+  assert.deepEqual(c,{x:a.x,y:b.y});
+  assert.deepEqual(d,{x:b.x,y:a.y});
+  assert.ok(a.x<b.x && a.y<b.y);
+  assert.ok(Math.abs((a.x+b.x)/2-(mark.x+mark.x2)/2*PAPER_WIDTH)<1e-8);
+  assert.ok(Math.abs((a.y+b.y)/2-(mark.y+mark.y2)/2*(PAPER_WIDTH*800/600))<1e-8);
+}
+
+test('caret keeps the exact gap x; optional improvements use dashes and deletions use a centered cross', () => {
   const word=box(.32,.32,.38,.35), surface=raster([word]);
   const caret={...mark('insert',word,'caret','to'), x:.40,x2:.40};
   const inserted=layout(surface,page(caret)).get(caret.id);
@@ -62,8 +72,7 @@ test('caret keeps the exact gap x; optional improvements use dashes and deletion
   const midpoint = (word.y + word.y2) / 2;
   const deletion={...mark('delete',word,'strike',''),y:midpoint,y2:midpoint};
   const removed=layout(surface,page(deletion)).get(deletion.id);
-  assert.deepEqual(removed.stroke,[{x:word.x*PAPER_WIDTH,y:midpoint*(PAPER_WIDTH*800/600)},
-    {x:word.x2*PAPER_WIDTH,y:midpoint*(PAPER_WIDTH*800/600)}]);
+  assertCross(removed.stroke,deletion);
   assert.equal(removed.label,null);
 });
 
@@ -360,7 +369,8 @@ test('symbol-only AI refinement and deletion keep their verified source strokes 
   for (const m of marks) {
     const placed=results.get(m.id);
     assert.equal(placed.dashed,m.kind==='refine');
-    assert.deepEqual(placed.stroke,[{x:m.x*PAPER_WIDTH,y:m.y*(PAPER_WIDTH*800/600)},
+    if (m.kind==='strike') assertCross(placed.stroke,m);
+    else assert.deepEqual(placed.stroke,[{x:m.x*PAPER_WIDTH,y:m.y*(PAPER_WIDTH*800/600)},
       {x:m.x2*PAPER_WIDTH,y:m.y2*(PAPER_WIDTH*800/600)}]);
     assert.equal(placed.label,null);
     assert.equal(placed.tag,undefined);
@@ -411,5 +421,5 @@ test('moving an adopted proofreading stroke leaves the model label and source wo
   assert.deepEqual(masked.stroke,[]);
   assert.deepEqual(masked.label,before.label);
   const strike={...mark('delete',proofWord,'strike',''),y:.415,y2:.415};
-  assert.equal(layout(surface,page(strike)).get(strike.id).stroke[0].y,.415*(PAPER_WIDTH*800/600));
+  assertCross(layout(surface,page(strike)).get(strike.id).stroke,strike);
 });

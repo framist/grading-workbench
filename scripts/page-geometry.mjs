@@ -59,7 +59,8 @@ try {
       const {inspectPDF, makeRender, renderReviewPage, buildPDF} = await import('/src/pdf.ts');
       const {newBatch, changePage, pageApproval, setPrivacyMasks, rotatePage, displaySize, exportManifest} =
         await import('/src/model.ts');
-      const {assistedNew} = await import('/src/assistance.ts');
+      const {assistedNew,basisFor} = await import('/src/assistance.ts');
+      const {renderAnnotatedReviewPage} = await import('/src/reviewImage.ts');
       const {Paper, createRoot, createElement} = await import('/geometry-preview.js');
       const {PROOF_FONT} = await import('/src/inkLayout.ts');
       const check = (value, message) => { if (!value) throw Error(message); };
@@ -74,6 +75,15 @@ try {
       const blue = ([r,g,b]) => r<35 && g<35 && b>190;
       const black = ([r,g,b]) => r<12 && g<12 && b<12;
       const white = ([r,g,b]) => r>245 && g>245 && b>245;
+      function redInkIn(canvas, rect) {
+        const bytes=canvas.getContext('2d').getImageData(Math.floor(rect.x*canvas.width),
+          Math.floor(rect.y*canvas.height),Math.ceil((rect.x2-rect.x)*canvas.width),
+          Math.ceil((rect.y2-rect.y)*canvas.height)).data;
+        let count=0;
+        for (let i=0;i<bytes.length;i+=4)
+          if (bytes[i]-bytes[i+1]>60 && bytes[i]-bytes[i+2]>50) count++;
+        return count;
+      }
       // An isolated lettering specimen at the requested point size is the font oracle.
       // It has no access to the product's fitting, centering, or box geometry.
       function glyphSize(fontSize, rasterWidth) {
@@ -196,6 +206,27 @@ try {
             check((state==='occupied'?black:white)(centrePixel),'Registration fixture does not match '+state);
             const marks=[{id:'mark',kind:'underline',x:source.x,y:source.y2,x2:source.x2,y2:source.y2,
               label:'ink',note:'',excerpt:'registration',sourceBox:source,labelLocation:location}];
+            if (state==='clear') {
+              const [mx,my]=mask;
+              const manual={id:'teacher',kind:'underline',x:mx-.075,y:my,x2:mx+.075,y2:my,
+                label:'',note:'private sidebar note',excerpt:''};
+              const sheet=changePage(batch,0,{marks:[manual]});
+              sheet.setup={...sheet.setup,confirmed:true};
+              const proposal={basis:basisFor(sheet,0,'proof-image'),ink:[{mark:marks[0]}]};
+              const signal=new AbortController().signal;
+              const rendered=await jpegCanvas(await renderAnnotatedReviewPage(doc,sheet,0,proposal,signal));
+              check(black(rgba(rendered,mask)) && blue(rgba(rendered,reference)),
+                'Final redaction must cover teacher ink and the original after rotation');
+              check(redInkIn(rendered,{x:mx+.05,y:my-.005,x2:mx+.07,y2:my+.005})>4,
+                'The unmasked portion of the existing teacher annotation must be visible');
+              check(redInkIn(rendered,location)>8,'The visual reviewer must see the proposed correction');
+              if (!turn) {
+                const next=await jpegCanvas(await renderAnnotatedReviewPage(doc,sheet,0,{...proposal,ink:[]},signal));
+                check(redInkIn(next,location)===0,'A later pass must not contain withdrawn proposal ink');
+                next.width=next.height=0;
+              }
+              rendered.width=rendered.height=0;
+            }
             const approved=pageApproval(changePage(batch,0,{marks}),0);
             const description=(cropped?'CropBox':'MediaBox')+' '+angle+'° '+location.side+' '+state;
             const inspect=(canvas,mode) => {

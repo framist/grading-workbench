@@ -22,9 +22,11 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     const language = field('网站语言');
     assert.equal(await language.inputValue(),'zh');
     const layout = field('改词排版');
-    assert.equal(await layout.inputValue(),'frontend');
+    assert.equal(await layout.inputValue(),'ai');
     assert.deepEqual(await layout.getByRole('option').allTextContents(),['前端排版','AI 排版（位置和字号）']);
     await layout.focus();
+    await page.keyboard.press('Home');
+    assert.equal(await layout.inputValue(),'frontend');
     await page.keyboard.press('End');
     assert.equal(await layout.inputValue(),'ai');
     assert.equal(await field('默认并行页数').inputValue(),'1');
@@ -40,7 +42,17 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     // Language and queue preferences apply immediately. A partially edited model and key stay in the form.
     await field('OpenAI 模型 ID').fill('unfinished-local-model');
     await field('个人项目 Key').fill(testKey);
-    await field('默认并行页数').selectOption('4');
+    const parallel = page.getByRole('slider',{name:'默认并行页数'});
+    await parallel.press('End');
+    assert.equal(await parallel.inputValue(),'8');
+    await parallel.press('Home');
+    for (let i=0;i<3;i++) await parallel.press('ArrowRight');
+    const rounds = page.getByRole('slider',{name:'AI 批注复核轮数'});
+    assert.equal(await rounds.inputValue(),'1');
+    await rounds.press('End');
+    assert.equal(await rounds.inputValue(),'3');
+    await rounds.press('Home');
+    assert.equal(await rounds.inputValue(),'0');
     await language.focus();
     await page.keyboard.press('End');
     await page.getByRole('dialog',{name:'Site settings'}).waitFor();
@@ -51,6 +63,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.reload();
     await button('Site settings').click();
     assert.equal(await field('Default parallel pages').inputValue(),'4');
+    assert.equal(await field('AI annotation review rounds').inputValue(),'0');
     assert.equal(await field('Correction layout').inputValue(),'ai');
     assert.equal(await field('Project API key').inputValue(),'');
     assert.equal(await field('OpenAI model ID').inputValue(),'gpt-6.2-sol');
@@ -61,7 +74,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.setViewportSize({width:320,height:720});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.ok(await page.getByRole('link',{name:'GitHub repository'}).isVisible());
-    for (const select of ['Website language','Default parallel pages','Correction layout','Reasoning effort','Service speed'])
+    for (const select of ['Website language','Default parallel pages','AI annotation review rounds','Correction layout','Reasoning effort','Service speed'])
       assert.ok((await field(select).boundingBox()).height >= 44);
     await field('Correction layout').selectOption('frontend');
     await page.screenshot({path:resolve(output,'site-settings-en-320.png')});
@@ -69,6 +82,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await field('Reasoning effort').selectOption('max');
     await field('Service speed').selectOption('ultrafast');
     await button('Save model settings').click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
     await page.reload();
     await button('Site settings').click();
     assert.equal(await field('Reasoning effort').inputValue(),'max');
@@ -76,6 +90,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.screenshot({path:resolve(output,'model-effort-and-speed.png')});
     await field('OpenAI model ID').fill('school-local-model');
     await button('Save model settings').click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
     await page.reload();
     await button('Site settings').click();
     assert.equal(await field('OpenAI model ID').inputValue(),'school-local-model');
@@ -87,6 +102,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     assert.equal(await button('Test connection').isDisabled(),true);
     await field('OpenAI model ID').fill('gpt-6.2-sol');
     await button('Save model settings').click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
     await page.reload();
     await button('Site settings').click();
     assert.equal(await field('OpenAI model ID').inputValue(),'gpt-6.2-sol');

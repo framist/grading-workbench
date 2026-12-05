@@ -23,7 +23,7 @@ function breakdown(v: unknown): v is CriterionSuggestion {
     str(v.reason, 350) && !!v.reason.trim();
 }
 
-function pageBox(c: ObjectValue): Region | null {
+export function pageBox(c: ObjectValue): Region | null {
   const { left, right, top, bottom } = c;
   if (typeof left !== 'number' || typeof right !== 'number' ||
       typeof top !== 'number' || typeof bottom !== 'number') return null;
@@ -34,7 +34,7 @@ function pageBox(c: ObjectValue): Region | null {
   return { x: left, x2: right, y: top, y2: bottom };
 }
 
-function readLabelLocation(value: unknown, masks?: readonly Region[]):
+export function readLabelLocation(value: unknown, masks?: readonly Region[]):
   Pick<Mark, 'labelLocation' | 'labelLocationIssue'> {
   if (value === null) return { labelLocation: null, labelLocationIssue: 'not-proposed' };
   if (object(value)) {
@@ -94,7 +94,7 @@ function isAdjacentText(text: string, insertion: string, before: boolean) {
     !/[\p{L}\p{N}]/u.test(adjacent ?? '');
 }
 
-function markPosition(edit: PaperEdit, box: Region, gapX: unknown, quote: string):
+export function markPosition(edit: PaperEdit, box: Region, gapX: unknown, quote: string):
   (Region & Pick<Mark, 'kind'>) | null {
   if (edit === 'insert-after' || edit === 'insert-before') {
     if (typeof gapX !== 'number' || !Number.isFinite(gapX) || gapX < 0 || gapX > 1) return null;

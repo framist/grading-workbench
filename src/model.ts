@@ -24,7 +24,7 @@ export const MAX_MB = 140;
 export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '删除号', note: '文字', caret: '插入号', refine: '润色虚线' };
 export const BASE_TOOLS = { select: '选择', ...MARK_KINDS, score: '落分' };
 const toolNames: Record<keyof typeof BASE_TOOLS, string> = {
-  select: 'Select', underline: 'Underline', circle: 'Circle', strike: 'Strike through',
+  select: 'Select', underline: 'Underline', circle: 'Circle', strike: 'Deletion cross',
   note: 'Text note', caret: 'Insertion mark', refine: 'Style suggestion', score: 'Place score',
 };
 export function toolLabel(id: keyof typeof BASE_TOOLS) {

@@ -12,7 +12,7 @@
 .template-panel h3 { display: flex; align-items: center; gap: 7px; font-size: 16px }
 .template-panel h4 { font-size: 14px }
 .template-panel label { font-size: 13px; line-height: 1.55; font-weight: 600 }
-.template-panel input:not([type=checkbox]), .template-panel textarea, .template-panel select {
+.template-panel input:not([type=checkbox],[type=range]), .template-panel textarea, .template-panel select {
   max-width: 100%; width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid var(--template-rule);
   border-radius: 0; padding: 6px 8px; background: var(--field); color: #263b41; font: inherit; line-height: 1.5;
 }
@@ -41,7 +41,7 @@
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
 .tpl-section-head > span, .tpl-section-head label { color: #506456; font-size: 12px }
-.tpl-section-head select { width: auto; padding: 3px 6px }
+.tpl-section-head .number-slider { width: min(100%, 10rem); }
 .template-panel .tpl-caption, .template-panel figcaption, .template-panel .tpl-send-summary {
   margin: 0; color: #52635e; font-size: 12px; line-height: 1.55;
 }

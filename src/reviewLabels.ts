@@ -1,5 +1,5 @@
 import type { InkPlacement } from './inkLayout';
-import type { Mark } from './provider-contract';
+import type { AssistanceResult, Mark } from './provider-contract';
 import type { Decision } from './types';
 import { displaySystemMessage, getLocale, t } from './i18n.ts';
 
@@ -15,6 +15,24 @@ const reviewLabels = {
 export function reviewLabel(key: keyof typeof reviewLabels) {
   const [chinese, english] = reviewLabels[key];
   return t(chinese, english);
+}
+
+export function priorityReason(result: AssistanceResult) {
+  const reasons: string[] = [];
+  if (result.scan.quality !== 'ok') {
+    const warnings = result.scan.evidence.filter(e => ['疑似空白或过暗','检查对比度与页边','实体套印前建议核对','可能需要旋转','混合纸面尺寸'].includes(e.title));
+    reasons.push(...(warnings.length ? warnings.map(e => localEvidenceText(e.detail)) : [t('扫描质量待核对','Check scan quality')]));
+  }
+  const offline = result.provider === 'offline-assistant-v1';
+  if (!offline && result.ink.length)
+    reasons.push(t(`本轮有 ${result.ink.length} 条纸面批注建议。`,`This review proposed ${result.ink.length} annotations.`));
+  if (offline && result.scan.quality === 'ok' && result.grade && result.grade.score <= 18)
+    reasons.push(t(`样卷参考分为 ${result.grade.score}/25，需优先复核。`,`The sample score of ${result.grade.score}/25 calls for priority review.`));
+  for (const note of result.notes) {
+    if (note !== '内容来自合成预置证据。' && note !== 'The content comes from preset synthetic sample evidence.')
+      reasons.push(localEvidenceText(note));
+  }
+  return reasons.length ? reasons.join('\n') : t('本轮标记为优先，未记录具体原因。','Flagged for priority review without a recorded reason.');
 }
 
 // Adoption stores the selected fields before any free-form teacher note.

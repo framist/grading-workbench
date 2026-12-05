@@ -233,7 +233,8 @@ export async function calibrationPDF(width: number, height: number) {
 /** Rasterize the visible CropBox in the same orientation as the paper and its ink.
  * Outbound JPEGs contain only these pixels, with masks painted before encoding.
  */
-export async function renderReviewPage(pdf: PDFDocumentProxy, page: Page, signal?: AbortSignal) {
+export async function renderReviewPage(pdf: PDFDocumentProxy, page: Page, signal?: AbortSignal,
+  overlay?: Pick<Page, 'marks' | 'score' | 'scoreSpot'> & {maxScore: number}) {
   const masks = page.privacyMasks === undefined ? [] : page.privacyMasks;
   validatePrivacyMasks(masks);
   signal?.throwIfAborted();
@@ -249,6 +250,14 @@ export async function renderReviewPage(pdf: PDFDocumentProxy, page: Page, signal
     signal?.throwIfAborted();
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error(displaySystemMessage('浏览器无法生成整页图像。'));
+    if (overlay) {
+      const [surface] = await Promise.all([
+        overlay.marks.some(needsInkLayout) ? getInkSurface(pdf, page) : null,
+        ensureInkFont(hasChineseInk(overlay.marks)),
+      ]);
+      signal?.throwIfAborted();
+      drawInk(ctx, canvas.width, canvas.height, {...overlay, privacyMasks: masks}, overlay.maxScore, {surface});
+    }
     ctx.fillStyle = '#000';
     for (const r of masks) {
       // Cover every touched pixel, including edges of sub-pixel or rotated masks.

@@ -9,7 +9,7 @@ const model = 'gpt-6.2-sol';
 const prompt = 'Continue A Place to Learn using the printed openings “On Friday, the rain finally stopped.” and “When I came back on Monday, the small things looked different.”';
 const button = (page, name) => page.getByRole('button', {name, exact:true});
 const field = (page, name) => page.getByLabel(name, {exact:true});
-const saved = page => page.getByText('本机工作台', {exact:true}).waitFor();
+const saved = page => page.getByText('已保存到本机', {exact:true}).waitFor();
 // A synthetic privacy redaction covers the offered label rectangle, while leaving its source word visible.
 const labelMask = {left:.74,top:.66,right:.82,bottom:.68};
 async function maskLabel(page,image) {
@@ -155,7 +155,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
       await button(page, '查看固定任务草案').waitFor();
       await configure(page, model);
       const layoutMode = scenario === 'frontend' ? 'frontend' : 'ai';
-      await setLayout(page,'frontend',layoutMode);
+      await setLayout(page,'ai',layoutMode);
       await upload(page, title, scenario==='mixed' ? await practicePages([1,2]) : sample);
       await button(page, '设置任务与模板').click();
       await page.getByRole('checkbox', {name:'启用评分'}).uncheck();

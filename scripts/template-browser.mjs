@@ -63,7 +63,11 @@ function gradeResult(context) {
 }
 
 // Queue only explicitly approved payloads. All external origins and unexpected requests are blocked.
-async function mockTransport(ctx, origin) {
+async function mockTransport(ctx, origin, {singlePass = true} = {}) {
+  // These fixtures model a single grading response per page.
+  if (singlePass) await ctx.addInitScript(() => {
+    if (localStorage.getItem('grading-workbench.review-rounds') === null) localStorage.setItem('grading-workbench.review-rounds','0');
+  });
   const queue = [], audit = [], failures = [], metadata = [];
   const external = 'https://api.openai.com';
   await ctx.addInitScript(() => {
@@ -131,7 +135,7 @@ async function mockTransport(ctx, origin) {
       }
       if (expected.format === 'essay_feedback' || expected.format === gradeFormat) {
         const correction = b.text.format.schema.properties.corrections.items;
-        if (expected.layoutMode === 'ai') {
+        if (expected.layoutMode !== 'frontend') {
           assert.match(b.instructions,/Prefer inline placement on the same line/);
           const [writing,symbol] = correction.anyOf;
           assert.ok(writing.required.includes('labelLocation'));
@@ -144,7 +148,7 @@ async function mockTransport(ctx, origin) {
           assert.ok(location.required.includes('fontSize'));
           assert.deepEqual(new Set(location.properties.side.enum),new Set(['inline','above','below','left-margin','right-margin']));
         } else {
-          assert.equal(Object.hasOwn(correction.properties,'labelLocation'),false,'The default renderer does not need model layout coordinates');
+          assert.equal(Object.hasOwn(correction.properties,'labelLocation'),false,'Local layout does not need model layout coordinates');
         }
       }
       audit.push({ path: url.pathname, format: b.text.format.name, model: b.model, effort: b.reasoning?.effort ?? null, speed:b.service_tier,
@@ -370,7 +374,7 @@ async function verifyWrongTaskOnTwoPages(page, transport, model) {
     transport.expect({format:gradeFormat, model, image:src, setup, result});
   }
   assert.notEqual(jpegHash(images[0]), jpegHash(images[1]));
-  await page.getByRole('combobox', {name:/并行页数/}).selectOption('1');
+  await page.getByRole('slider', {name:/并行页数/}).press('Home');
   await button(page, '批阅 2 页').click();
   await page.getByText(evidence[0], {exact:true}).first().waitFor();
   await button(page, '下页').click();
@@ -713,14 +717,15 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await upload(page, second, await practicePages([4,0,1]));
     await button(page, '设置任务与模板').click();
     const source = field(page, '来源页');
-    await source.selectOption({index: 0});
+    await source.press('Home');
     await openDraftPreview(page);
     await sendDraft(page, transport, {model, text: '原题待核', image: false, result: missing});
     await page.getByText(/题干待补/).first().waitFor();
     assert.equal((await batchData(page, second + '.pdf')).setup.confirmed, false);
     await close(page);
     await button(page, '设置任务与模板').click();
-    await source.selectOption({index: 1});
+    await source.press('Home');
+    await source.press('ArrowRight');
     await openDraftPreview(page);
     await sendDraft(page, transport, {model, text: 'Index page', status: 429});
     await page.getByText(/限流|频率|稍后重试|频繁/).first().waitFor();
@@ -728,7 +733,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     assert.equal(await importCandidate.isVisible(), false);
     await close(page);
     await button(page, '设置任务与模板').click();
-    await source.selectOption({index: 2});
+    await source.press('End');
     await openDraftPreview(page);
     pending = await sendDraft(page, transport, {model, text: materials, result: draft, delay: true});
     const started = (await batchData(page, second + '.pdf')).templateRuns.at(-1);
@@ -743,7 +748,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
 
     for (const action of ['batch', 'model']) {
       await button(page, '设置任务与模板').click();
-      await source.selectOption({index: 2});
+      await source.press('End');
       await openDraftPreview(page);
       pending = await sendDraft(page, transport, {model, text: materials, result: draft, delay: true});
       if (action === 'batch') {
@@ -941,7 +946,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
   const transport = await mockTransport(ctx, origin);
   const page = await ctx.newPage();
   const model = 'gpt-6.2-sol', fileName = 'Feedback only.pdf';
-  const saved = () => page.getByText('本机工作台', {exact:true}).waitFor();
+  const saved = () => page.getByText('已保存到本机', {exact:true}).waitFor();
   const mode = () => page.getByRole('checkbox', {name:'启用评分'});
   const current = () => batchData(page, fileName);
   const confirmPage = async () => {

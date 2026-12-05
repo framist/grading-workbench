@@ -2,7 +2,7 @@ import { t } from './i18n.ts';
 import { INK_FACE, KAI_FACE } from './inkLayout.ts';
 import letters from './fonts/kalam-latin.woff2?inline';
 import digits from './fonts/kalam-score.woff2?inline';
-import kai from './fonts/workbench-kai.woff2?url';
+import './workbench-kai.css';
 
 let latin: Promise<void> | undefined;
 let chinese: Promise<void> | undefined;
@@ -29,10 +29,10 @@ export function ensureInkFont(needsChinese = false): Promise<void> {
     throw new Error(t('手写字体加载失败，请重试。', 'The handwriting font could not be loaded. Please retry.'));
   });
   if (!needsChinese) return latin;
-  // Load the local Han subset only for pages that need it. If it is unavailable
-  // offline, keep the same device fallback for screen and PDF throughout this tab.
-  chinese ??= new FontFace(KAI_FACE, `url("${kai}") format("woff2")`).load()
-    .then(face => { document.fonts.add(face); }, () => {})
+  // Canvas and headings share the same locally bundled Han face. If it is unavailable,
+  // retain the device fallback consistently for the screen and PDF in this tab.
+  chinese ??= document.fonts.load(`16px "${KAI_FACE}"`, '核')
+    .catch(() => {})
     .then(() => { chineseReady = true; });
   return Promise.all([latin,chinese]).then(() => {});
 }

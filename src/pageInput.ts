@@ -7,12 +7,16 @@ import type { Batch, DocumentView } from './types';
 
 export { FULL_PAGE } from './model.ts';
 
-export interface PageInputPreview {
+export interface PageInputSelection {
   index: number;
-  image: string;
+  image?: string;
   pageRevision: number;
   setupRevision: number;
   inputKey: string;
+}
+
+export interface PageInputPreview extends PageInputSelection {
+  image: string;
 }
 
 export async function pageImageHash(image: string): Promise<string> {
@@ -36,7 +40,12 @@ export function pageInputKey(batch: Batch, index: number): string {
   ]);
 }
 
-export function pageInputCurrent(batch: Batch, input: PageInputPreview): boolean {
+export function pageInputSelection(batch: Batch, index: number): PageInputSelection {
+  const inputKey = pageInputKey(batch, index);
+  return { index, pageRevision: batch.pages[index].revision, setupRevision: batch.setup.revision, inputKey };
+}
+
+export function pageInputCurrent(batch: Batch, input: PageInputSelection): boolean {
   const page = batch.pages[input.index];
   return !!page && page.revision === input.pageRevision && batch.setup.revision === input.setupRevision &&
     input.inputKey === pageInputKey(batch, input.index);
@@ -44,10 +53,9 @@ export function pageInputCurrent(batch: Batch, input: PageInputPreview): boolean
 
 export async function previewPageInput(doc: DocumentView, batch: Batch, index: number, signal: AbortSignal): Promise<PageInputPreview> {
   if (doc.id !== batch.id) throw new Error(displaySystemMessage('原稿与当前批次不匹配。'));
-  const inputKey = pageInputKey(batch, index);
-  const page = batch.pages[index];
+  const selection = pageInputSelection(batch, index);
   signal.throwIfAborted();
-  const image = await renderReviewPage(doc.pdf, page, signal);
+  const image = await renderReviewPage(doc.pdf, batch.pages[index], signal);
   signal.throwIfAborted();
-  return { index, image, pageRevision: page.revision, setupRevision: batch.setup.revision, inputKey };
+  return { ...selection, image };
 }

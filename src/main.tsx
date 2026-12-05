@@ -10,19 +10,18 @@ import {
   Crosshair,
   FileText,
   Layers3,
-  LoaderCircle,
   Minus,
   PenLine,
   Plus,
   RotateCw,
   ScanLine,
-  ShieldCheck,
   Sparkles,
-  X,
 } from 'lucide-react';
 import { DeskLibrary } from './DeskLibrary';
+import { Notifications } from './Notifications';
 import { SiteSettings } from './SiteSettings';
 import { readProofLayout, writeProofLayout } from './proofLayout';
+import { readReviewRounds, writeReviewRounds } from './reviewRounds';
 import { MobileDeskNav } from './MobileDeskNav';
 import { assetUrl, builtin, builtinDisplay } from './catalog';
 import { useDesk } from './useDesk';
@@ -31,14 +30,14 @@ import { ConnectionPanel, ReviewRequestPanel } from './ApiPanels';
 import { TemplatePanel } from './TemplatePanel';
 import { TemplateHistory } from './TemplateHistory';
 import { ICONS, Modal, PageRail, Paper, Review, type PaperProof } from './Workspace';
-import { CoordinatesPanel, IntakePanel, SuggestionPanel, type SuggestionDrafts } from './Assistant';
+import { CoordinatesPanel, IntakePanel, SuggestionPanel } from './Assistant';
+import { planBatchAdoption, suggestionDraftKey, type SuggestionDrafts } from './batchAdoption';
 import { RunHistory } from './RunHistory';
 import { queueCaption, QueueAnnouncement, ReviewQueuePanel } from './ReviewQueuePanel';
 import {
   approved,
   BASE_TOOLS,
   toolLabel,
-  changePage,
   correctionBounds,
   displayAngle,
   displaySize,
@@ -79,8 +78,9 @@ function App() {
   useLocale();
   useEffect(installPressFeedback, []);
   const [proofLayout, setProofLayout] = useState(readProofLayout);
+  const [reviewRounds, setReviewRounds] = useState(readReviewRounds);
   const desk = useDesk(),
-    ai = useAssistant(desk, { proofLayout });
+    ai = useAssistant(desk, { proofLayout, reviewRounds });
   const { session, busy, pending, index, notify, commit } = desk,
     batch = session?.batch,
     doc = session?.doc,
@@ -97,8 +97,11 @@ function App() {
   const [paperToolsOpen, setPaperToolsOpen] = useState(false);
   const [selection, setSelection] = useState<string | null>(null),
     [pageReady, setPageReady] = useState(false);
+  const inkHistory = useRef<{ before: Page; after: Page }[]>([]);
+  useEffect(() => { inkHistory.current = []; }, [doc, batch?.instance, index, p?.angle]);
   const file = useRef<HTMLInputElement>(null);
   const [suggestionDrafts] = useState<SuggestionDrafts>(() => new Map());
+  const [decisionFooter, setDecisionFooter] = useState<HTMLDivElement | null>(null);
   const unavailable = desk.blocked ? t('本机保存有冲突，请刷新后重新打开批次。', 'Local changes conflict. Refresh and reopen the batch.') : busy ? displaySystemMessage(busy) : busy;
   const interact = !unavailable;
   const job = batch ? jobDisplay(batch, index) : null,
@@ -129,6 +132,22 @@ function App() {
       setScreen('paper');
     }
   }
+  function adoptAllSuggestions() {
+    if (!batch || !interact) return;
+    const adopted: { pageId: string; attempt: string }[] = [];
+    const saved = commit(current => {
+      if (desk.live.current?.doc !== doc || current.instance !== batch.instance) return current;
+      const plan = planBatchAdoption(current, suggestionDrafts);
+      adopted.push(...plan.adoptedPages);
+      return plan.batch;
+    });
+    if (!saved || !adopted.length) return;
+    for (const {pageId, attempt} of adopted) {
+      const key = suggestionDraftKey(batch, pageId);
+      if (suggestionDrafts.get(key)?.attempt === attempt) suggestionDrafts.delete(key);
+    }
+    notify(t(`已采用 ${adopted.length} 页建议。`, `Applied suggestions for ${adopted.length} ${adopted.length === 1 ? 'page' : 'pages'}.`));
+  }
   function nextReview() {
     if (!batch) return;
     for (let j = 1; j <= batch.pages.length; j++) {
@@ -141,6 +160,32 @@ function App() {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      const editingText = e.target instanceof HTMLElement &&
+        (e.target.isContentEditable || !!e.target.closest('input,textarea,select'));
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !e.altKey &&
+          !editingText && !e.defaultPrevented && !e.isComposing && !modal && interact) {
+        const last = inkHistory.current.at(-1);
+        const current = desk.live.current;
+        if (!last || !p || !current || current.doc !== doc) return;
+        const marksChanged = last.before.marks !== last.after.marks;
+        const spotChanged = last.before.scoreSpot !== last.after.scoreSpot;
+        const latest = current.batch.pages[index];
+        if (latest.id !== last.after.id || latest.angle !== last.after.angle ||
+            (marksChanged && latest.marks !== last.after.marks) ||
+            (spotChanged && latest.scoreSpot !== last.after.scoreSpot)) {
+          inkHistory.current = [];
+          return;
+        }
+        e.preventDefault();
+        if (commit(b => markedChange(b,index,{
+          ...(marksChanged && {marks:last.before.marks}),
+          ...(spotChanged && {scoreSpot:last.before.scoreSpot}),
+        }))) {
+          inkHistory.current.pop();
+          setSelection(null);
+        }
+        return;
+      }
       if (
         !batch ||
         busy ||
@@ -162,16 +207,27 @@ function App() {
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [index, batch, busy, modal]);
-  function change(patch: Partial<Page>) {
-    commit((b) => markedChange(b, index, patch));
+  }, [index, batch, busy, modal, interact, doc]);
+  function change(patch: Partial<Page>, expected = p) {
+    return commit(b => {
+      const before = b.pages[index];
+      if (desk.live.current?.doc !== doc || before !== expected)
+        throw new Error(t('本页已更新，请重新选择批注。','This page changed. Select the annotation again.'));
+      const next = markedChange(b,index,patch);
+      const after = next.pages[index];
+      if (before.marks !== after.marks || before.scoreSpot !== after.scoreSpot) {
+        inkHistory.current.push({before,after});
+        if (inkHistory.current.length > 100) inkHistory.current.shift();
+      }
+      return next;
+    });
   }
   function addMark(m: Mark) {
     if (!p || p.marks.length >= 100) {
       notify(t('每页最多可添加 100 条纸面批注。', 'Each page can have up to 100 ink annotations.'), true);
       return;
     }
-    if (commit((b) => changePage(b, index, { marks: [...b.pages[index].marks, m] }))) {
+    if (change({ marks: [...p.marks, m] })) {
       setSelection(m.id);
       if (m.kind === 'note' || (m.kind === 'caret' && !m.label)) setScreen('review');
     }
@@ -272,6 +328,7 @@ function App() {
       reasoningEffort={ai.config.current.reasoningEffort}
       serviceSpeed={ai.serviceSpeed}
       parallelism={ai.parallelism}
+      reviewRounds={reviewRounds}
       onParallelismChange={ai.setParallelism}
       batch={batch}
       doc={doc}
@@ -345,7 +402,7 @@ function App() {
           }}
           onImport={() => file.current?.click()}
           onManage={() => setModal('manage')}
-          saveStatus={desk.blocked ? t('保存冲突', 'Save conflict') : pending ? t('正在保存', 'Saving') : t('本机工作台', 'Saved locally')}
+          saveStatus={desk.blocked ? 'conflict' : pending ? 'saving' : session ? 'saved' : null}
           toolsAvailable={!!batch}
           canEdit={interact}
           referenceLabel={
@@ -518,13 +575,7 @@ function App() {
                 selected={selection}
                 onSelect={setSelection}
                 onMark={addMark}
-                onMove={(before,patch) => {
-                  commit(b => {
-                    if (desk.live.current?.doc!==doc || b.pages[index]!==before)
-                      throw new Error(t('本页已更新，请重新选择批注。','This page changed. Select the annotation again.'));
-                    return markedChange(b,index,patch);
-                  });
-                }}
+                onMove={(before,patch) => change(patch,before)}
                 onScore={(position) => {
                   change({ scoreSpot: position });
                   setTool('select');
@@ -554,7 +605,7 @@ function App() {
                   onClick={ai.queue?.active ? () => setModal('assist') : step.act}
                 >
                   <Sparkles size={16} />
-                  <span className="action-label">{ai.queue?.active ? queueCaption(ai.queue) : step.label}</span>
+                  <span className="action-label"><span className="marker-text">{ai.queue?.active ? queueCaption(ai.queue) : step.label}</span></span>
                   <ArrowRight size={15} />
                 </button>
               )}
@@ -575,7 +626,7 @@ function App() {
                       disabled={!interact}
                       onClick={step.act}
                     >
-                      <span className="action-label">{step.label}</span>
+                      <span className="action-label"><span className="marker-text">{step.label}</span></span>
                       <ArrowRight size={16} />
                     </button>
                   )}
@@ -631,24 +682,8 @@ function App() {
         }}
       />
       {!modal && <QueueAnnouncement queue={ai.queue} />}
-      {busy && (
-        <div className="toast desk-busy" role="status">
-          <LoaderCircle size={15} className="spin" />
-          {displaySystemMessage(busy)}
-        </div>
-      )}
-      {desk.notice && (
-        <div
-          className={'toast' + (desk.notice.error ? ' error' : '')}
-          role={desk.notice.error ? 'alert' : 'status'}
-        >
-          <ShieldCheck size={17} />
-          <span>{displaySystemMessage(desk.notice.text)}</span>
-          <button className="icon-button" aria-label={t('关闭提示', 'Dismiss notification')} onClick={() => desk.setNotice(null)}>
-            <X size={15} />
-          </button>
-        </div>
-      )}
+      <Notifications notice={desk.notice} busy={busy} modal={modal}
+        dismiss={id => desk.setNotice(current => current?.id === id ? null : current)} />
       {modal === 'manage' && session && batch && (
         <Modal
           name={builtin(session.key) ? t('重置内置工作副本', 'Reset built-in working copy') : t('删除本机批次', 'Delete local batch')}
@@ -718,18 +753,20 @@ function App() {
       )}
       {modal === 'site-settings' && (
         <SiteSettings
-          config={ai.config.current}
+          config={ai.preferencesReady ? ai.config.current : undefined}
           queueActive={!!ai.queue?.active}
           parallelism={ai.parallelism}
           onParallelismChange={ai.setParallelism}
           proofLayout={proofLayout}
+          reviewRounds={reviewRounds}
+          onReviewRoundsChange={value => { setReviewRounds(value); writeReviewRounds(value); }}
           onProofLayoutChange={value => {
             setProofLayout(value);
             writeProofLayout(value);
           }}
-          onSave={next => {
-            ai.configure(next);
-            setModal(null);
+          onSave={async next => {
+            await ai.configure(next);
+            setModal(open => open === 'site-settings' ? null : open);
           }}
           onClose={() => setModal(null)}
         />
@@ -740,10 +777,10 @@ function App() {
           onClose={() => setModal(afterConnect === 'template' ? 'setup' : null)}
         >
           <ConnectionPanel
-            config={ai.config.current}
-            onSave={(c) => {
-              ai.configure(c);
-              setModal(
+            config={ai.preferencesReady ? ai.config.current : undefined}
+            onSave={async c => {
+              await ai.configure(c);
+              setModal(open => open !== 'connect' ? open :
                 afterConnect === 'template'
                   ? 'setup'
                   : afterConnect === 'grade' && batch
@@ -751,9 +788,9 @@ function App() {
                     : null,
               );
             }}
-            onClear={() => {
-              ai.configure({ ...ai.config.current, key: '' });
-              setModal(afterConnect === 'template' ? 'setup' : null);
+            onClear={async next => {
+              await ai.configure(next);
+              setModal(open => open !== 'connect' ? open : afterConnect === 'template' ? 'setup' : null);
             }}
           />
         </Modal>
@@ -809,7 +846,7 @@ function App() {
         </Modal>
       )}
       {(modal === 'assist' || modal === 'review-pages') && batch && doc && p && (
-        <Modal name={t('AI 助手', 'AI assistant')} wide onClose={() => setModal(null)}>
+        <Modal name={t('AI 助手', 'AI assistant')} wide footerRef={modal === 'assist' ? setDecisionFooter : undefined} onClose={() => setModal(null)}>
           {modal === 'review-pages' ? reviewRequest : <>
             <QueueAnnouncement queue={ai.queue} />
             {queuePanel}
@@ -822,6 +859,7 @@ function App() {
               {t('查看待发送整页', 'Preview pages to send')}
             </button>}
             <SuggestionPanel
+              footer={decisionFooter}
               drafts={suggestionDrafts}
               hasOnlineQueue={!!ai.queue}
               doc={doc}
@@ -836,6 +874,7 @@ function App() {
                 if (saved) notify(t('已登记教师决定。', 'Teacher decision saved.'));
                 return saved;
               }}
+              onAdoptAll={adoptAllSuggestions}
               onPrev={() => choose(index - 1)}
               onNext={() => choose(index + 1)}
               onClose={() => {
@@ -852,7 +891,7 @@ function App() {
         <Modal name={t('导出批次', 'Export batch')} onClose={() => setModal(null)}>
           {exportTodo.length > 0 ? (
             <div>
-              <p className="modal-warn action-hint" id="export-help">{t(`还有 ${exportTodo.length} 页未确认。完成复核后才能导出。`, `${exportTodo.length} ${exportTodo.length === 1 ? "page still needs" : "pages still need"} confirmation. Finish reviewing before exporting.`)}</p>
+              <p className="modal-warn action-hint" id="export-help"><span className="marker-text">{t(`还有 ${exportTodo.length} 页未确认。完成复核后才能导出。`, `${exportTodo.length} ${exportTodo.length === 1 ? "page still needs" : "pages still need"} confirmation. Finish reviewing before exporting.`)}</span></p>
               <button className="outline compact" type="button" onClick={() => reviewForExport(exportTodo[0])}>
                 {t(`去复核第 ${exportTodo[0].sourceIndex + 1} 页`, `Review page ${exportTodo[0].sourceIndex + 1}`)}
               </button>
@@ -863,7 +902,7 @@ function App() {
             </p>
           )}
           {exportTodo.length === 0 && (unavailable || pending > 0) &&
-            <p id="export-help" className="action-hint" role="status">{unavailable || t('正在保存本批复核记录，保存完成后可下载。', 'Saving reviews. Downloads will be ready when the save finishes.')}</p>}
+            <p id="export-help" className="action-hint" role="status"><span className="marker-text">{unavailable || t('正在保存本批复核记录，保存完成后可下载。', 'Saving reviews. Downloads will be ready when the save finishes.')}</span></p>}
           <div className="export-option">
             <FileText size={22} />
             <div>

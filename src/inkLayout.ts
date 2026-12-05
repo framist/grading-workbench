@@ -63,9 +63,18 @@ function paperBox(r: Region, height: number): Region {
     x2: Math.max(r.x, r.x2) * PAPER_WIDTH, y2: Math.max(r.y, r.y2) * height,
   };
 }
+// Four endpoints in paper units, ordered as two independent diagonals.
+export function deletionCross(mark: Region, height: number) {
+  const box = paperBox(mark, height);
+  const cx = (box.x + box.x2) / 2, cy = (box.y + box.y2) / 2;
+  const rx = Math.max(2.5, (box.x2 - box.x) / 2);
+  const ry = Math.max(Math.min(rx, 3.5), (box.y2 - box.y) / 2);
+  return [{x:cx-rx,y:cy-ry},{x:cx+rx,y:cy+ry},{x:cx-rx,y:cy+ry},{x:cx+rx,y:cy-ry}];
+}
 // Include portions of a hand-drawn mark which extend beyond its stored endpoints.
 function symbolBounds(mark: PaperMark, height: number) {
   const r = paperBox(mark,height);
+  if (mark.kind === 'strike') return expand(envelope(deletionCross(mark,height)),1);
   if (mark.kind === 'note') {
     // Notes rotate by -0.026 and a one-row note can be taller than its drag rectangle.
     return expand({x:r.x, y:r.y-(r.x2-r.x)*.027, x2:r.x2+Math.max(r.y2-r.y,18)*.027,
@@ -152,7 +161,7 @@ export function layoutProofInk(
     } else if (location !== null || (mark.kind !== 'refine' && mark.kind !== 'strike')) continue;
     const x = mark.x*PAPER_WIDTH, y = mark.y*height;
     const stroke = mark.kind === 'caret' ? [{x:x-1.7,y:y+2.5},{x,y},{x:x+1.7,y:y+2.5}]
-      : [{x,y},{x:mark.x2*PAPER_WIDTH,y:mark.y2*height}];
+      : mark.kind === 'strike' ? deletionCross(mark,height) : [{x,y},{x:mark.x2*PAPER_WIDTH,y:mark.y2*height}];
     const symbol = expand(envelope(stroke),.75);
     if (!masks.some(r => intersects(r,symbol))) {
       placed.stroke = stroke;
@@ -167,7 +176,7 @@ export function layoutProofInk(
     const placed: InkPlacement = { stroke: [], dashed: mark.kind === 'refine', label: null };
     result.set(mark.id, placed);
     if (mark.kind === 'strike' || (mark.kind === 'underline' && !mark.label && !mark.sourceBox)) {
-      const stroke = [{x:mark.x*PAPER_WIDTH,y:mark.y*height},{x:mark.x2*PAPER_WIDTH,y:mark.y2*height}];
+      const stroke = mark.kind === 'strike' ? deletionCross(mark,height) : [{x:mark.x*PAPER_WIDTH,y:mark.y*height},{x:mark.x2*PAPER_WIDTH,y:mark.y2*height}];
       const bounds = expand(envelope(stroke), .75);
       if (!masks.some(mask => intersects(mask, bounds) || intersects(mask, targets[index]))) {
         placed.stroke = stroke;

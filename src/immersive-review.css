@@ -107,12 +107,9 @@
   .immersive-desk .desk-review .score-card small { color: var(--desk-faded); }
 
   .immersive-desk .desk-review .score-field input {
-    width: clamp(54px, 4.8vw, 78px);
-    padding-inline: 3px;
     border-bottom: 1px solid #80948c;
     color: var(--desk-ink);
-    font: italic 600 35px/1 Georgia, var(--serif);
-    font-variant-numeric: tabular-nums;
+    font-size: clamp(28px, 2.3vw, 35px);
   }
 
   .immersive-desk .desk-review .score-field span,

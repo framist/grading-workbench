@@ -1,9 +1,9 @@
-import { displaySystemMessage, getLocale, instructionsForLanguage } from './i18n.ts';
+import { displaySystemMessage, getLocale, instructionsForLanguage, t } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useTemplateGeneration } from './useTemplateGeneration';
 import { basisCurrent, basisFor, jobDisplay, onlyUnreviewed, setJob } from './assistance.ts';
 import { displaySize } from './model.ts';
-import { FULL_PAGE, pageImageHash, pageInputCurrent, type PageInputPreview } from './pageInput';
+import { FULL_PAGE, pageImageHash, pageInputCurrent, previewPageInput, type PageInputSelection } from './pageInput';
 import { sampleScan } from './pdf.ts';
 import { getInkSurface } from './inkSurface.ts';
 import { analyzeScan } from './scan.ts';
@@ -11,6 +11,7 @@ import { offlineProvider } from './provider.ts';
 import { ReviewPool, validReviewParallelism } from './reviewPool.ts';
 import {
   gradePage,
+  revisePageAnnotations,
   DEFAULT_MODEL,
   DEFAULT_EFFORT,
   DEFAULT_SPEED,
@@ -23,12 +24,14 @@ import {
   validModel,
 } from './responses.ts';
 import { reviewInstructions } from './protocol.ts';
-import { getSetting, setSetting, readModelPreferences, saveLateReviewReceipt, saveModelPreferences } from './store';
+import { getSetting, setSetting, readModelPreferences, saveLateReviewReceipt, saveLateVisualReview, saveModelPreferences } from './store';
+import { renderAnnotatedReviewPage } from './reviewImage';
+import { reviewAnnotatedPage } from './visualReview';
 import type { ApiConfig } from './ApiPanels';
 import type { Desk, Session } from './useDesk';
 import type { Basis, ProofLayout } from './provider-contract';
 import { messageOf, type Progress, type ReviewQueue, type Run, type Usage } from './types';
-import { attachRunReceipt, createReviewQueue, finishReviewQueue, recordQueueReceipt, updateQueuePage } from './reviewQueue';
+import { attachRunReceipt, attachVisualReview, createReviewQueue, finishReviewQueue, recordQueueReceipt, updateQueuePage } from './reviewQueue';
 
 export async function scanPage(
   s: Session,
@@ -42,7 +45,7 @@ export async function scanPage(
     { baselineSize: displaySize(s.batch.pages[0]) },
   );
 }
-export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLayout }) {
+export function useAssistant(desk: Desk, { proofLayout, reviewRounds }: { proofLayout: ProofLayout; reviewRounds: number }) {
   const config = useRef<ApiConfig>({
     key: '', model: DEFAULT_MODEL, reasoningEffort: DEFAULT_EFFORT, serviceSpeed: DEFAULT_SPEED,
   }),
@@ -76,6 +79,7 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
   }, [desk.session?.doc, desk.session?.batch.instance]);
   const templates = useTemplateGeneration(desk, config);
   const [connectionVersion, setConnectionVersion] = useState(0);
+  const [preferencesReady, setPreferencesReady] = useState(false);
   useEffect(() => {
     let live = true;
     const initial = config.current;
@@ -95,7 +99,8 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
         setModel(model);
         setConnectionVersion(v => v + 1);
       })
-      .catch((e) => desk.notify(messageOf(e), true));
+      .catch((e) => desk.notify(messageOf(e), true))
+      .finally(() => { if (live) setPreferencesReady(true); });
     return () => {
       live = false;
       templates.cancel();
@@ -144,28 +149,28 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
     setServiceSpeed(next.serviceSpeed);
     setModel(next.model);
     setConnected(!!next.key);
-    void saveModelPreferences(next.model, next.reasoningEffort, next.serviceSpeed).catch((e) => desk.notify(messageOf(e), true));
+    return saveModelPreferences(next.model, next.reasoningEffort, next.serviceSpeed);
   }
-  async function run(currentOnly: boolean, previews?: PageInputPreview[]) {
+  async function run(currentOnly: boolean, pages?: PageInputSelection[]) {
     const initial = desk.live.current,
       credentials = config.current;
     if (!initial || !initial.batch.setup.confirmed || work.current || desk.blocked || desk.busy) return;
-    if (previews && !credentials.key) return;
+    if (pages && !credentials.key) return;
     templates.cancel();
     const { batch, doc } = initial;
-    // The authorization binds independent, immutable JPEG strings and snapshot fields.
-    previews = previews?.map(preview => ({ ...preview }));
+    // Bind the selected pages and their masks at the time the teacher starts the run.
+    const selections = pages?.map(page => ({ ...page }));
     const language = getLocale();
     const speed = requestSpeed(credentials.model, credentials.serviceSpeed);
     const requestSetup = { ...batch.setup, region: { ...FULL_PAGE } };
-    const indices = previews
-      ? previews.map((c) => c.index)
+    const indices = selections
+      ? selections.map(page => page.index)
       : currentOnly
         ? [desk.index]
         : onlyUnreviewed(batch).filter((i) => jobDisplay(batch, i)?.status !== 'ready');
     if (!indices.length) return;
-    if (previews && (new Set(indices).size !== previews.length || previews.some(p => !pageInputCurrent(batch, p)))) {
-      desk.notify(displaySystemMessage('所选页面、遮挡或任务已变更，请重新预览。'), true);
+    if (selections && (new Set(indices).size !== selections.length || selections.some(p => !pageInputCurrent(batch, p)))) {
+      desk.notify(displaySystemMessage('所选页面、遮挡或任务已变更，请重新选择批阅页。'), true);
       return;
     }
     const tasks = indices.map((i) => basisFor(batch, i, crypto.randomUUID())),
@@ -178,17 +183,16 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
     work.current = ctl;
     activeTasks.current = tasks;
     // A slow preference read must not raise the limit shown at the moment of authorization.
-    if (previews) preferenceEdited.current = true;
-    const executor = new ReviewPool(previews ? parallelTarget.current : 2);
-    pool.current = previews ? executor : null;
-    queueOwner.current = previews ? { doc, instance: batch.instance } : null;
-    setQueue(previews ? createReviewQueue(tasks) : null);
+    if (selections) preferenceEdited.current = true;
+    const executor = new ReviewPool(selections ? parallelTarget.current : 2);
+    pool.current = selections ? executor : null;
+    queueOwner.current = selections ? { doc, instance: batch.instance } : null;
+    setQueue(selections ? createReviewQueue(tasks) : null);
     setProgress({ done: 0, total: tasks.length });
     try {
       const runs: Run[] = [];
-      if (previews) {
-        for (const [i, preview] of previews.entries()) {
-          const basis = tasks[i];
+      if (selections) {
+        for (const basis of tasks) {
           runs.push({
             basis,
             model: credentials.model,
@@ -196,13 +200,14 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
             reasoningEffort: requestEffort(credentials.model, credentials.reasoningEffort),
             serviceSpeed: speed,
             proofLayout,
+            reviewRounds,
             instructions: instructionsForLanguage(reviewInstructions(batch.setup.scoringEnabled !== false, proofLayout), language),
             questionType: '英语作文',
             setup: structuredClone(requestSetup),
             inputScope: 'whole-page',
             maskCount: batch.pages[basis.sourceIndex].privacyMasks?.length ?? 0,
             maximum: batch.setup.scoringEnabled === false ? null : batch.maxScore,
-            cropHash: await pageImageHash(preview.image),
+            cropHash: null,
             startedAt: new Date().toISOString(),
             status: 'queued',
             sent: false,
@@ -222,20 +227,24 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
         return;
       if (!(await desk.flush()) || !isLive()) return;
       const offline = offlineProvider(doc.fixture),
-        byIndex = new Map(previews?.map((c) => [c.index, c]));
+        byIndex = new Map(selections?.map(page => [page.index, page]));
       const receipts = new Map<string, Usage>();
       await executor.run(
         tasks,
         async (basis, signal) => {
-          const preview = byIndex.get(basis.sourceIndex);
+          const selection = byIndex.get(basis.sourceIndex);
           const ensureCurrent = () => {
             const active = desk.live.current?.batch;
-            if (!isLive() || !active || !basisCurrent(active, basis) || (preview && !pageInputCurrent(active, preview)))
-              throw new Error(displaySystemMessage('本页、遮挡或配置已更新，请重新预览。'));
+            if (!isLive() || !active || !basisCurrent(active, basis) || (selection && !pageInputCurrent(active, selection)))
+              throw new Error(displaySystemMessage('本页、遮挡或配置已更新，请重新选择批阅页。'));
           };
           ensureCurrent();
           const page = batch.pages[basis.sourceIndex];
-          const inspectSpot = !!preview && batch.setup.scoringEnabled !== false && !page.scoreSpot;
+          const image = selection
+            ? selection.image ?? (await previewPageInput(doc, batch, selection.index, signal)).image
+            : null;
+          const cropHash = image === null ? null : await pageImageHash(image);
+          const inspectSpot = !!selection && batch.setup.scoringEnabled !== false && !page.scoreSpot;
           const surface = inspectSpot ? await getInkSurface(doc.pdf, page).catch(() => null) : null;
           signal.throwIfAborted();
           const req = {
@@ -252,47 +261,78 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
           return async () => {
             // A lowered limit may leave a prepared scan waiting. Revalidate at the send boundary.
             ensureCurrent();
-            if (!preview) return offline.run(req, { signal });
-            try {
-              const result = await gradePage(credentials.key, req, preview.image, {
-                signal, language, model: credentials.model, reasoningEffort: credentials.reasoningEffort, serviceSpeed: speed,
-                onProgress(event) {
-                  if (!isLive()) return;
-                  if ('reportedInput' in event) {
-                    const {reportedInput} = event;
-                    // Keep this input-only measurement available even if this page
-                    // is later cancelled or disconnected without a terminal receipt.
-                    desk.commit(b => {
-                      const run = b.runs?.find(r => r.basis.attemptId === basis.attemptId);
-                      if (!run?.sent || run.reportedInput === reportedInput) return b;
-                      return {...b, revision:b.revision + 1, runs:b.runs?.map(r =>
-                        r === run ? {...r, reportedInput} : r)};
-                    });
-                  }
-                  if (event.phase === 'sending') {
-                    const saved = desk.commit(b => {
-                      if (!basisCurrent(b, basis) || b.pages[basis.sourceIndex].aid.job?.basis.attemptId !== basis.attemptId)
-                        throw new Error(displaySystemMessage('本页批阅已变更，请重新预览。'));
-                      const next = setJob(b, basis.sourceIndex, basis, 'running');
-                      return { ...next, runs: next.runs?.map(run => run.basis.attemptId === basis.attemptId
-                        ? { ...run, status:'running', sent:true } : run) };
-                    });
-                    if (!saved) throw new Error(displaySystemMessage('未能登记本页发送，本页未发送。'));
-                  }
-                  setQueue(q => updateQueuePage(q, basis.attemptId, { ...event, sent: true }));
+            if (image === null) return offline.run(req, { signal });
+            const settings = { signal, language, model:credentials.model, reasoningEffort:credentials.reasoningEffort, serviceSpeed:speed };
+            const result = await gradePage(credentials.key, req, image, {
+              ...settings,
+              onProgress(event) {
+                if (!isLive()) return;
+                if ('reportedInput' in event) {
+                  const {reportedInput} = event;
+                  // Keep this input-only measurement available even if this page
+                  // is later cancelled or disconnected without a terminal receipt.
+                  desk.commit(b => {
+                    const run = b.runs?.find(r => r.basis.attemptId === basis.attemptId);
+                    if (!run?.sent || run.reportedInput === reportedInput) return b;
+                    return {...b, revision:b.revision + 1, runs:b.runs?.map(r =>
+                      r === run ? {...r, reportedInput} : r)};
+                  });
+                }
+                if (event.phase === 'sending') {
+                  const saved = desk.commit(b => {
+                    if (!basisCurrent(b, basis) || b.pages[basis.sourceIndex].aid.job?.basis.attemptId !== basis.attemptId)
+                      throw new Error(displaySystemMessage('本页批阅已变更，请重新选择批阅页。'));
+                    const next = setJob(b, basis.sourceIndex, basis, 'running');
+                    return { ...next, runs: next.runs?.map(run => run.basis.attemptId === basis.attemptId
+                      ? { ...run, status:'running', sent:true, cropHash } : run) };
+                  });
+                  if (!saved) throw new Error(displaySystemMessage('未能登记本页发送，本页未发送。'));
+                }
+                setQueue(q => updateQueuePage(q, basis.attemptId, { ...event, sent: true }));
+              },
+            }).catch(error => {
+              if (error instanceof ReviewResponseError && error.usage) receipts.set(basis.attemptId,error.usage);
+              throw error;
+            });
+            if (result.usage) receipts.set(basis.attemptId, result.usage);
+            if (!reviewRounds || !result.ink.length) return result;
+            ensureCurrent();
+            return await reviewAnnotatedPage(result, {
+              rounds:reviewRounds, signal, ensureCurrent,
+              render:proposal => renderAnnotatedReviewPage(doc,batch,basis.sourceIndex,proposal,signal),
+              hash:pageImageHash,
+              revise:(proposal,image,onSend) => revisePageAnnotations(credentials.key,req,proposal,image,{
+                ...settings, onProgress(event) {
+                  if (event.phase === 'sending') onSend();
+                  if (isLive() && event.phase)
+                    setQueue(q => updateQueuePage(q,basis.attemptId,event));
                 },
-              });
-              if (result.usage) receipts.set(basis.attemptId, result.usage);
-              return result;
-            } catch (e) {
-              if (e instanceof ReviewResponseError && e.usage) receipts.set(basis.attemptId, e.usage);
-              throw e;
-            }
+              }),
+              record(pass) {
+                const sameCopy = desk.live.current?.doc === doc && desk.live.current.batch.instance === batch.instance;
+                const saved = sameCopy && desk.commit(b => {
+                  const next = attachVisualReview(b,basis.attemptId,pass);
+                  if (next === b) return b;
+                  const withReceipt = result.usage ? attachRunReceipt(next,basis.attemptId,result.usage) : next;
+                  return { ...withReceipt,revision:b.revision+1 };
+                });
+                if (!saved) {
+                  if (pass.status === 'sent' || pass.status === 'preparing')
+                    throw new Error(t('无法登记复核请求。','Could not register the review request.'));
+                  void saveLateVisualReview(initial.key,batch.instance,basis.attemptId,pass)
+                    .catch(e => desk.notify(messageOf(e),true));
+                }
+                if (isLive() && pass.status === 'preparing')
+                  setQueue(q => updateQueuePage(q,basis.attemptId,{
+                    phase:'waiting',usage:result.usage ?? null,tokensPerSecond:null,visibleTokens:null,
+                  }));
+              },
+            });
           };
         },
         {
           signal: ctl.signal,
-          stopOnError: !!previews,
+          stopOnError: !!selections,
           onEvent: ({ task, status, done, total, result, error }) => {
             const usage = receipts.get(task.attemptId) ?? null;
             if (!isLive()) {
@@ -308,7 +348,7 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
               return;
             }
             // An online scan remains queued until gradePage reaches its synchronous fetch boundary.
-            if (previews && status === 'running') return;
+            if (selections && status === 'running') return;
             let phase: 'completed' | 'cancelled' | 'failed' =
               status === 'ready' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed';
             desk.commit((b) => {
@@ -317,7 +357,7 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
                 result: currentBasis ? result : null,
                 error: currentBasis ? error : displaySystemMessage('教师已更新本页，本轮结果已过期。'),
               });
-              if (!previews) return next;
+              if (!selections) return next;
               const job = next.pages[task.sourceIndex]?.aid.job;
               const matching = job?.basis.attemptId === task.attemptId;
               const recorded = matching ? job.status : 'stale';
@@ -334,7 +374,7 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
                 }),
               };
             });
-            if (previews && status !== 'running')
+            if (selections && status !== 'running')
               setQueue(q => updateQueuePage(q, task.attemptId, { phase, usage }));
             setProgress({ done, total });
           },
@@ -342,7 +382,7 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
       );
     } catch (e) {
       if (isLive()) {
-        if (previews) setQueue(q => updateQueuePage(q, tasks[0].attemptId, { phase: 'failed' }));
+        if (selections) setQueue(q => updateQueuePage(q, tasks[0].attemptId, { phase: 'failed' }));
         desk.notify(messageOf(e), true);
       }
     } finally {
@@ -351,13 +391,21 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
         pool.current = null;
         activeTasks.current = [];
         setProgress(null);
-        if (previews) setQueue(finishReviewQueue);
+        if (selections) setQueue(finishReviewQueue);
       }
     }
   }
   function dismissQueue() {
     setQueue(q => q?.active ? q : null);
   }
-  return { config, model, serviceSpeed, connected, connectionVersion, configure, stop, progress, parallelism, setParallelism,
-    queue: queueVisible ? queue : null, dismissQueue, run, templates };
+  let visibleQueue = queueVisible ? queue : null;
+  if (visibleQueue && desk.session?.batch.runs) {
+    const runs = new Map(desk.session.batch.runs.map(run => [run.basis.attemptId,run]));
+    visibleQueue = { ...visibleQueue, pages:visibleQueue.pages.map(page => {
+      const run = runs.get(page.attemptId);
+      return run?.visualReviews?.length ? { ...page, reviewRounds:run.reviewRounds, visualReviews:run.visualReviews } : page;
+    }) };
+  }
+  return { config, model, serviceSpeed, connected, connectionVersion, preferencesReady, configure, stop, progress, parallelism, setParallelism,
+    queue: visibleQueue, dismissQueue, run, templates };
 }
