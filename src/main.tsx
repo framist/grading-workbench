@@ -20,6 +20,7 @@ import { DeskFrame } from './DeskFrame';
 import { DeskLibrary } from './DeskLibrary';
 import { Notifications } from './Notifications';
 import { SiteSettings } from './SiteSettings';
+import { hasTutorialVideos, TutorialPanel } from './TutorialPanel';
 import { readCorrectionFontRange, saveCorrectionFontRange } from './correctionFont';
 import { readProofLayout, writeProofLayout } from './proofLayout';
 import { readReviewRounds, writeReviewRounds } from './reviewRounds';
@@ -68,6 +69,7 @@ type Dialog =
   | 'import'
   | 'scan'
   | 'site-settings'
+  | 'tutorial'
   | 'connect'
   | 'setup'
   | 'assist'
@@ -125,7 +127,7 @@ function App() {
     setPaperToolsOpen(false);
     setZoom(1);
     setScreen('paper');
-    setModal(open => open === 'site-settings' ? open : null);
+    setModal(open => open === 'site-settings' || open === 'tutorial' ? open : null);
   }, [doc, batch?.instance]);
   function choose(i: number) {
     if (i !== index && batch && i >= 0 && i < batch.pages.length) {
@@ -420,6 +422,7 @@ function App() {
             setAfterConnect(null);
             setModal('site-settings');
           }}
+          onTutorial={hasTutorialVideos ? () => setModal('tutorial') : undefined}
           onSetup={() => settings()}
           onExport={startExport}
         >
@@ -676,6 +679,9 @@ function App() {
         }}
       />
       {!modal && <QueueAnnouncement queue={ai.queue} />}
+      {modal === 'tutorial' && <Modal name={t('新手视频', 'Video guide')} wide onClose={() => setModal(null)}>
+        <TutorialPanel />
+      </Modal>}
       {modal === 'import' && <Modal name={t('上传新批次', 'Upload batch')} onClose={() => setModal(null)}>
         <footer className="assist-actions">
           <button className="outline" onClick={() => file.current?.click()}><FileText size={16}/> {t('选择 PDF', 'Choose PDF')}</button>

@@ -1,0 +1,36 @@
+.desk-identity:has(.desk-tutorial-entry) { flex-wrap: wrap; }
+
+.tutorial-panel {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 12px;
+}
+
+.tutorial-choices {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.tutorial-choices button { min-height: 40px; }
+
+.tutorial-panel video {
+  display: block;
+  width: min(100%, calc(60dvh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  border-radius: 5px;
+  background: #101613;
+}
+
+.tutorial-panel[data-device='mobile'] video {
+  width: min(100%, calc(63dvh * 9 / 16));
+  aspect-ratio: 9 / 16;
+}
+
+.tutorial-error {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}

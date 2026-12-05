@@ -1,0 +1,41 @@
+import { useState } from 'react';
+import { t } from './i18n';
+import './tutorial.css';
+
+const videoDirectory = import.meta.env.VITE_GRADING_TUTORIAL_BASE_URL;
+
+export const hasTutorialVideos = !!videoDirectory;
+
+const videos = ['mobile', 'desktop'] as const;
+
+function title(device: typeof videos[number]) {
+  return device === 'mobile' ? t('手机版', 'Mobile') : t('电脑版', 'Desktop');
+}
+
+export function TutorialPanel() {
+  const [device, setDevice] = useState<typeof videos[number]>(() =>
+    window.matchMedia('(max-width: 780px)').matches ? 'mobile' : 'desktop',
+  );
+  const [failed, setFailed] = useState(false);
+  const url = new URL(`${device}.mp4`, videoDirectory).href;
+
+  return <div className="tutorial-panel" data-device={device}>
+    <div className="tutorial-choices" role="group" aria-label={t('视频版本', 'Video version')}>
+      {videos.map(version => <button key={version} type="button"
+        className={device === version ? 'primary' : 'outline'} aria-pressed={device === version}
+        onClick={() => {
+          if (version === device) return;
+          setDevice(version);
+          setFailed(false);
+        }}>
+        {title(version)}
+      </button>)}
+    </div>
+    <video key={device} aria-label={title(device)} src={url} controls playsInline preload="none"
+      onError={() => setFailed(true)} />
+    {failed && <div className="tutorial-error" role="status">
+      <span>{t('播放器暂时无法加载视频。', 'The player could not load this video.')}</span>
+      <a href={url} target="_blank" rel="noopener noreferrer">{t('直接打开视频', 'Open video directly')}</a>
+    </div>}
+  </div>;
+}

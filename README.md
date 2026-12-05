@@ -2,7 +2,16 @@
 
 在英语作文原卷上标出要改的词。AI 给出转写、改词和可选评分，教师决定哪些落在纸上。复核后可带走两份 PDF，一份是带批注的扫描件，一份是能套印回原纸的透明红笔层。
 
-[打开批阅台](https://framist.github.io/grading-workbench/)
+[打开批阅台](https://grading.framist.top/)
+
+## 新手视频
+
+两支短片使用同一份已脱敏实卷，演示从导入到下载带批注 PDF 的流程。
+
+- [手机版 · 1 分 17 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v1/mobile.mp4) · 从拍照、裁边开始。
+- [电脑版 · 1 分 02 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v1/desktop.mp4) · 从导入扫描 PDF 开始。
+
+在批阅台也可点「新手视频」切换版本。手机版入口在底部导航的「批次」里。
 
 [![早期实卷案例的手写续写原稿上标有红笔改词，右侧列出已采用的批注及修改理由。](docs/images/workbench-review.webp)](docs/images/workbench-review.webp)
 
@@ -59,6 +68,8 @@
 npm ci
 npm run dev
 ```
+
+「新手视频」默认使用已发布的 OSS 地址。构建时可用 `VITE_GRADING_TUTORIAL_BASE_URL` 指定另一个公开 HTTPS 目录，目录下提供 `mobile.mp4` 和 `desktop.mp4`。播放器按屏幕宽度默认选中对应版本。
 
 ### 站点额度服务
 
