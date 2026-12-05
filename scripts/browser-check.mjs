@@ -14,7 +14,7 @@ import {createHash} from 'node:crypto';
 import {inflateSync} from 'node:zlib';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {resolve,extname} from 'node:path';
+import {resolve,extname,sep} from 'node:path';
 import {PDFDocument,PDFName,PDFDict,rgb,degrees} from 'pdf-lib';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const dist=resolve(process.env.QA_DIST || 'dist');
@@ -30,7 +30,7 @@ const server=createServer(async(req,res)=>{
     if (streamRoute && path === '/test/stream-responses') return streamRoute(req,res);
     if(!path.startsWith(prefix))throw new Error();
     const file=resolve(dist,path.slice(prefix.length)||'index.html');
-    if(!file.startsWith(dist+'/'))throw new Error();
+    if(!file.startsWith(dist+sep))throw new Error();
     res.setHeader('Content-Type',type[extname(file)]||'application/octet-stream');
     res.end(await readFile(file));
   }catch{res.writeHead(404);res.end();}
