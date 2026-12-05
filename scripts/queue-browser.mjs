@@ -206,15 +206,22 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     assert.deepEqual(mock.calls,[0]);
     assert.equal(await queue(page).count(), 1);
     const metric = name => queue(page).locator('[data-metric="' + name + '"]');
-    assert.equal(await metric('input').innerText(), '已发送');
+    assert.equal(await metric('input').innerText(), '等待计量');
+    assert.match(await metric('input').locator('..').getAttribute('title'), /已发送/);
     assert.equal(await metric('output').innerText(), '待接收');
     assert.equal(await metric('rate').innerText(), '待采样');
     await assertInlineMeter(page);
+    first.write(sse('response.created',{response:{status:'in_progress',usage:{input_tokens:0,output_tokens:0}}}));
     first.write(sse('response.reasoning_text.delta', {delta:privateReasoning}));
     const cut = text.indexOf(pendingText) + pendingText.length;
     const firstPart = text.slice(0,cut);
     await writeSplit(first, sse('response.output_text.delta',{delta:firstPart}),pendingText);
     await phase(page,'receiving');
+    assert.equal(await metric('input').innerText(), '等待计量');
+    first.write(sse('response.in_progress',{response:{status:'in_progress',usage:{input_tokens:1780,output_tokens:897}}}));
+    await metric('input').filter({hasText:'1,780'}).waitFor();
+    assert.equal(await queue(page).getAttribute('data-phase'),'receiving');
+    assert.equal(await metric('cost').count(),0);
     const est = value => Math.ceil(Buffer.byteLength(value)/4);
     await metric('output').filter({hasText:String(est(firstPart))}).waitFor();
     assert.doesNotMatch(await page.locator('body').innerText(), new RegExp(pendingText+'|'+privateReasoning));
@@ -258,7 +265,9 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     await phase(page,'waiting');
     assert.deepEqual(mock.calls,[0,2]);
     // A completed response with missing usage still produces a usable review.
-    second.end(sse('response.completed',{response:envelope('completed',result(start.context,'A volunteer helped me measure the boards, but the wet wood was too heavy.'),false)}));
+    second.write(sse('response.created',{response:{status:'in_progress',usage:{input_tokens:32}}}));
+    await metric('input').filter({hasText:'32'}).waitFor();
+    second.end(sse('response.completed',{response:{...envelope('completed',result(start.context,'A volunteer helped me measure the boards, but the wet wood was too heavy.'),false),usage:{input_tokens:0}}}));
     await queue(page).and(page.locator('[data-active="false"]')).waitFor();
     await page.getByText('本机工作台',{exact:true}).waitFor();
     let runs = (await readDemo(page)).runs;
@@ -269,6 +278,9 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     assert.equal(runs[0].usage.estimate.cached,400);
     assert.equal(runs[0].usage.estimate.nanoUSD,10480000);
     assert.equal(runs[1].usage,null);
+    assert.equal(runs[1].reportedInput,0);
+    assert.equal(await metric('input').innerText(),'0');
+    assert.match(await metric('cost').innerText(),/费用未知/);
 
     // Incomplete and disconnected replies have different accounting evidence.
     for (const metered of [true,false]) {
@@ -281,6 +293,7 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
         res.end(sse('response.incomplete',{response:{...envelope('incomplete',null),
           incomplete_details:{reason:'max_output_tokens'}}}));
       } else {
+        res.write(sse('response.created',{response:{status:'in_progress',usage:{input_tokens:341}}}));
         res.write(sse('response.output_text.delta',{delta:pendingText}));
         await phase(page,'receiving');
         res.end(); // EOF before a terminal event
@@ -298,7 +311,8 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
         assert.match(await queue(page).locator('.queue-meter dt').nth(1).textContent(), /回执的输出 token，含推理/);
         assert.equal(await metric('rate').count(), 0);
       } else {
-        assert.equal(await metric('input').innerText(), '无回执');
+        assert.equal(await metric('input').innerText(), '341');
+        assert.equal(runs.at(-1).reportedInput,341);
         assert.equal(await metric('output').innerText(), '≈' + est(pendingText));
         assert.match(await metric('cost').innerText(), /费用未知/);
       }
@@ -328,6 +342,7 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     const active = mock.expect(0,next.images[0],next.context);
     await next.send.click();
     const {res,closed} = await active();
+    res.write(sse('response.in_progress',{response:{status:'in_progress',usage:{input_tokens:83}}}));
     res.write(sse('response.output_text.delta',{delta:pendingText}));
     await phase(page,'receiving');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false);
@@ -370,6 +385,8 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     assert.equal(runs.length,8);
     assert.deepEqual(runs.slice(-2).map(r=>r.status),['cancelled','cancelled']);
     assert.ok(runs.slice(-2).every(r=>!r.usage && !r.result));
+    assert.equal(runs.at(-2).reportedInput,83);
+    assert.equal(await metric('input').innerText(),'83');
     assert.equal(new Set(runs.map(r=>r.basis.attemptId)).size,runs.length);
     assert.deepEqual(mock.calls,[0,2,0,0,0,0]);
     await page.reload();
@@ -431,6 +448,14 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     const [a,b] = await Promise.all([request[0](),request[1]()]);
     await row(0).and(page.locator('[data-phase="waiting"]')).waitFor();
     await row(1).and(page.locator('[data-phase="waiting"]')).waitFor();
+    a.res.write(sse('response.created',{response:{status:'in_progress',usage:{input_tokens:176,output_tokens:99}}}));
+    await row(0).locator('[data-metric="input"]').filter({hasText:'176'}).waitFor();
+    assert.equal(await row(1).locator('[data-metric="input"]').innerText(),'等待计量');
+    b.res.write(sse('response.in_progress',{response:{status:'in_progress',usage:{input_tokens:43}}}));
+    await row(1).locator('[data-metric="input"]').filter({hasText:'43'}).waitFor();
+    assert.equal(await row(0).locator('[data-metric="input"]').innerText(),'176');
+    assert.equal(await row(0).locator('[data-metric="output"]').innerText(),'待接收');
+    assert.equal(await queue(page).locator('[data-metric="cost"]').count(),0);
     assert.deepEqual([...mock.calls].sort(),[0,1]);
     // Changing the preference must not cancel, restart, or alter a partially dispatched run.
     await button(page,'关闭').click();

@@ -313,6 +313,31 @@ test('SSE incomplete and failed terminals keep their receipt and never produce a
   }
 });
 
+test('official terminal input can stand alone for streamed and JSON responses; no counting request or invented output', async () => {
+  for (const sse of [true,false]) for (const status of ['completed','incomplete','failed','cancelled']) {
+    const snapshots = [], posts = [];
+    const final = {status,usage:{input_tokens:0},output:[{type:'message',role:'assistant',
+      content:[{type:'output_text',text:JSON.stringify(input)}]}]};
+    const result = gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{
+      onProgress:e => { if ('reportedInput' in e) snapshots.push(e.reportedInput); },
+      fetcher:async (url,init) => {
+        posts.push([url,init.method]);
+        if (!sse) return Response.json(final);
+        const records = [
+          {type:'response.created',response:{status:'in_progress',usage:{input_tokens:13}}},
+          {type:'response.'+status,response:final},
+        ];
+        return new Response(records.map(v=>'data: '+JSON.stringify(v)+'\n\n').join(''),
+          {headers:{'Content-Type':'text/event-stream'}});
+      },
+    });
+    if (status === 'completed') assert.equal((await result).usage,null);
+    else await assert.rejects(result,e=>e.usage===null);
+    assert.deepEqual(snapshots,sse ? [13,0] : [0]);
+    assert.deepEqual(posts,[['https://api.openai.com/v1/responses','POST']]);
+  }
+});
+
 test('hanging SSE reads abort on cancellation and hard deadline without retry or fabricated usage', async t => {
   for (const expires of [false,true]) {
     const ctl = new AbortController(), timeout = new AbortController();

@@ -27,6 +27,11 @@ function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+export function responseInput(envelope: unknown): number | null {
+  const input = fields(fields(envelope).usage).input_tokens;
+  return count(input) ? input : null;
+}
+
 export function responseUsage(envelope: unknown): Usage | null {
   const { model, service_tier, created_at, usage } = fields(envelope);
   const { input_tokens: input, output_tokens: output, total_tokens, input_tokens_details, output_tokens_details } = fields(usage);

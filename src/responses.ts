@@ -1,5 +1,5 @@
 import { instructionsForLanguage, t, type Locale } from './i18n.ts';
-import { responseUsage, type Usage } from './billing.ts';
+import { responseInput, responseUsage, type Usage } from './billing.ts';
 import { readResponseStream, ReviewResponseError, type ResponseEnvelope, type GradeProgress } from './responseStream.ts';
 import { interpretReview } from './interpret.ts';
 import { checkSetup } from './assistance.ts';
@@ -180,7 +180,14 @@ async function request(
   } else {
     data = await readJSON();
   }
-  const usage = responseUsage(data);
+  const unfinished = data?.status === 'queued' || data?.status === 'in_progress';
+  const usage = unfinished ? null : responseUsage(data);
+  // Some terminal snapshots report input independently of output. Keep the full
+  // receipt path unchanged, including terminal input of zero and late receipts.
+  if (!usage && stream && data?.status && ['completed','failed','incomplete','cancelled'].includes(data.status)) {
+    const input = responseInput(data);
+    if (input !== null) stream.onProgress?.({reportedInput: input});
+  }
   checkWaiting(usage);
   if (!res.ok) {
     const param = data?.error?.param;

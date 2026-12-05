@@ -244,6 +244,17 @@ export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLa
                 signal, language, model: credentials.model, reasoningEffort: credentials.reasoningEffort,
                 onProgress(event) {
                   if (!isLive()) return;
+                  if ('reportedInput' in event) {
+                    const {reportedInput} = event;
+                    // Keep this input-only measurement available even if this page
+                    // is later cancelled or disconnected without a terminal receipt.
+                    desk.commit(b => {
+                      const run = b.runs?.find(r => r.basis.attemptId === basis.attemptId);
+                      if (!run?.sent || run.reportedInput === reportedInput) return b;
+                      return {...b, revision:b.revision + 1, runs:b.runs?.map(r =>
+                        r === run ? {...r, reportedInput} : r)};
+                    });
+                  }
                   if (event.phase === 'sending') {
                     const saved = desk.commit(b => {
                       if (!basisCurrent(b, basis) || b.pages[basis.sourceIndex].aid.job?.basis.attemptId !== basis.attemptId)

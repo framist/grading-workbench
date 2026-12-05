@@ -16,6 +16,8 @@ function regionText(run: Run) {
 function describeUsage(run: Run) {
   const usage = run.usage ?? run.result?.usage;
   if (usage) return t(`输入 ${usage.input} / 输出 ${usage.output} tokens`, `Input ${usage.input} / output ${usage.output} tokens`);
+  if (run.reportedInput !== undefined) return t(`输入 ${run.reportedInput} token · 未获完整用量回执，费用未知。`,
+    `Input ${run.reportedInput} tokens · No complete usage receipt. Cost unknown.`);
   if (run.sent === true) return t("已发送，未获得用量回执，费用未知。", "Sent. No usage receipt was returned. Cost unknown.");
   if (run.sent === false) return t("未发送。", "Not sent.");
   return t("未获得用量", "No usage receipt");

@@ -1,4 +1,4 @@
-import {activateByKeyboard,activeBatch,switchScreen} from './desk-layout.mjs';
+import {activateByKeyboard,activeBatch,inspectDesk,switchScreen} from './desk-layout.mjs';
 import {verifyAssistant,verifyMigration} from './v2-browser.mjs';
 import {verifyConcurrentQueue,verifyStreamQueue} from './queue-browser.mjs';
 import {verifyBlockerHints} from './blockers-browser.mjs';
@@ -21,7 +21,7 @@ const dist=resolve(process.env.QA_DIST || 'dist');
 const output=process.env.QA_DIR || resolve(tmpdir(),'essay-browser-qa');
 await mkdir(output,{recursive:true});
 const type={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript',
-  '.json':'application/json','.pdf':'application/pdf','.jpg':'image/jpeg','.wasm':'application/wasm'};
+  '.json':'application/json','.pdf':'application/pdf','.jpg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp','.wasm':'application/wasm'};
 const prefix='/grading-workbench/';
 let streamRoute;
 const server=createServer(async(req,res)=>{
@@ -37,6 +37,67 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
+async function verifyAppearance(browser,root) {
+  const page=await browser.newPage({viewport:{width:1440,height:960},hasTouch:true,reducedMotion:'reduce'});
+  try {
+    await page.goto(root);
+    await activeBatch(page,'合成演示批次');
+    await page.locator('.paper[data-ready="true"]').waitFor();
+    await inspectDesk(page,false);
+    await page.screenshot({path:resolve(output,'wax-desktop.png')});
+    const settings=page.getByRole('button',{name:'网站设置',exact:true});
+    await activateByKeyboard(page,settings);
+    await page.keyboard.press('Tab');
+    const dialog=page.getByRole('dialog',{name:'网站设置',exact:true});
+    assert.ok(await dialog.evaluate(el=>{
+      const focused=document.activeElement, style=getComputedStyle(focused);
+      return el.contains(focused) && focused.matches(':focus-visible') &&
+        ((style.outlineStyle!=='none' && parseFloat(style.outlineWidth)>0) || style.boxShadow!=='none');
+    }),'Keyboard focus must remain visible on the settings sheet');
+    await page.screenshot({path:resolve(output,'wax-settings-focus.png')});
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await settings.evaluate(el=>el===document.activeElement),true);
+    await page.emulateMedia({contrast:'more'});
+    await inspectDesk(page,false);
+    await page.emulateMedia({contrast:'no-preference'});
+    await page.setViewportSize({width:390,height:844});
+    await inspectDesk(page,true);
+    for (const [view,selector] of [['批次目录','.desk-library'],['页序','.desk-library'],['复核表单','.desk-review']]) {
+      await switchScreen(page,view);
+      await page.locator(selector).waitFor();
+      assert.match(await page.locator(selector).evaluate(el=>getComputedStyle(el).backgroundImage),/gradient\(/);
+    }
+    await page.screenshot({path:resolve(output,'wax-phone-review.png')});
+    await switchScreen(page,'扫描页');
+    await page.emulateMedia({forcedColors:'active'});
+    await inspectDesk(page,true);
+
+    const legacy=new URL('demo/early-cases.html',root).href;
+    const icon=await page.locator('head link[rel~="icon"]').evaluate(el=>el.href);
+    assert.ok(icon.startsWith(root),'The tab icon must resolve under the Pages project path');
+    const html=await (await page.request.get(legacy)).text();
+    const legacyHref=await page.evaluate(text=>new DOMParser().parseFromString(text,'text/html')
+      .querySelector('link[rel~="icon"]').getAttribute('href'),html);
+    assert.equal(new URL(legacyHref,legacy).href,icon);
+    const response=await page.request.get(icon);
+    assert.equal(response.status(),200);
+    assert.match(response.headers()['content-type'],/^image\//);
+    assert.ok(await page.evaluate(async href=>{
+      const img=new Image(); img.src=href; await img.decode();
+      return [16,32].every(size=>{
+        const c=document.createElement('canvas'); c.width=c.height=size;
+        const ctx=c.getContext('2d'); ctx.drawImage(img,0,0,size,size);
+        const pixels=new Uint32Array(ctx.getImageData(0,0,size,size).data.buffer);
+        return new Set(pixels).size>2 && pixels.some(pixel=>pixel>>>24>128);
+      });
+    },icon),'The tab icon needs visible detail at 16 and 32 pixels');
+    await page.goto(legacy);
+    await page.waitForURL(new URL('?batch=early',root).href);
+    await activeBatch(page,'早期实卷案例');
+  } finally { await page.close(); }
+}
+
 async function verifyDesk(browser, root) {
   const errors=[], outgoing=[],failed=[];
   async function listen(page){
@@ -312,6 +373,7 @@ try {
   browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
   const root=origin+prefix;
   const cases = {
+    appearance: () => verifyAppearance(browser,root),
     settings: () => verifySiteSettings({browser,origin,root,output}),
     blockers: () => verifyBlockerHints({browser,origin,root,output}),
     motion: () => verifyMotion({browser,origin,root}),
@@ -335,7 +397,7 @@ try {
     await cases[name]();
   }
   if (!names.length) {
-    const files=['home-desktop.png','home-320.png','home-390.png','batch-directory-390.png','assistant-390.png',
+    const files=['wax-desktop.png','wax-settings-focus.png','wax-phone-review.png','home-desktop.png','home-320.png','home-390.png','batch-directory-390.png','assistant-390.png',
       'site-settings-en-320.png','correction-location-pixels.json','approved-whole-page-390.png','whole-page-adopted-mark.png','teacher-review-390.png','layout-geometry.json',
       'annotated.pdf','red.pdf','calibration.pdf','mixed.pdf','mixed-red.pdf','mock-audit.json','template-mock-audit.json',
       'queue-stream-desktop.png','queue-stream-mobile.png','queue-paper-mobile.png','queue-wire-check.json'];

@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { installPressFeedback } from './pressFeedback';
 import { displaySystemMessage, getLocale, t, useLocale } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -76,6 +77,7 @@ type Dialog =
 const millimetres = (points: number) => (points * 25.4 / 72).toLocaleString(getLocale(), {maximumFractionDigits: 1});
 function App() {
   useLocale();
+  useEffect(installPressFeedback, []);
   const [proofLayout, setProofLayout] = useState(readProofLayout);
   const desk = useDesk(),
     ai = useAssistant(desk, { proofLayout });
@@ -303,7 +305,7 @@ function App() {
     const { width, height } = displaySize(p);
     try {
       if (Math.min(width, height) < 170) throw new Error(t('纸面过小，无法生成可靠的校准页。', 'This page is too small for a calibration sheet.'));
-      download(await calibrationPDF(width, height), '套印校准页-仅用废纸.pdf');
+      download(await calibrationPDF(width, height), t('套印校准页-仅用废纸.pdf', 'overprint-calibration-scrap-paper-only.pdf'));
     } catch (e) {
       notify(messageOf(e), true);
     }
@@ -320,10 +322,8 @@ function App() {
         throw new Error(t('保存版本不一致，请刷新后再导出。', 'The saved version has changed. Refresh before exporting.'));
       const manifest = exportManifest(b, current.doc.id, current.doc.infos, mode);
       if (b.pages.some((page) => gateMessage(b, page))) throw new Error(t('请先完成每页的人工复核。', 'Complete the teacher review for every page before exporting.'));
-      download(
-        await buildPDF(current.doc.pdf, manifest),
-        sourceTitle(b.fileName) + '-' + (mode === 'red' ? '红色套印' : '带批注') + '.pdf',
-      );
+      const suffix = mode === 'red' ? t('红色套印', 'ink-overlay') : t('带批注', 'annotated');
+      download(await buildPDF(current.doc.pdf, manifest), `${sourceTitle(b.fileName)}-${suffix}.pdf`);
       notify(t('PDF 已生成，可在下载列表查看。', 'PDF ready. See your downloads.'));
     });
   }

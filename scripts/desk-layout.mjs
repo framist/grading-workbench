@@ -43,26 +43,44 @@ export async function inspectDesk(page, mobile) {
     const style = selector => getComputedStyle(document.querySelector(selector));
     const sideStyles = ['.desk-library', '.desk-review'].map(selector => {
       const s = style(selector);
-      return {paint:s.backgroundColor, image:s.backgroundImage, left:s.borderLeftStyle, right:s.borderRightStyle};
+      return {paint:s.backgroundColor, image:s.backgroundImage, opacity:s.opacity,
+        left:s.borderLeftStyle, right:s.borderRightStyle, animation:s.animationName};
     });
     return {
       library: rect('.desk-library'), paperColumn: rect('.desk-paper'), review: rect('.desk-review'),
       sheet: rect('.paper'), chrome, overflow: document.documentElement.scrollWidth > innerWidth + 1,
-      sideStyles, deskImage:style('main').backgroundImage, paperImage:style('.paper').backgroundImage,
+      sideStyles, deskImage:style('main').backgroundImage,
+      center:{image:style('.desk-paper').backgroundImage, paint:style('.desk-paper').backgroundColor},
+      sheetPaint:style('.paper').backgroundColor, paperImage:style('.paper').backgroundImage,
+      scanFilter:style('.paper-image').filter, scanOpacity:style('.paper-image').opacity,
       plainSurface:matchMedia('(prefers-contrast: more), (forced-colors: active)').matches,
+      reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,
     };
   });
   assert.deepEqual(geometry.chrome, [], 'A full-width header or navigation precedes the paper');
   assert.equal(geometry.overflow, false);
-  if (!geometry.plainSurface) {
+  if (geometry.plainSurface) {
+    assert.equal(geometry.deskImage,'none','Contrast preferences must remove the decorative cloth');
+    for (const side of geometry.sideStyles)
+      assert.equal(side.image,'none','Contrast preferences must remove the wax texture');
+  } else {
     assert.match(geometry.deskImage, /url\(/, 'The entire desk shares the linen surface');
     for (const side of geometry.sideStyles) {
-      assert.equal(side.paint, 'rgba(0, 0, 0, 0)');
-      assert.equal(side.image, 'none');
-      assert.ok(side.left !== 'solid' && side.right !== 'solid', 'A solid rule splits the desk');
+      assert.equal(side.paint,'rgba(0, 0, 0, 0)','An opaque panel would hide the woven surface');
+      assert.match(side.image,/gradient\(/,'Each side needs its translucent wax layer');
+      assert.match(side.image,/rgba\([^)]*,\s*0?\.\d+\)/,'The side material must let the cloth show through');
+      assert.doesNotMatch(side.image,/url\(/,'The cloth belongs to the desk beneath both panels');
+      assert.equal(side.opacity,'1','Wax must not fade the controls or text');
+      assert.ok(side.left !== 'solid' && side.right !== 'solid','A solid rule splits the desk');
     }
+    assert.equal(geometry.center.paint,'rgba(0, 0, 0, 0)','The workspace between the two sheets must expose the desk');
+    assert.equal(geometry.sheetPaint,'rgb(255, 255, 255)','The original page should stay opaque white');
   }
-  assert.equal(geometry.paperImage, 'none', 'Desk texture must stay off the source page');
+  if (geometry.reducedMotion)
+    for (const side of geometry.sideStyles) assert.equal(side.animation,'none','Reduced-motion side panels must stay still');
+  assert.deepEqual([geometry.scanFilter,geometry.scanOpacity],['none','1'],'Source pixels must stay unfiltered and opaque');
+  assert.equal(geometry.center.image,'none','Keep the annotation stage free of the side-panel material');
+  assert.equal(geometry.paperImage,'none','Desk texture must stay off the source page');
   const {sheet,library,paperColumn,review} = geometry;
   assert.ok(sheet && sheet.y >= 0 && sheet.y <= height * .15, 'Paper begins at y=' + sheet?.y);
   if (mobile) {

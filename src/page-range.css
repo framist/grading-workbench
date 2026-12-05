@@ -10,7 +10,7 @@
 .range-page {
   position: relative; display: grid; place-items: center; box-sizing: border-box;
   width: 42px; height: 42px; color: var(--deep); background: #f6f5ed;
-  border: 1px solid #c6c9bc; box-shadow: 1px 2px 0 #d6d7cc; cursor: pointer;
+  border: 1px solid #c6c9bc; cursor: pointer;
   font: 650 18px/1 Georgia, serif; font-variant-numeric: tabular-nums; user-select: none;
 }
 .range-page input {
@@ -28,7 +28,7 @@
 .range-viewer label { display: inline-flex; align-items: baseline; gap: 4px; }
 .range-viewer input { width: 3.6em; padding: 2px 4px; color: var(--deep); font: inherit; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) {
-  .range-page { transition: background-color 130ms ease-out, box-shadow 150ms ease-out; }
+  .range-page { transition: background-color 130ms ease-out; }
   .range-page:active span { transform: scale(.94); }
 }
 @media (forced-colors: active) {

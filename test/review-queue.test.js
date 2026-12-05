@@ -36,6 +36,25 @@ test('a failed request remains selected while untouched remaining pages are mark
   ]);
 });
 
+test('input measurements stay on their attempt through overlapping streams, cancellation and failure', () => {
+  let q=createReviewQueue(tasks);
+  q=updateQueuePage(q,'one',{phase:'receiving',sent:true,visibleTokens:5});
+  q=updateQueuePage(q,'two',{phase:'waiting',sent:true});
+  q=updateQueuePage(q,'two',{reportedInput:399});
+  q=updateQueuePage(q,'one',{reportedInput:16});
+  assert.deepEqual(q.pages.map(p=>[p.reportedInput,p.phase,p.usage]),[
+    [16,'receiving',null],[399,'waiting',null],[null,'queued',null],
+  ]);
+  q=updateQueuePage(q,'one',{phase:'failed',usage:null});
+  q=finishReviewQueue(q);
+  assert.deepEqual(q.pages.map(p=>[p.reportedInput,p.phase,p.usage]),[
+    [16,'failed',null],[399,'cancelled',null],[null,'cancelled',null],
+  ]);
+  q=recordQueueReceipt(q,'two',{input:0,output:7});
+  assert.equal(q.pages[1].usage.input,0);
+  assert.equal(q.pages[0].usage,null);
+});
+
 test('cancel preserves completed and partial counters; a late receipt cannot reopen or duplicate a round', () => {
   let q = createReviewQueue(tasks);
   q = updateQueuePage(q,'one',{phase:'completed', usage:receipt, sent:true});

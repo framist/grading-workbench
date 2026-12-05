@@ -73,6 +73,8 @@ export interface Page {
 export interface Run {
   /** Set at the transport boundary; absent on older records. */
   sent?: boolean;
+  /** Input reported separately when there is no complete usage receipt. */
+  reportedInput?: number;
   proofLayout?: ProofLayout;
   reasoningEffort?: string | null;
   decision?: Decision;
@@ -171,6 +173,7 @@ export interface ReviewQueuePage {
   sourceIndex: number;
   phase: QueuePhase;
   sent: boolean;
+  reportedInput: number | null;
   visibleTokens: number | null;
   tokensPerSecond: number | null;
   usage: Usage | null;

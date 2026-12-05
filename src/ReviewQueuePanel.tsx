@@ -42,9 +42,13 @@ export function QueueAnnouncement({queue}: {queue: ReviewQueue | null}) {
 function PageMeter({page}: {page: ReviewQueuePage}) {
   const {usage, phase, sent, visibleTokens, tokensPerSecond} = page;
   const terminal = phase === 'completed' || phase === 'failed' || phase === 'cancelled';
-  const pendingInput = phase === 'sending' ? t('发送中', 'Sending') : sent ? t('已发送', 'Sent') : t('待发送', 'Not yet sent');
+  const pendingInput = phase === 'sending' ? t('发送中', 'Sending') : sent ? t('等待计量', 'Awaiting count') : t('待发送', 'Not yet sent');
   const missingInput = sent ? t('无回执', 'No receipt') : t('未发送', 'Not sent');
-  const input = usage ? count(usage.input) : terminal ? missingInput : pendingInput;
+  const reportedInput = usage?.input ?? page.reportedInput;
+  const input = reportedInput !== null ? count(reportedInput) : terminal ? missingInput : pendingInput;
+  const inputLabel = reportedInput !== null ? t('API 已报告的输入 token', 'Input tokens reported by the API')
+    : sent ? t('请求已发送，API 尚未报告输入 token 数量', 'Request sent. The API has not reported the input token count.')
+    : t('请求尚未发送', 'Request not yet sent');
   const pendingOutput = terminal ? '—' : t('待接收', 'Awaiting output');
   const output = usage ? count(usage.output) : visibleTokens !== null ? `≈${count(visibleTokens)}` : pendingOutput;
   const rate = tokensPerSecond?.toLocaleString(getLocale(), {maximumSignificantDigits:3});
@@ -52,7 +56,7 @@ function PageMeter({page}: {page: ReviewQueuePage}) {
   const rateLabel = terminal ? t('末次可见输出采样速率', 'Last sampled visible output rate') : t('可见输出采样速率', 'Sampled visible output rate');
   return (
     <dl className="queue-meter" aria-label={t('本页模型 Token 用量', 'Model token usage for this page')}>
-      <div title={usage ? t('API 回执的输入 token', 'Input tokens reported by the API') : t('输入随请求一次提交，数量以用量回执为准', 'Input is sent once. The final receipt supplies the token count.')}>
+      <div title={inputLabel}>
         <dt><span aria-hidden="true">↑</span><span className="visually-hidden">{t('输入 token', 'Input tokens')}</span></dt>
         <dd data-metric="input">{input}</dd>
       </div>
@@ -71,7 +75,7 @@ function PageMeter({page}: {page: ReviewQueuePage}) {
 function PageReceipt({page}: {page: ReviewQueuePage}) {
   if (page.phase !== 'completed' && page.phase !== 'failed' && page.phase !== 'cancelled') return null;
   const usage = page.usage;
-  if (!usage) return page.sent ? <p className="queue-note" data-metric="cost">{t('未获用量回执，费用未知。', 'No usage receipt. Cost is unknown.')}</p> : null;
+  if (!usage) return page.sent ? <p className="queue-note" data-metric="cost">{t('未获完整用量回执，费用未知。', 'No complete usage receipt. Cost is unknown.')}</p> : null;
   const cached = usage.cachedInput ?? usage.estimate?.cached;
   const estimate = usage.estimate;
   return (
@@ -143,7 +147,8 @@ export function ReviewQueuePanel({queue, parallelism, onParallelismChange, onSto
                   {p.usage.cachedInput !== undefined && t(` · 缓存读取 ${count(p.usage.cachedInput)}`, ` · cached input ${count(p.usage.cachedInput)}`)}
                   {' · '}{amountLabel(p.usage)}
                 </span> : p.sent && (p.phase === 'failed' || p.phase === 'cancelled' || p.phase === 'completed') &&
-                  <span className="queue-log-usage">{t('未获用量回执，费用未知。', 'No usage receipt. Cost is unknown.')}</span>}
+                  <span className="queue-log-usage">{p.reportedInput !== null && t(`输入 ${count(p.reportedInput)} token · `, `Input ${count(p.reportedInput)} tokens · `)}
+                    {t('未获完整用量回执，费用未知。', 'No complete usage receipt. Cost is unknown.')}</span>}
               </li>
             ))}
           </ol>

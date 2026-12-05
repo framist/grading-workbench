@@ -76,3 +76,21 @@ test('a dropped connection ends promptly with the last received measurement, wit
     e => e.usage === null && /可能计费/.test(e.message) && !e.message.includes('untrusted'));
   assert.equal(observations.at(-1).visibleTokens, 3);
 });
+
+test('only valid live response snapshots emit reported input, without a phase change or billing', async () => {
+  const snap = (type,status,input,extra={}) => frame('response.'+type,{response:{
+    object:'response',status,usage:{input_tokens:input,output_tokens:9999},...extra}});
+  const stream = [
+    snap('created','in_progress',0), snap('in_progress','in_progress',-1),
+    snap('queued','queued',1.5), snap('queued','queued','4'),
+    snap('queued','queued',Number.MAX_SAFE_INTEGER+1), snap('queued','queued',4,{object:'response.output_item'}),
+    snap('created','in_progress',4,{usage:null}), snap('created','completed',8),
+    snap('queued','in_progress',9), snap('output_item.added','in_progress',999),
+    snap('created','queued',12), snap('queued','queued',12), snap('queued','queued',0),
+    delta('abcd',12), snap('in_progress','in_progress',13),
+    snap('in_progress','in_progress',0), terminal(),
+  ].join('');
+  const events = [];
+  await readResponseStream(chunks(enc.encode(stream)),freshSignal(),e=>events.push(e));
+  assert.deepEqual(events,[{reportedInput:12},{phase:'receiving',visibleTokens:1,tokensPerSecond:null},{reportedInput:13}]);
+});

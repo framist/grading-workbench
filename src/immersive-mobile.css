@@ -66,7 +66,6 @@
     border: 1px solid #acbfcc;
     background: var(--desk-board);
     color: var(--desk-ink);
-    box-shadow: 0 2px 7px #203c2c1c, 0 1px 0 #ffffff inset;
   }
   .mobile-desk-nav button {
     position: relative;

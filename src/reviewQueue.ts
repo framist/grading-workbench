@@ -8,12 +8,12 @@ export function createReviewQueue(tasks: Basis[]): ReviewQueue {
     currentIndex: 0,
     pages: tasks.map(({ attemptId, sourceIndex }) => ({
       attemptId, sourceIndex, phase: 'queued', sent: false,
-      visibleTokens: null, tokensPerSecond: null, usage: null,
+      reportedInput: null, visibleTokens: null, tokensPerSecond: null, usage: null,
     })),
   };
 }
 
-type PageUpdate = Partial<Pick<ReviewQueuePage, 'phase' | 'sent' | 'visibleTokens' | 'tokensPerSecond' | 'usage'>>;
+type PageUpdate = Partial<Pick<ReviewQueuePage, 'phase' | 'sent' | 'reportedInput' | 'visibleTokens' | 'tokensPerSecond' | 'usage'>>;
 
 export function updateQueuePage(queue: ReviewQueue | null, attemptId: string, update: PageUpdate): ReviewQueue | null {
   if (!queue?.active) return queue;

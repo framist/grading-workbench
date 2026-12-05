@@ -1,3 +1,15 @@
+/* One release animation drives the ink edge and the contents while hit areas stay still. */
+@property --desk-key-travel {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+@property --desk-key-ink {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 @media screen and (prefers-reduced-motion: no-preference) {
   :root {
     --desk-settle: cubic-bezier(.18,.85,.22,1);
@@ -28,10 +40,10 @@
   }
   @keyframes desk-shade-in { from { opacity: 0; } }
 
-  /* The drawing surface never moves under the pointer. Only its light and shadow settle. */
+  /* The drawing surface never moves under the pointer. Only its opacity settles. */
   .immersive-desk .paper[data-ready="true"] { animation: desk-paper-settle 230ms var(--desk-settle); }
   @keyframes desk-paper-settle {
-    from { opacity: .80; box-shadow: 0 0 0 1px #43576535, 2px 7px 12px #29415430; }
+    from { opacity: .80; }
   }
 
   .review-queue { animation: desk-note-in 215ms var(--desk-settle); }
@@ -45,13 +57,30 @@
   @keyframes desk-note-in { from { opacity: .66; translate: 0 5px; } }
   @keyframes desk-line-in { from { opacity: .66; translate: -5px 0; } }
 
-  /* Keep control hit areas pinned, including while a touch is held or Space is down. */
-  :where(.immersive-desk, .modal) :where(button:not(:disabled)) > svg {
-    transition: translate 135ms var(--desk-lift);
+  :where(.immersive-desk, .modal) :where(button, summary, .range-page) {
+    position: relative;
   }
-  :where(.immersive-desk, .modal) button:not(:disabled):active > svg { translate: 0 1.5px; }
+  :where(.immersive-desk, .modal) :where(button:enabled:active, summary:active, .range-page:has(input:enabled:active)) {
+    --desk-key-travel: 2px;
+    --desk-key-ink: .64;
+  }
+  :where(.immersive-desk, .modal) :where(button, summary, .range-page)::before {
+    content: '';
+    position: absolute;
+    inset: 1px 4px 2px;
+    background:
+      linear-gradient(currentColor, currentColor) bottom / 100% 2px no-repeat,
+      linear-gradient(179deg, transparent 26%, color-mix(in srgb, currentColor 12%, transparent));
+    opacity: var(--desk-key-ink);
+    transform: scaleX(calc(1 - var(--desk-key-ink) * .46));
+    clip-path: polygon(0 3%, 100% 0, 99% 98%, 1% 100%);
+    pointer-events: none;
+  }
+  :where(.immersive-desk, .modal) :where(button, summary, .range-page) > :where(svg, span, strong) {
+    translate: 0 var(--desk-key-travel);
+  }
   :is(.next-step,.paper-next):not(:disabled):is(:hover,:focus-visible) > svg:last-child {
-    translate: 3px 0;
+    translate: 3px var(--desk-key-travel);
   }
   @supports selector(details::details-content) {
     :is(.modal,.desk-review) details::details-content {
@@ -97,4 +126,6 @@
 
 @media (forced-colors: active) {
   .mobile-desk-nav button[aria-pressed="true"] { border-block-end: 2px solid Highlight; }
+  :where(.immersive-desk, .modal) :where(button, summary, .range-page)::before { forced-color-adjust: none; }
+
 }

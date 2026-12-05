@@ -1,8 +1,9 @@
 import { t } from './i18n.ts';
-import { responseUsage, type Usage } from './billing.ts';
+import { responseInput, responseUsage, type Usage } from './billing.ts';
 
 export type GradeProgress =
   | { phase: 'sending' | 'waiting' }
+  | { reportedInput: number; phase?: never }
   | { phase: 'receiving'; visibleTokens: number; tokensPerSecond: number | null };
 
 export class ReviewResponseError extends Error {
@@ -19,6 +20,7 @@ export class ReviewResponseError extends Error {
 }
 
 export interface ResponseEnvelope {
+  object?: string;
   status?: string;
   incomplete_details?: { reason?: string };
   model?: string;
@@ -61,8 +63,8 @@ function visibleOutputMeter(report?: (progress: GradeProgress) => void) {
 }
 
 const interrupted = () => new ReviewResponseError(t('流式响应中断，未收到终态回执。已发送的请求仍可能计费。', 'The response stream ended before a final receipt arrived. The request may still incur charges.'));
-const malformed = (response?: unknown) =>
-  new ReviewResponseError(t('流式响应格式无效，请核对此轮用量。', 'The response stream has an invalid format. Check usage for this request.'), responseUsage(response));
+const malformed = () =>
+  new ReviewResponseError(t('流式响应格式无效，请核对此轮用量。', 'The response stream has an invalid format. Check usage for this request.'));
 
 // The terminal response alone supplies the grade, transcript and receipt. A closing
 // socket, [DONE], or output_text.done cannot substitute for that envelope.
@@ -78,6 +80,7 @@ export async function readResponseStream(
   let partialLine = '', previousCR = false;
   let eventName = '', data: string[] = [];
   let lastDeltaSequence = -1;
+  let lastInput: number | null = null;
   function dispatch(): ResponseEnvelope | undefined {
     const name = eventName, payload = data.join('\n');
     eventName = '';
@@ -91,8 +94,23 @@ export async function readResponseStream(
       throw malformed();
     }
     if (!event || typeof event.type !== 'string' || (name && name !== 'message' && name !== event.type))
-      throw malformed(event?.response);
+      throw malformed();
     switch (event.type) {
+      case 'response.created':
+      case 'response.queued':
+      case 'response.in_progress': {
+        const snapshot = event.response;
+        if (!snapshot || (snapshot.object !== undefined && snapshot.object !== 'response')) return;
+        const status = snapshot.status;
+        if (status !== 'queued' && status !== 'in_progress') return;
+        if (event.type !== 'response.created' && event.type !== 'response.' + status) return;
+        const input = responseInput(snapshot);
+        if (input !== null && input > 0 && input !== lastInput) {
+          lastInput = input;
+          report?.({reportedInput: input});
+        }
+        return;
+      }
       case 'response.output_text.delta': {
         if (typeof event.delta !== 'string') throw malformed();
         if (typeof event.sequence_number === 'number' && Number.isSafeInteger(event.sequence_number)) {
@@ -109,10 +127,11 @@ export async function readResponseStream(
       case 'response.failed':
       case 'response.incomplete':
       case 'response.cancelled':
-        if (!event.response || event.response.status !== event.type.slice('response.'.length)) throw malformed(event.response);
+        if (!event.response || event.response.status !== event.type.slice('response.'.length)) throw malformed();
         return event.response;
       case 'error':
-        throw new ReviewResponseError(t('服务报告流式请求失败，请核对此轮用量。', 'The service reported a streaming failure. Check usage for this request.'), responseUsage(event.response));
+        throw new ReviewResponseError(t('服务报告流式请求失败，请核对此轮用量。', 'The service reported a streaming failure. Check usage for this request.'),
+          event.response?.status === 'failed' ? responseUsage(event.response) : null);
     }
   }
 
