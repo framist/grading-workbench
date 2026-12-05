@@ -53,10 +53,20 @@ export async function verifyPhotoImport({ browser, root, output }) {
     const outline = await page.locator('.scan-view polygon').evaluate(el => [...el.points].map(p => [p.x, p.y]));
     const expected = [[45,30],[675,30],[675,810],[45,810]];
     assert.ok(outline.every(([x,y], i) => Math.hypot(x-expected[i][0], y-expected[i][1]) < 16));
-    await button('拍摄').click();
+    const modelLoaded = page.waitForResponse(response =>
+      response.url().startsWith(root + 'assets/scanic-ml/') &&
+      response.url().endsWith('/doccornernet_lean.ort') && response.ok());
+    await Promise.all([modelLoaded, button('拍摄').click()]);
     await page.waitForFunction(() => window.testCameraTrack.readyState === 'ended');
     await button('预览校正效果').click();
     await page.locator('.scan-preview').waitFor();
+    // A missing model or incorrectly checking ML's null isValid would use the full 720 × 840 frame.
+    const previewSize = await page.locator('.scan-preview').evaluate(async image => {
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    });
+    assert.ok(Math.abs(previewSize[0] - 630) < 30 && Math.abs(previewSize[1] - 780) < 30,
+      'The captured scan should use the detected paper bounds: ' + previewSize);
     const digestPreview = async () => {
       const pixels = await page.locator('.scan-preview').evaluate(async img => {
         await img.decode();

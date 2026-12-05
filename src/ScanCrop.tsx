@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createCornerEditor, extractDocument, scanDocument, type CornerEditor, type CornerPoints } from 'scanic';
+import { version as scanModelVersion } from 'scanic-ml/package.json';
 import { snapshot } from './photoPages';
 import { t } from './i18n';
 
@@ -20,9 +21,15 @@ export function ScanCrop({ image, initialCorners, onCrop, onRetake }: {
       let corners = initialCorners;
       if (!corners) {
         try {
-          const result = await scanDocument(image, { mode: 'detect', minDetectionConfidence: 0.5 });
-          if (result.isValid && result.corners) corners = result.corners;
+          const assetBaseUrl = new URL(`assets/scanic-ml/${scanModelVersion}/`, document.baseURI).href;
+          const result = await scanDocument(image, {
+            mode: 'detect', detector: 'ml', ml: { assetBaseUrl },
+          });
+          // isValid only applies to the classical detector. ML uses success and score.
+          if (result.success && result.corners) corners = result.corners;
         } catch { /* A missed outline can be placed manually. */ }
+        if (!corners && !cancelled) setError(t('未能自动定位纸张，请手动调整四角。',
+          'Could not locate the paper automatically. Adjust the four corners manually.'));
       }
       if (cancelled) return;
       const right = image.width - 1, bottom = image.height - 1;
@@ -52,7 +59,8 @@ export function ScanCrop({ image, initialCorners, onCrop, onRetake }: {
     }
   }
   return <>
-    <p>{t('拖动四角，使边框贴合试卷边缘。', 'Drag the four corners to the edges of the paper.')}</p>
+    <p role="status">{ready ? t('拖动四角，使边框贴合试卷边缘。', 'Drag the four corners to the edges of the paper.')
+      : !error && t('正在识别纸张四角…', 'Locating the paper corners…')}</p>
     <div className="scan-crop" ref={host}/>
     {error && <p role="alert">{error}</p>}
     <div className="scan-actions">

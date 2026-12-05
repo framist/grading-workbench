@@ -8,4 +8,5 @@ test-results/
 *.pdf
 !public/demo/practice.pdf
 
+public/assets/scanic-ml/
 public/pdfjs/

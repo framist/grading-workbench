@@ -1,11 +1,11 @@
 {
   "name": "essay-grader",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/stage-pdfjs.mjs && vite --host 127.0.0.1",
-    "build": "npm run typecheck && node scripts/stage-pdfjs.mjs && vite build",
+    "dev": "node scripts/stage-browser-assets.mjs && vite --host 127.0.0.1",
+    "build": "npm run typecheck && node scripts/stage-browser-assets.mjs && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test",
     "test:browser": "node scripts/browser-check.mjs",
@@ -23,7 +23,8 @@
     "pdfjs-dist": "5.4.624",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "scanic": "1.8.0"
+    "scanic": "1.8.0",
+    "scanic-ml": "0.2.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
