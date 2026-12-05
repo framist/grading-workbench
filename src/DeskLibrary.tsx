@@ -1,7 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 import {
   ArrowDownToLine,
-  BookOpen,
   NotebookPen,
   Settings2,
   SlidersHorizontal,
@@ -14,7 +13,6 @@ interface Props extends ComponentProps<typeof Directory> {
   canEdit: boolean;
   toolsAvailable: boolean;
   onSettings(): void;
-  onHistory?(): void;
   onSetup(): void;
   onExport(): void;
   children?: ReactNode;
@@ -25,7 +23,6 @@ export function DeskLibrary({
   canEdit,
   toolsAvailable,
   onSettings,
-  onHistory,
   onSetup,
   onExport,
   children,
@@ -50,12 +47,6 @@ export function DeskLibrary({
             <SlidersHorizontal size={15} />
             {t('任务与模板', 'Task and template')}
           </button>
-          {onHistory && (
-            <button type="button" className="outline" onClick={onHistory}>
-              <BookOpen size={15} />
-              {t('历史红批对照', 'Historical markings')}
-            </button>
-          )}
           <button type="button" className="outline" disabled={!canEdit} onClick={onExport}>
             <ArrowDownToLine size={15} />
             {t('导出批次', 'Export batch')}

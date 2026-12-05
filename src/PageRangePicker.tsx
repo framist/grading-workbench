@@ -88,7 +88,7 @@ export function PageRangePicker({ children, count, current, preview, selected, p
   return (
     <fieldset className="page-range-picker" disabled={disabled}>
       <legend>{t('批阅页码', 'Pages to review')}</legend>
-      <div className="range-toolbar">
+      {count > 1 && <div className="range-toolbar">
         <div className="range-count">{t(`共 ${count} 页`, `${count} page${count === 1 ? '' : 's'}`)} · <strong aria-live="polite">{t(`已选 ${selected.length} 页`, `${selected.length} selected`)}</strong></div>
         <div className="range-shortcuts">
           <button type="button" onClick={() => {
@@ -99,8 +99,8 @@ export function PageRangePicker({ children, count, current, preview, selected, p
           <button type="button" onClick={() => setRange(pending)}>{t('全部待处理页', 'All pending pages')}</button>
           <button type="button" disabled={!selected.length} onClick={() => setRange([])}>{t('清空', 'Clear')}</button>
         </div>
-      </div>
-      <p className="range-instructions">{t('点页码选取或取消。', 'Click a page number to select or deselect it.')}<span>{t('拖动可连续选页，方向键可翻页预览。', 'Drag to select a range. Use the arrow keys to preview pages.')}</span></p>
+      </div>}
+      {count > 1 && <p className="range-instructions">{t('拖动可连续选页，方向键可预览。', 'Drag to select a range. Use arrow keys to preview.')}</p>}
       <div className="range-pages" ref={grid} onPointerDown={beginDrag} onPointerMove={moveDrag}
         onPointerUp={() => { suppressClick.current = !!drag.current?.moved; drag.current = null; }}
         onPointerCancel={() => { if (drag.current?.moved) onSelect(drag.current.base); drag.current = null; }}
@@ -131,13 +131,13 @@ export function PageRangePicker({ children, count, current, preview, selected, p
           </label>
         ))}
       </div>
-      <div className="range-viewer">
+      {count > 1 && <div className="range-viewer">
         <label>{t('预览页码', 'Preview page')} <input type="number" min={1} max={count} value={preview + 1}
           onFocus={e => e.currentTarget.select()}
           onChange={e => { const n = e.currentTarget.valueAsNumber; if (Number.isInteger(n) && n >= 1 && n <= count) onPreview(n - 1); }} /></label>
-        <span> / {count} · {t(`工作页 ${current + 1}`, `Working on page ${current + 1}`)}</span>
+        <span> / {count}</span>
         {children}
-      </div>
+      </div>}
     </fieldset>
   );
 }

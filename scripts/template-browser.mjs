@@ -261,7 +261,7 @@ async function configure(page, model, testConnection = false, entry = page, effo
   }
   if (testConnection) {
     await button(page, '测试连接').click();
-    await page.getByText(/API 可连接，当前模型可见/).waitFor();
+    await page.getByText(/已连接，可访问此模型/).waitFor();
   }
   await button(page, '在本标签页启用').click();
 }
@@ -577,7 +577,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     const singleStrip = page.getByRole('group', {name:'批阅页码',exact:true});
     assert.equal(await singleStrip.getByRole('checkbox').count(), 1);
     assert.equal(await singleStrip.getByRole('checkbox',{name:'选择第 1 页',exact:true}).isChecked(), true);
-    assert.equal(await singleStrip.getByLabel('预览页码').inputValue(), '1');
+    assert.equal(await singleStrip.getByLabel('预览页码').count(), 0);
+    assert.equal(await singleStrip.getByRole('button').count(), 0);
     await gradeSend.click({trial:true});
     await page.screenshot({path:resolve(output, 'teacher-send-desktop.png')});
     const review = {...gradeResult(confirmed), scoreLocation:practiceScoreField};
@@ -870,7 +871,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         assert.equal(await field(p, '教师资料').inputValue(), materials);
         assert.equal(await p.getByRole('checkbox',{name:/同意发送给 OpenAI/}).count(), 0);
         assert.equal(mock.audit.length, 0);
-        await p.getByRole('dialog').getByText(/^模型 .* · 推理强度 .* · 服务速度 .*Fast/).waitFor();
+        await p.getByRole('dialog').getByText(/^模型 .* · 推理强度 .* · 服务速度 快速/).waitFor();
         await sendDraft(p, mock, {model, effort:'xhigh', speed:'fast', servedTier:'fast', text: materials, result: draft});
         await button(p, '将草案放入审阅区').click();
         await field(p, '题名').fill('Teacher-approved garden');
@@ -881,7 +882,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         await pageImage.evaluate((el) => el.decode());
         await noOverflow(p);
         await p.screenshot({path:resolve(output, 'approved-whole-page-390.png')});
-        await p.getByRole('dialog').getByText(/^模型 .* · 推理强度 .* · 服务速度 .*Fast/).waitFor();
+        await p.getByRole('dialog').getByText(/^模型 .* · 推理强度 .* · 服务速度 快速/).waitFor();
         const drafted = await batchData(p,'Writing practice.pdf');
         const template = drafted.templateRuns.at(-1);
         assert.equal(template.reasoningEffort,'xhigh');
@@ -903,7 +904,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         const history = p.locator('.run-history').filter({has:summary});
         await summary.click();
         await history.locator('summary').filter({hasText:/第 1 轮/}).click();
-        for (const [label,value] of [['请求速度档','快速（Fast）'],['回包服务档','Standard']]) {
+        for (const [label,value] of [['请求速度档','快速'],['回包服务档','Standard']]) {
           const row = history.getByText(label,{exact:true}).locator('xpath=following-sibling::dd[1]');
           await row.waitFor();
           assert.equal(await row.textContent(),value);
@@ -1003,7 +1004,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     await button(page, '在本标签页启用').click();
     await button(page, '开始 AI 批阅').click();
     await approvePage({format:'essay_feedback',status:400,rejectedParam:'service_tier'});
-    await page.getByText(/OpenAI HTTP 400.*Ultrafast/).first().waitFor();
+    await page.getByText(/OpenAI HTTP 400.*超快/).first().waitFor();
     const denied = (await current()).runs.at(-1);
     assert.equal(denied.status,'failed');
     assert.equal(denied.reasoningEffort,'max');
@@ -1133,7 +1134,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.equal(await page.getByRole('checkbox',{name:/^采用分数/}).isDisabled(),true);
     assert.equal(await scorePosition(page).count(),0);
     for (const choice of await page.locator('.annotation-option input:checked:enabled').all()) await choice.uncheck();
-    await page.locator('details:not([open]) > summary').filter({hasText:'扫描质量'}).click();
+    assert.equal(await page.locator('.suggestion-pane summary').filter({hasText:'扫描质量'}).count(), 0);
     assert.equal(await page.getByRole('checkbox',{name:/验页提醒/}).count(),0);
     await button(page,'保留人工批阅').click();
     await close(page);

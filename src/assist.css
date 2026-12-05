@@ -1,9 +1,6 @@
 .rail-priority { color: var(--warn); font-weight: 700; }
 .assistant-inline { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 0 2px; }
-.assistant-inline > div { min-width: 0; }
-.assistant-inline strong, .assistant-inline small { display: block; }
-.assistant-inline strong { font-size: 13px; }
-.assistant-inline small { margin-top: 2px; color: var(--muted); font-size: 12px; }
+.assistant-inline > span { color: var(--muted); font-size: 12px; }
 .score-breakdown, .teacher-transcript { margin: 5px 0; padding: 7px 8px; border-left: 2px solid var(--line); background: var(--panel); font-size: 13px; }
 .score-breakdown ul { padding-left: 18px; margin-top: 5px; }
 .teacher-transcript { margin-top: 10px; }

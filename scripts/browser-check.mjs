@@ -285,8 +285,9 @@ async function verifyDesk(browser, root) {
   const archive=await browser.newPage();
   await listen(archive);await archive.goto(root+'demo/early-cases.html');
   await activeBatch(archive,'早期实卷案例');
-  await archive.getByRole('button',{name:'历史红批对照'}).click();
-  assert.equal(await archive.locator('.photo-pair img').count(),2);
+  await archive.locator('.paper[data-ready="true"]').waitFor();
+  assert.equal(await archive.locator('.sheet-index').innerText(),'01 / 01');
+  assert.deepEqual(await archive.getByRole('navigation',{name:'批次操作'}).getByRole('button').allTextContents(),['任务与模板','导出批次']);
   await archive.close();
   assert.equal(await score.inputValue(),'');
   const btn=(name)=>page.getByRole('button',{name,exact:true});
@@ -306,7 +307,7 @@ async function verifyDesk(browser, root) {
   await page.screenshot({path:resolve(output,'desktop.png'),fullPage:true});
   await exporter.click();
   await square(page,'dialog[open],dialog[open] button');
-  await text(page.getByRole('dialog'),'还有 5 页未确认');
+  await text(page.getByRole('dialog'),'还有 5 页待确认');
   assert.equal(await page.getByRole('button',{name:'下载 PDF'}).isEnabled(),false);
   assert.equal(await page.getByRole('button',{name:'下载套印'}).isEnabled(),false);
   await page.getByRole('button',{name:'关闭',exact:true}).click();
@@ -358,7 +359,8 @@ async function verifyDesk(browser, root) {
   assert.equal(await page.getByRole('button',{name:'下载套印'}).isEnabled(),true);
   const red=await download('下载套印','red.pdf');
   await exporter.click();
-  const calibration=await download('下载当前纸型校准页（不含原稿）','calibration.pdf');
+  await page.getByText('套印校准', {exact:true}).click();
+  const calibration=await download('下载校准页','calibration.pdf');
   assert.equal(calibration.getPageCount(),1);
   assert.deepEqual(calibration.getPage(0).getSize(),red.getPage(0).getSize());
   for(const pdf of [red,calibration]) assert.equal(pdf.catalog.getViewerPreferences()?.getPrintScaling(),'None');
@@ -418,7 +420,7 @@ async function verifyDesk(browser, root) {
   await page.mouse.click(other.x+other.width*.64,other.y+other.height*.18);
   await confirm();
   await exporter.click();
-  for (const note of ['第 2 页的裁切范围','本批纸型或方向不一','尚未指定落分位置'])
+  for (const note of ['第 2 页的纸面规格','本批纸型或方向不一','尚未指定落分位置'])
     await text(page.getByRole('dialog'),note);
   const mixedRed=await download('下载套印','mixed-red.pdf');
   await exporter.click();
@@ -434,7 +436,7 @@ async function verifyDesk(browser, root) {
   await exporter.waitFor();
   await page.locator('input[type=file]').setInputFiles({name:'duplicate-different-name.pdf',mimeType:'application/pdf',buffer:Buffer.from(synthetic)});
   await activeBatch(page,'Test');
-  await page.getByText('已打开上传批次，保留原 PDF 页序。',{exact:true}).waitFor();
+  await page.getByText('批次已导入。',{exact:true}).waitFor();
   assert.equal(await score.inputValue(),'17');
 
   const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});

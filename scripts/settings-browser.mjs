@@ -23,7 +23,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     assert.equal(await language.inputValue(),'zh');
     const layout = field('改词排版');
     assert.equal(await layout.inputValue(),'ai');
-    assert.deepEqual(await layout.getByRole('option').allTextContents(),['前端排版','AI 排版（位置和字号）']);
+    assert.deepEqual(await layout.getByRole('option').allTextContents(),['就近自动排版','由 AI 指定位置和字号']);
     await layout.focus();
     await page.keyboard.press('Home');
     assert.equal(await layout.inputValue(),'frontend');

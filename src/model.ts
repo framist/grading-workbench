@@ -22,11 +22,12 @@ export const STORE_VERSION = 1;
 export const MIN_PAGES = 1;
 export const MAX_PAGES = 120;
 export const MAX_MB = 140;
-export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '删除号', note: '文字', caret: '插入号', refine: '润色虚线' };
+export const PAGE_COMMENT_ID = 'page-comment';
+export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '删除号', note: '文字', caret: '插入号', refine: '润色虚线', comment: '总评' };
 export const BASE_TOOLS = { select: '选择', ...MARK_KINDS, score: '落分' };
 const toolNames: Record<keyof typeof BASE_TOOLS, string> = {
   select: 'Select', underline: 'Underline', circle: 'Circle', strike: 'Deletion cross',
-  note: 'Text note', caret: 'Insertion mark', refine: 'Style suggestion', score: 'Place score',
+  note: 'Text note', comment: 'Page comment', caret: 'Insertion mark', refine: 'Style suggestion', score: 'Place score',
 };
 export function toolLabel(id: keyof typeof BASE_TOOLS) {
   return t(BASE_TOOLS[id], toolNames[id]);
@@ -51,6 +52,7 @@ export function markOk(m: Mark) {
     Object.hasOwn(MARK_KINDS, m.kind) &&
     typeof m.id === 'string' &&
     !!m.id &&
+    (m.kind === 'comment' ? m.id === PAGE_COMMENT_ID && m.x < m.x2 && m.y < m.y2 : m.id !== PAGE_COMMENT_ID) &&
     [m.x, m.y, m.x2, m.y2].every(pointOk) &&
     (['label', 'note', 'excerpt'] as const).every(
       (k) => typeof m[k] === 'string' && m[k].length <= 300,
@@ -195,6 +197,13 @@ export function correctionBounds(kind: Mark['kind'], start: Point, end: Point): 
 export function correctionBounds(kind: Mark['kind'] | 'score', start: Point, end: Point) {
   if (kind === 'score') return { x: Math.min(start.x, 0.87), y: Math.min(start.y, 0.94) };
   if (kind === 'caret') return { ...start, x2: start.x, y2: start.y };
+  if (kind === 'comment') {
+    const tap = Math.hypot(end.x - start.x, end.y - start.y) < .012;
+    const width = tap ? .44 : Math.max(.12, Math.abs(end.x - start.x));
+    const height = tap ? .09 : Math.max(.035, Math.abs(end.y - start.y));
+    const x = Math.min(start.x, end.x, 1 - width), y = Math.min(start.y, end.y, 1 - height);
+    return { x, y, x2: x + width, y2: y + height };
+  }
   if (kind === 'note') {
     const x = Math.min(start.x, 0.75),
       y = Math.min(start.y, 0.94);

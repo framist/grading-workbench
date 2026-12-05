@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {assistedNew, basisFor, reviseSetup, suggestSetup, validateResult} from '../src/assistance.ts';
 import {getLocale, instructionsForLanguage, setLocale} from '../src/i18n.ts';
 import {interpretReview} from '../src/interpret.ts';
+import {drawPageComment} from '../src/pageComment.ts';
 import {layoutProofInk, PAPER_WIDTH} from '../src/inkLayout.ts';
 import {correctionPlacementHint} from '../src/reviewLabels.ts';
-import {markOk, newBatch} from '../src/model.ts';
+import {correctionBounds, markOk, newBatch, PAGE_COMMENT_ID} from '../src/model.ts';
+import {annotationRevisionContext, applyAnnotationRevision} from '../src/annotationRevision.ts';
 import {reviewInstructions, reviewSchema} from '../src/protocol.ts';
 import {ENDPOINT, gradePage, revisePageAnnotations, ReviewResponseError} from '../src/responses.ts';
 
@@ -167,7 +169,8 @@ test('grading and revision both use the chosen range and preserve historical sma
   const change = fontSize => ({id:mark.id,action:'adjust',sourceBox:null,gapX:null,labelLocation:{...label,fontSize}});
   const revise = fontSize => revisePageAnnotations('test-only',req,graded,image,{fetcher:fetchAnswer(
     () => ({changes:[change(fontSize)]}), schema => {
-      assert.deepEqual(schema.properties.changes.items.anyOf[1].properties.labelLocation.properties.fontSize,limits);
+      const adjust = schema.properties.changes.items.anyOf.find(branch => branch.properties.action.enum.includes('adjust'));
+      assert.deepEqual(adjust.properties.labelLocation.properties.fontSize,limits);
     })});
   assert.equal((await revise(24)).ink[0].mark.labelLocation.fontSize,24);
   await assert.rejects(revise(15),ReviewResponseError);
@@ -196,11 +199,13 @@ test('an inline correction over existing writing stays at its exact position and
   const preview = {...placed,teacherPlaced:true,label:{...placed.label,scale:1.1}};
   const language = getLocale();
   try {
-    for (const [locale,inlineText,movedText] of [['zh','原词所在行','教师已移动'],['en','on the same line','Teacher-placed']]) {
+    for (const [locale,inlineText,movedText] of [['zh','原词所在行','手动定位'],['en','Same line','Manually positioned']]) {
       setLocale(locale);
-      assert.ok(correctionPlacementHint(mark,placed,'pending').includes(inlineText));
-      const teacherHint = correctionPlacementHint(adjusted,preview,'pending');
-      for (const value of [movedText,'62.5%','80%','11']) assert.ok(teacherHint.includes(value));
+      assert.equal(correctionPlacementHint(mark,placed), '');
+      assert.ok(correctionPlacementHint(mark,placed,true).includes(inlineText));
+      assert.equal(correctionPlacementHint(adjusted,preview), '');
+      const teacherHint = correctionPlacementHint(adjusted,preview,true);
+      for (const value of [movedText,'11']) assert.ok(teacherHint.includes(value));
       assert.doesNotMatch(teacherHint,/AI|9\.5/);
     }
   } finally { setLocale(language); }
@@ -292,4 +297,55 @@ test('legacy marks continue to validate, while malformed persisted AI geometry c
   assert.equal(markOk({...old,labelLocation:{...stored(label),fontSize:0}}),false);
   assert.equal(markOk({...old,label:'',labelLocation:stored(label)}),false);
   assert.equal(markOk({...old,sourceBox:undefined,labelLocation:stored(label)}),false);
+});
+
+test('page comments keep their own model-selected rectangle in both review modes', () => {
+  const rect = {left:.12, top:.78, right:.72, bottom:.94};
+  const text = 'The turning point is clear. Give the last decision a concrete detail.';
+  const response = {...value(), pageComment:{...rect,text}};
+  const mark = {id:PAGE_COMMENT_ID, kind:'comment', x:rect.left, y:rect.top, x2:rect.right, y2:rect.bottom, label:text, excerpt:'', note:''};
+  for (const scoringEnabled of [true,false]) for (const proofLayout of ['frontend','ai']) {
+    const req = {...base, setup:{...base.setup,scoringEnabled}, proofLayout};
+    const schema = reviewSchema(scoringEnabled, proofLayout);
+    assert.ok(schema.required.includes('pageComment'));
+    assert.deepEqual(schema.properties.pageComment.required.sort(), ['bottom','left','right','text','top']);
+    const result = interpretReview(req, response);
+    assert.deepEqual(result.ink.at(-1).mark, mark);
+    assert.deepEqual(annotationRevisionContext(result,req).annotations.at(-1), {id:mark.id,edit:'page-comment',text,box:rect});
+    const move = {id:mark.id,action:'move-comment',box:{...rect,top:.10,bottom:.24}};
+    assert.deepEqual(applyAnnotationRevision(result, req, {changes:[move]}).at(-1).mark,{...mark,y:.10,y2:.24});
+    assert.deepEqual(result.ink.at(-1).mark,mark);
+    assert.throws(() => applyAnnotationRevision(result, req, {changes:[{...move,id:result.ink[0].mark.id}]}));
+    assert.throws(() => applyAnnotationRevision(result, {...req,privacyMasks:[{x:.2,y:.1,x2:.4,y2:.3}]}, {changes:[move]}));
+    for (const invalid of [null,{...rect,text:''},{...rect,text:'a'.repeat(301)},{...rect,text,left:-.1},{...rect,text,top:.95}]) {
+      assert.ok(!interpretReview(req,{...response,pageComment:invalid}).ink.some(item => item.mark.kind === 'comment'));
+    }
+    for (const altered of [{legible:false},{taskMatch:'uncertain'},{transcript:''}])
+      assert.ok(!interpretReview(req,{...response,...altered}).ink.some(item => item.mark.kind === 'comment'));
+    for (const setting of [{pageCommentPresent:true},{privacyMasks:[{x:.23,y:.8,x2:.3,y2:.83}]}])
+      assert.ok(!interpretReview({...req,...setting},response).ink.some(item => item.mark.kind === 'comment'));
+  }
+  for (const [a,b] of [[{x:1,y:1},{x:1,y:1}],[{x:.9,y:.6},{x:.4,y:.3}],[{x:.98,y:.99},{x:.97,y:.95}]]) {
+    assert.ok(markOk({...mark,...correctionBounds('comment',a,b)}));
+  }
+});
+
+test('long page comments wrap in the selected box without dropping their ending', () => {
+  const text = '段落开头清楚，结尾可以回应开头。\n' + 'Strengthen the final detail. '.repeat(6) + 'VeryLongUnbrokenWordForWrapping. 完';
+  for (const [width,height] of [[95,40],[240,120]]) {
+    let scale = 1;
+    const rows = [];
+    const ctx = {
+      measureText: line => ({width: Array.from(line).length*7}),
+      beginPath() {}, rect() {}, clip() {}, scale(x) { scale=x; },
+      fillText(line,x,y) {
+        assert.ok((x + this.measureText(line).width)*scale <= width);
+        assert.ok(y*scale < height);
+        rows.push(line);
+      },
+    };
+    drawPageComment(ctx,text,width,height);
+    assert.ok(rows.length>1);
+    assert.equal(rows.join('').replace(/\s/g,''),text.replace(/\s/g,''));
+  }
 });

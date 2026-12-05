@@ -38,5 +38,4 @@
 @media (max-width: 780px), (pointer: coarse) {
   .range-page, .range-shortcuts button { min-height: 44px; min-width: 44px; }
   .range-pages { max-height: min(31dvh, 244px); }
-  .range-instructions span { display: none; }
 }

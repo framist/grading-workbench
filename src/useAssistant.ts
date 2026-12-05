@@ -247,6 +247,7 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
           const surface = inspectSpot ? await getInkSurface(doc.pdf, page).catch(() => null) : null;
           signal.throwIfAborted();
           const req = {
+            pageCommentPresent: page.marks.some(mark => mark.kind === 'comment'),
             scorePaper: surface ? { surface, marks:page.marks } : undefined,
             version: 1 as const,
             proofLayout, correctionFontRange,

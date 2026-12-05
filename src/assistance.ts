@@ -357,7 +357,7 @@ export function gateMessage(b: Batch, p: Page, queueActive = false) {
   if (!contextDecision(b, p))
     return queueActive && ['queued', 'running'].includes(j?.status ?? '')
       ? displaySystemMessage('本页建议仍在生成中。可以等候，也可选择保留人工批阅。')
-      : displaySystemMessage('请在「本页建议」中采用、退回建议，或选择保留人工批阅。');
+      : displaySystemMessage('先处理本页建议，或选择人工批阅。');
   return '';
 }
 export function onlyUnreviewed(b: Batch) {
@@ -555,6 +555,8 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
       result.ink.length <= 100 &&
       new Set(result.ink.map((e) => e?.mark?.id)).size === result.ink.length &&
       result.ink.every((e) => markOk(e.mark) && validText(e.reason, 350) &&
+        (e.mark.kind !== 'comment' || (result.taskMatch === 'match' && !!e.mark.label.trim() &&
+          !touchesPrivacyMask(e.mark, request.privacyMasks))) &&
         (!e.mark.labelLocation || !touchesPrivacyMask(e.mark.labelLocation, request.privacyMasks))) &&
       (remote || request.kind === 'demo' || !result.ink.length),
     displaySystemMessage('批注格式无效。'),

@@ -19,5 +19,5 @@ export function writeProofLayout(value: ProofLayout) {
 }
 
 export function proofLayoutLabel(layout: ProofLayout) {
-  return layout === 'ai' ? t('AI 排版（位置和字号）', 'AI layout (position and font size)') : t('前端排版', 'Local layout');
+  return layout === 'ai' ? t('由 AI 指定位置和字号', 'Use AI position and size') : t('就近自动排版', 'Fit near the word');
 }

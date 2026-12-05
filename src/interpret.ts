@@ -7,7 +7,7 @@ import type {
   Mark,
   Region,
 } from './provider-contract';
-import { scoreOk, touchesPrivacyMask } from './model.ts';
+import { PAGE_COMMENT_ID, pointOk, scoreOk, touchesPrivacyMask } from './model.ts';
 import { DEFAULT_CORRECTION_RANGE } from './correctionFont.ts';
 import { validLabelLocation } from './labelGeometry.ts';
 import { fitScoreLocation } from './scorePlacement.ts';
@@ -33,6 +33,14 @@ export function pageBox(c: ObjectValue): Region | null {
   const width = right - left, height = bottom - top;
   if (width < 0.006 || width > 0.8 || height < 0.004 || height > 0.09) return null;
   return { x: left, x2: right, y: top, y2: bottom };
+}
+
+export function readCommentBox(value: unknown, masks?: readonly Region[]): Region | null {
+  if (!object(value)) return null;
+  const {left:x, top:y, right:x2, bottom:y2} = value;
+  if (!pointOk(x) || !pointOk(y) || !pointOk(x2) || !pointOk(y2) || x2 - x < .08 || y2 - y < .02) return null;
+  const region = {x, y, x2, y2};
+  return touchesPrivacyMask(region, masks) ? null : region;
 }
 
 export function readLabelLocation(value: unknown, masks?: readonly Region[], range = DEFAULT_CORRECTION_RANGE):
@@ -289,6 +297,15 @@ export function interpretReview(
     notes.splice(10);
   } else {
     ink.push(...proposals.values());
+  }
+
+  const comment = v.pageComment;
+  if (!req.pageCommentPresent && readable && !removedPrint && ink.length < 100 && object(comment) && str(comment.text, 300) && comment.text.trim()) {
+    const box = readCommentBox(comment, req.privacyMasks);
+    if (box) ink.push({
+      mark: {id:PAGE_COMMENT_ID, kind:'comment', ...box, label:comment.text.trim(), excerpt:'', note:''},
+      reason:'',
+    });
   }
 
   if (!readable) addNote(displaySystemMessage('缺少可核对的学生作答，请人工复核或重扫。'));

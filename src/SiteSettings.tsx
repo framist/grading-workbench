@@ -53,14 +53,11 @@ export function SiteSettings({ config, correctionFontRange, onFontRangeChange, p
             describedBy={queueActive ? 'settings-current-queue' : undefined} />
           <div className="settings-proof-layout">
             <label htmlFor="site-proof-layout">{t('改词排版', 'Correction layout')}</label>
-            <select id="site-proof-layout" value={proofLayout} aria-describedby="proof-layout-hint"
+            <select id="site-proof-layout" value={proofLayout}
               onChange={event => onProofLayoutChange(normalizeProofLayout(event.currentTarget.value))}>
               <option value="frontend">{proofLayoutLabel('frontend')}</option>
               <option value="ai">{proofLayoutLabel('ai')}</option>
             </select>
-            <small id="proof-layout-hint">{proofLayout === 'ai'
-              ? t('下次批阅按 AI 给的位置和字号落笔，即使与原字重叠。', 'Future reviews use the exact position and size supplied by AI, including overlaps with the original writing.')
-              : t('工作台优先在原词附近落笔，可轻微覆盖笔迹；密到看不清时再用页边。', 'The workbench writes near the word, allowing a little overlap. Crowded lines can use the margin.')}</small>
           </div>
           <fieldset className="settings-font-range">
             <legend>{t('改词字号（磅）', 'Correction font size (pt)')}</legend>
@@ -72,7 +69,7 @@ export function SiteSettings({ config, correctionFontRange, onFontRangeChange, p
           <div className="settings-review-rounds">
             <NumberSlider label={t('AI 批注复核轮数', 'AI annotation review rounds')}
               min={0} max={MAX_REVIEW_ROUNDS} value={reviewRounds} onChange={onReviewRoundsChange} describedBy="review-rounds-hint" />
-            <small id="review-rounds-hint">{t('每轮将已遮挡的整页批注图发给 AI 检查重叠和偏移，额外按用量计费。设为 0 可关闭。', 'Each round sends the redacted, annotated page to the AI to check overlaps and alignment. Additional usage charges apply. Choose 0 to turn it off.')}</small>
+            <small id="review-rounds-hint">{t('每轮发送带批注的卷面检查位置，单独计费。0 轮关闭。', 'Each round sends the annotated page to check placement and incurs a separate charge. Set to 0 to turn off.')}</small>
           </div>
         </div>
         {queueActive && <p id="settings-current-queue" className="assist-hint">

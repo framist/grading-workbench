@@ -151,7 +151,7 @@ export function useDesk() {
     void operation(t('正在核对上传的 PDF…', 'Checking uploaded PDF…'), async () => {
       if (file.size > 140 * 1024 * 1024 || !file.size) throw new Error(t('请选择不超过 140 MB 的 PDF。', 'Choose a PDF of up to 140 MB.'));
       await open(await digest(await file.arrayBuffer()), file);
-      notify(t('已打开上传批次，保留原 PDF 页序。', 'Uploaded batch opened in its original page order.'));
+      notify(t('批次已导入。', 'Batch imported.'));
     });
   }
   function choose(page: number) {

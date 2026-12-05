@@ -26,6 +26,7 @@ function describeUsage(run: Run) {
 export function RunHistory({ batch, index, active }: { batch: Batch; index: number; active: boolean }) {
   const scoring = batch.setup.scoringEnabled !== false;
   const runs = (batch.runs ?? []).filter((r) => r.basis.sourceIndex === index);
+  if (!runs.length) return null;
   const amounts = runs.flatMap(r => {
     const totals = reviewTotals(r.usage ?? r.result?.usage,r.visualReviews ?? []);
     return totals.priced ? [totals.nanoUSD] : [];
@@ -41,7 +42,6 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
   return (
     <details className="run-history">
       <summary>{t(`模型批阅记录 · ${runs.length} 轮`, `Model review history · ${runs.length} run${runs.length === 1 ? '' : 's'}`)}</summary>
-      {!runs.length && <p>{t("本页尚无模型调用记录。", "No model requests for this page.")}</p>}
       {runs.length > 1 && <p>{t('本页已知费用小计（USD）', 'Known page subtotal (USD)')} {amounts.length
         ? formatUSD(amounts.reduce((sum, n) => sum + n, 0)) : t("未能估算", "Estimate unavailable")} · {t(`已估算 ${amounts.length} / ${runs.length} 轮`, `Estimates for ${amounts.length} / ${runs.length} runs`)}</p>}
       {runs.map((r, i) => (

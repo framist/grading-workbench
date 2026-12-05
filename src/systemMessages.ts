@@ -15,6 +15,7 @@ export const englishMessages: Record<string, string> = {
   "当前页已变更，不能排队。": "This page changed and cannot be queued.",
   "该页在等待时被编辑，未覆盖新的教师版本。": "This page was edited while waiting. Your changes were kept.",
   "配置、几何或教师记录已更新，生成新建议后再采用。": "The settings, page geometry or teacher record changed. Generate a new review.",
+  "先处理本页建议，或选择人工批阅。": "Review this page’s suggestions or choose manual review.",
   "先在「任务与模板」确认本批任务。": "Confirm this batch in Task and template first.",
   "本页建议仍在生成中。可以等候，也可选择保留人工批阅。": "This review is still being generated. Wait or keep your own review.",
   "请在「本页建议」中采用、退回建议，或选择保留人工批阅。": "Under Page suggestions, apply or return the suggestions, or keep your own review.",

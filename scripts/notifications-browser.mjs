@@ -21,7 +21,7 @@ export async function verifyNotifications({browser,root}) {
     const notice=page.locator('.toast').filter({has:close});
     async function showSuccess() {
       await page.locator('input[type=file]').setInputFiles(upload);
-      const message='已打开上传批次，保留原 PDF 页序。';
+      const message='批次已导入。';
       await Promise.all([
         notice.getByText(message,{exact:true}).waitFor(),
         page.locator('[role="status"][aria-live="polite"]').filter({hasText:message}).waitFor({state:'attached'}),

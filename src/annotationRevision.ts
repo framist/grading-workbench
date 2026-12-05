@@ -1,5 +1,5 @@
 import { t } from './i18n.ts';
-import { pageBox, markPosition, readLabelLocation } from './interpret.ts';
+import { pageBox, markPosition, readCommentBox, readLabelLocation } from './interpret.ts';
 import { touchesPrivacyMask } from './model.ts';
 import type { AssistanceRequest, AssistanceResult, InkSuggestion, Mark, Region } from './provider-contract';
 
@@ -28,6 +28,7 @@ function sourceFootprint(mark:Mark, box:Region) {
 export function annotationRevisionContext(previous:AssistanceResult, req:AssistanceRequest) {
   const lines = previous.transcript?.text.split('\n') ?? [];
   const annotations = previous.ink.map(({mark}) => {
+    if (mark.kind === 'comment') return {id:mark.id, edit:'page-comment', text:mark.label, box:wireBox(mark)};
     const line = Number(/^ai-(\d+)-/.exec(mark.id)?.[1]);
     if (!mark.sourceBox || !mark.excerpt || !Number.isInteger(line) ||
         !lines[line-1]?.includes(mark.excerpt) || mark.teacherLabel || mark.teacherStrokeOffset ||
@@ -54,6 +55,12 @@ export function applyAnnotationRevision(previous:AssistanceResult, req:Assistanc
     seen.add(change.id);
     if (change.action === 'remove' && Object.keys(change).length === 2) {
       existing.delete(change.id);
+      continue;
+    }
+    if (change.action === 'move-comment') {
+      const box = readCommentBox(change.box, req.privacyMasks);
+      if (item.mark.kind !== 'comment' || !box || Object.keys(change).length !== 3) throw invalid();
+      existing.set(change.id, {...item, mark:{...item.mark, ...box}});
       continue;
     }
     if (change.action !== 'adjust' || Object.keys(change).length !== 5 || !item.mark.sourceBox) throw invalid();

@@ -39,6 +39,8 @@ export async function verifyRevisions({browser,origin,root}) {
     try {
       const page=await ctx.newPage();
       const transport=await mockTransport(ctx,origin,{singlePass:false});
+      const pageComment = {text:'The ending connects back to the garden.',left:.12,top:.79,right:.51,bottom:.85};
+      const newCommentBox = {left:.54,top:.88,right:.94,bottom:.95};
       let original, lastLocation;
       const images=[], hashes=[];
       await ctx.route('https://api.openai.com/v1/responses',async route => {
@@ -55,7 +57,10 @@ export async function verifyRevisions({browser,origin,root}) {
         assert.ok(images.length<expectedPasses,'Unexpected additional visual review');
         const {annotations}=JSON.parse(text.text);
         const target=annotations.find(a=>a.quote==='bring');
-        assert.ok(target && annotations.length===3);
+        const comment = annotations.find(a=>a.edit==='page-comment');
+        assert.ok(target && comment && annotations.length===4);
+        assert.equal(comment.text,pageComment.text);
+        if (images.length) assert.deepEqual(comment.box,newCommentBox);
         if(lastLocation) assert.deepEqual(target.labelLocation,lastLocation,'Each round receives the preceding revised proposal');
         const imageHash=hash(image.image_url);
         assert.ok(imageHash!==hash(original) && !hashes.includes(imageHash),'Every pass must receive the updated annotation composite');
@@ -65,11 +70,12 @@ export async function verifyRevisions({browser,origin,root}) {
           return route.fulfill({json:{status:'cancelled',model:body.model,service_tier:'default',usage}});
         lastLocation=destinations[images.length-1];
         const changes=unchanged ? [] : [{id:target.id,action:'adjust',sourceBox:null,gapX:null,labelLocation:lastLocation}];
+        if (!unchanged && images.length === 1) changes.push({id:comment.id,action:'move-comment',box:newCommentBox});
         return route.fulfill({json:{status:'completed',model:body.model,service_tier:'default',
           usage,
           output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({changes})}]}]}});
       });
-      await prepareReview(page,transport,root,rounds);
+      await prepareReview(page,transport,root,rounds,pageComment);
       transport.assertClean();
       const batch=await batchData(page,'Move ink.pdf');
       const run=batch.runs.at(-1), passes=run.visualReviews;
@@ -84,11 +90,19 @@ export async function verifyRevisions({browser,origin,root}) {
         assert.equal(passes[i].sent,true);
         assert.equal(passes[i].usage.input,111+i);
         const measured=await inspectProof(page,image,destinations[i-1]);
+        const commentBox = i ? newCommentBox : pageComment;
+        const composite = await inspectProof(page,image,commentBox);
+        const rawComment = await inspectProof(page,original,commentBox);
+        assert.ok(composite.labelRed > rawComment.labelRed + 20,'The actual outgoing image must contain the page comment at its proposed position');
         assert.deepEqual(measured.size,raw.size);
         assert.ok(raw.maskMax<10 && measured.maskMax<10,'Redaction must remain opaque in every outgoing image');
         assert.ok(measured.red>raw.red+30,'Proof must contain visible red annotations');
         if(i) assert.ok(measured.labelRed>20,'The previous correction must appear at its new position in the next JPEG');
       }
+      const comment = batch.pages[0].marks.find(mark=>mark.kind==='comment');
+      assert.equal(comment.label,pageComment.text);
+      assert.equal(comment.x,unchanged ? pageComment.left : newCommentBox.left);
+      assert.equal(comment.y,unchanged ? pageComment.top : newCommentBox.top);
       const accepted=batch.pages[0].marks.find(mark=>mark.excerpt==='bring');
       assert.deepEqual(accepted,run.result.ink.find(s=>s.mark.id===accepted.id).mark);
       assert.equal(accepted.labelLocation.side,unchanged?'inline':'above');

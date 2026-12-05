@@ -39,6 +39,7 @@
 .tpl-source, .tpl-work, .tpl-criterion-head > *, .tpl-layout > * { min-width: 0 }
 .tpl-work, .tpl-review, .tpl-send { display: grid; gap: 12px; align-content: start }
 .tpl-source { display: grid; gap: 7px }
+.tpl-work:only-child { grid-column: 1 / -1 }
 .tpl-section-head, .tpl-footer, .tpl-actions {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }

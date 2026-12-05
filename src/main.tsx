@@ -25,7 +25,7 @@ import { readCorrectionFontRange, saveCorrectionFontRange } from './correctionFo
 import { readProofLayout, writeProofLayout } from './proofLayout';
 import { readReviewRounds, writeReviewRounds } from './reviewRounds';
 import { MobileDeskNav } from './MobileDeskNav';
-import { assetUrl, builtin, builtinDisplay } from './catalog';
+import { builtin, builtinDisplay } from './catalog';
 import { useDesk } from './useDesk';
 import { useAssistant } from './useAssistant';
 import { ConnectionPanel, ReviewRequestPanel } from './ApiPanels';
@@ -39,6 +39,8 @@ import { queueCaption, QueueAnnouncement, ReviewQueuePanel } from './ReviewQueue
 import {
   approved,
   BASE_TOOLS,
+  PAGE_COMMENT_ID,
+  touchesPrivacyMask,
   toolLabel,
   correctionBounds,
   displayAngle,
@@ -71,7 +73,6 @@ type Dialog =
   | 'review-pages'
   | 'coordinates'
   | 'export'
-  | 'reference'
   | 'manage'
   | null;
 const millimetres = (points: number) => (points * 25.4 / 72).toLocaleString(getLocale(), {maximumFractionDigits: 1});
@@ -224,15 +225,35 @@ function App() {
       return next;
     });
   }
+  function editPageComment() {
+    setSelection(PAGE_COMMENT_ID);
+    setTool('select');
+    setScreen('review');
+    requestAnimationFrame(() => document.getElementById('page-comment-text')?.focus());
+  }
   function addMark(m: Mark) {
+    if (m.kind === 'comment' && p) {
+      if (p.marks.some(mark => mark.kind === 'comment')) {
+        editPageComment();
+        return true;
+      }
+      if (touchesPrivacyMask(m, p.privacyMasks)) {
+        notify(t('请在遮挡区外放置总评。', 'Place the page comment outside redacted areas.'), true);
+        return false;
+      }
+      m = { ...m, id: PAGE_COMMENT_ID };
+    }
     if (!p || p.marks.length >= 100) {
       notify(t('每页最多可添加 100 条纸面批注。', 'Each page can have up to 100 ink annotations.'), true);
-      return;
+      return false;
     }
-    if (change({ marks: [...p.marks, m] })) {
+    if (!change({ marks: [...p.marks, m] })) return false;
+    if (m.kind === 'comment') editPageComment();
+    else {
       setSelection(m.id);
       if (m.kind === 'note' || (m.kind === 'caret' && !m.label)) setScreen('review');
     }
+    return true;
   }
   function settings(thenReview = false) {
     setAfterSetup(thenReview);
@@ -272,10 +293,9 @@ function App() {
   function nextStep() {
     if (!batch || !p) return null;
     if (n === batch.pages.length)
-      return { status: confirmedLabel, label: t('导出已确认批次', 'Export confirmed batch'), act: startExport };
+      return { label: t('导出已确认批次', 'Export confirmed batch'), act: startExport };
     if (!batch.setup.confirmed)
       return {
-        status: t('任务与模板待确认', 'Task and template need confirmation'),
         label: batch.kind === 'upload' ? t('设置任务与模板', 'Set up task and template') : t('查看固定任务草案', 'View sample task draft'),
         act: () => settings(),
       };
@@ -287,7 +307,6 @@ function App() {
       };
     if (approved(p, batch))
       return {
-        status: t(`已确认 ${n} / ${batch.pages.length} 页`, `Confirmed ${n} of ${batch.pages.length} ${batch.pages.length === 1 ? 'page' : 'pages'}`),
         label: t('前往待复核页', 'Go to next page for review'),
         act: nextReview,
       };
@@ -295,7 +314,7 @@ function App() {
       p.aid.decision?.contextRevision === batch.setup.revision &&
       (!job || p.aid.decision.attemptId === job.basis.attemptId || job.status === 'stale')
     )
-      return { status: t(`第 ${index + 1} 页待教师确认`, `Page ${index + 1} awaits teacher confirmation`), label: t('核对本页记录', 'Review this page'), act: openReviewForm };
+      return { label: t('核对本页记录', 'Review this page'), act: openReviewForm };
     if (job?.status === 'ready' && job.result?.taskMatch && job.result.taskMatch !== 'match') {
       return {
         status: job.result.taskMatch === 'mismatch' ? t(`第 ${index + 1} 页与批次任务不匹配`, `Page ${index + 1} does not match the batch task`) : t(`第 ${index + 1} 页的题目待核对`, `Check the task on page ${index + 1}`),
@@ -305,11 +324,11 @@ function App() {
     }
     if (job?.status === 'ready' || job?.status === 'failed')
       return {
-        status: job.status === 'ready' ? t(`第 ${index + 1} 页建议已就绪`, `Suggestions ready for page ${index + 1}`) : t('本页批阅未完成', 'Grading is incomplete for this page'),
+        status: job.status === 'failed' ? t('本页批阅失败', 'Grading failed for this page') : undefined,
         label: job.status === 'ready' ? t('复核批阅建议', 'Review suggestions') : t('查看失败原因', 'View error details'),
         act: () => setModal('assist'),
       };
-    return { status: t('任务与模板已确认', 'Task and template confirmed'), label: t('开始 AI 批阅', 'Start AI grading'), act: beginReview };
+    return { label: t('开始 AI 批阅', 'Start AI grading'), act: beginReview };
   }
   const step = nextStep();
   const queuePanel = ai.queue && <ReviewQueuePanel queue={ai.queue} parallelism={ai.parallelism}
@@ -398,7 +417,6 @@ function App() {
             setAfterConnect(null);
             setModal('site-settings');
           }}
-          onHistory={session && builtin(session.key) && batch?.kind === 'photo' ? () => setModal('reference') : undefined}
           onSetup={() => settings()}
           onExport={startExport}
         >
@@ -434,7 +452,6 @@ function App() {
                     <h2 title={batch.fileName}>
                       {displayName}
                     </h2>
-                    <small>{t('扫描原稿', 'Original scan')}</small>
                   </div>
                 </div>
                 <div className="sheet-controls">
@@ -489,6 +506,10 @@ function App() {
                           aria-label={label}
                           title={id==='select' ? t('选择并拖动纸面批注','Select and drag annotations on the page') : label}
                           onClick={() => {
+                            if (id === 'comment' && p.marks.some(m => m.kind === 'comment')) {
+                              editPageComment();
+                              return;
+                            }
                             setTool(id as Tool);
                             setSelection(null);
                           }}
@@ -568,13 +589,10 @@ function App() {
               />
               <div className="stage-foot">
                 <span>
-                  <span className="status-dot" /> {t(`原始页序 · 第 ${index + 1} 页`, `Original page order · page ${index + 1}`)}
-                </span>
-                <span>
                   {batch.kind === 'photo'
-                    ? t('照片比例 · 未标定纸张尺寸', 'Photo proportions · paper size unknown')
-                    : `${millimetres(displaySize(p).width)} × ${millimetres(displaySize(p).height)} mm`}{' '}
-                  · {displayAngle(p)}°
+                    ? t('照片原始比例', 'Original photo proportions')
+                    : `${millimetres(displaySize(p).width)} × ${millimetres(displaySize(p).height)} mm`}
+                  {displayAngle(p) !== 0 && ` · ${displayAngle(p)}°`}
                 </span>
               </div>
               {step && (
@@ -599,7 +617,7 @@ function App() {
                     <Sparkles size={20} aria-hidden="true" />
                     <h2>{t('AI 助手', 'AI assistant')}</h2>
                   </div>
-                  <span role="status">{step.status}</span>
+                  {step.status && <span role="status">{step.status}</span>}
                   {step.act !== openReviewForm && (!batch.setup.confirmed || approved(p, batch)) && (
                     <button
                       type="button"
@@ -674,7 +692,7 @@ function App() {
         >
           <p>
             {t(`将清除「${builtIn ? displayName : batch.fileName}」在本浏览器的分数、批注和模型记录。`, `This clears the scores, annotations and model runs for “${builtIn ? displayName : batch.fileName}” in this browser.`)}
-            {builtin(session.key) ? t('重新打开时将从内置原稿开始。', 'Reopening the batch starts from the built-in original.') : t('本机原文件保留。', 'The original file on your device will be kept.')}{t('其他批次的进度保留。', ' Other batches keep their progress.')}
+            {builtin(session.key) ? t('重新打开时将从内置原稿开始。', 'Reopening the batch starts from the built-in original.') : t('本机原文件保留。', 'The original file on your device will be kept.')}
           </p>
           <footer className="assist-actions">
             <button autoFocus className="outline" onClick={() => setModal(null)}>
@@ -690,22 +708,6 @@ function App() {
               {builtin(session.key) ? t('确认重置工作副本', 'Reset working copy') : t('确认删除批次', 'Delete batch')}
             </button>
           </footer>
-        </Modal>
-      )}
-      {modal === 'reference' && batch?.kind === 'photo' && (
-        <Modal name={t('早期 AI 批注 · 历史对照', 'Earlier AI annotations')} wide onClose={() => setModal(null)}>
-          <p>{t('同一张脱敏原稿的早期红批。历史图片仅在此对照，不参与本次输入或教师记录。', 'Earlier feedback on this anonymized page. These images are for comparison only and are excluded from the AI input and teacher record.')}</p>
-          <div className="photo-pair">
-            {[
-              ['case-a-source.jpg', t('脱敏原稿', 'Anonymized original')],
-              ['case-a-sol.jpg', t('早期 AI 批注', 'Earlier AI annotations')],
-            ].map(([src, label]) => (
-              <figure key={src}>
-                <figcaption>{label}</figcaption>
-                <img src={assetUrl(src)} alt={label} width={1536} height={2048} />
-              </figure>
-            ))}
-          </div>
         </Modal>
       )}
       {modal === 'site-settings' && (
@@ -797,11 +799,7 @@ function App() {
               queue={ai.progress}
               onRun={() => void ai.run()}
               onStop={ai.stop}
-              onDecide={(status, options) => {
-                const saved = commit((b) => decide(b, index, status, options));
-                if (saved) notify(t('已登记教师决定。', 'Teacher decision saved.'));
-                return saved;
-              }}
+              onDecide={(status, options) => commit(b => decide(b, index, status, options))}
               onAdoptAll={adoptAllSuggestions}
               onPrev={() => choose(index - 1)}
               onNext={() => choose(index + 1)}
@@ -819,7 +817,7 @@ function App() {
         <Modal name={t('导出批次', 'Export batch')} onClose={() => setModal(null)}>
           {exportTodo.length > 0 ? (
             <div>
-              <p className="modal-warn action-hint" id="export-help"><span className="marker-text">{t(`还有 ${exportTodo.length} 页未确认。完成复核后才能导出。`, `${exportTodo.length} ${exportTodo.length === 1 ? "page still needs" : "pages still need"} confirmation. Finish reviewing before exporting.`)}</span></p>
+              <p className="modal-warn action-hint" id="export-help"><span className="marker-text">{t(`导出前还有 ${exportTodo.length} 页待确认。`, `${exportTodo.length} ${exportTodo.length === 1 ? "page still needs" : "pages still need"} confirmation before export.`)}</span></p>
               <button className="outline compact" type="button" onClick={() => reviewForExport(exportTodo[0])}>
                 {t(`去复核第 ${exportTodo[0].sourceIndex + 1} 页`, `Review page ${exportTodo[0].sourceIndex + 1}`)}
               </button>
@@ -835,7 +833,7 @@ function App() {
             <FileText size={22} />
             <div>
               <strong>{t('带批注的扫描件', 'Annotated scans')}</strong>
-              <small>{t('扫描内容和红笔标记合并，供留档和屏幕检查。', 'Combines each scan with its ink marks for viewing or archiving.')}</small>
+              <small>{t('原卷和批注合并为一个 PDF。', 'Original pages and annotations in one PDF.')}</small>
             </div>
             <button
               type="button"
@@ -850,7 +848,7 @@ function App() {
             <Layers3 size={22} />
             <div>
               <strong>{t('红色套印层', 'Ink overlay')}</strong>
-              <small>{t('按每页显示尺寸导出透明 PDF，只保留纸面上的红笔。', 'A transparent PDF of the ink marks at each page’s displayed size.')}</small>
+              <small>{t('透明 PDF，用于在原卷上打印红笔。', 'A transparent PDF for printing marks onto the original pages.')}</small>
             </div>
             <button
               type="button"
@@ -862,25 +860,25 @@ function App() {
             </button>
           </div>
           {batch.kind === 'photo' && (
-            <p className="modal-warn">{t('照片按原图比例导出，原纸尺寸未知。实体套印前建议对照原纸测量。', 'The photo retains its original proportions. Its physical size is unknown. Measure the original paper before overprinting.')}</p>
+            <p className="modal-warn">{t('原纸尺寸未知，套印前请测量原纸。', 'Measure the original sheet before overprinting this photo.')}</p>
           )}
           {batch.kind !== 'photo' && nonstandardPage && (
             <p className="modal-warn">
-              {t(`第 ${nonstandardPage.sourceIndex + 1} 页的裁切范围、原点或尺寸单位与标准纸面不同。红笔按可见区域导出，实体套印前建议核对边距和偏移。`, `Page ${nonstandardPage.sourceIndex + 1} uses a nonstandard crop, origin or unit. Its ink follows the visible area. Check margins and alignment before overprinting.`)}
+              {t(`第 ${nonstandardPage.sourceIndex + 1} 页的纸面规格特殊，套印前请核对边距。`, `Page ${nonstandardPage.sourceIndex + 1} has nonstandard page geometry. Check its margins before overprinting.`)}
             </p>
           )}
           {!!mixedIssues && (
-            <p className="modal-warn">{t('本批纸型或方向不一，PDF 保留各页尺寸。实体套印时建议按纸型和进纸方向分组打印。', 'The pages have different sizes or orientations. The PDF preserves each page size. For overprinting, group pages by paper size and feed direction.')}</p>
+            <p className="modal-warn">{t('本批纸型或方向不一，套印时请分组打印。', 'Group pages by paper size and orientation when overprinting.')}</p>
           )}
-          {missingScoreSpot && <p>{t('有些已评分的页尚未指定落分位置，这些页只导出已有的纸面批注。', 'Some scores have no position on the page. Only existing ink marks will appear on those pages.')}</p>}
+          {missingScoreSpot && <p>{t('部分分数尚未指定落分位置，导出的卷面将省略这些分数。', 'Scores without a position on the page will be omitted from the PDF.')}</p>}
           {batch.kind !== 'photo' && p?.meta.printSafe && (
-            <div className="calibration-note">
-              <strong>{t('首次套印建议', 'First-time overprinting')}</strong>
-              <p>{t('打印时选「实际大小（100%）」。可用同纸型废纸试印校准页，检查缩放、偏移和进纸方向。', 'Print at actual size (100%). You can use scrap paper of the same size to check scale, alignment and feed direction.')}</p>
+            <details className="calibration-note">
+              <summary>{t('套印校准', 'Overprint calibration')}</summary>
+              <p>{t('用同纸型废纸按 100% 实际大小试印，核对红笔位置。', 'Print the calibration sheet at 100% on scrap paper of the same size to check alignment.')}</p>
               <button className="outline compact" type="button" onClick={getCalibration}>
-                {t('下载当前纸型校准页（不含原稿）', 'Download calibration sheet (no original scan)')}
+                {t('下载校准页', 'Download calibration sheet')}
               </button>
-            </div>
+            </details>
           )}
         </Modal>
       )}
@@ -906,7 +904,7 @@ function App() {
                 notify(t('起点和终点太近，请拉开纸面坐标。', 'The start and end points are too close. Move them farther apart.'), true);
                 return;
               }
-              addMark({
+              const added = addMark({
                 id: crypto.randomUUID(),
                 kind: entry.kind,
                 ...bounds,
@@ -914,6 +912,7 @@ function App() {
                 note: '',
                 excerpt: '',
               });
+              if (!added) return;
               setModal(null);
               setTool('select');
             }}

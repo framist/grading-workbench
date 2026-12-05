@@ -69,7 +69,7 @@ export interface ScanReport {
 }
 export interface Mark extends Region {
   id: string;
-  kind: 'underline' | 'strike' | 'circle' | 'note' | 'caret' | 'refine';
+  kind: 'underline' | 'strike' | 'circle' | 'note' | 'comment' | 'caret' | 'refine';
   /** Verified bounds of the original word(s), in the displayed page orientation. */
   sourceBox?: Region;
   /** Writable box on the oriented page. Null omits the paper label. Absent uses local layout. */
@@ -113,6 +113,8 @@ export interface AssistanceRequest {
   kind: 'demo' | 'photo' | 'upload';
   /** Local-only mask geometry for rejecting unsupported paper marks. */
   privacyMasks?: readonly Region[];
+  /** Preserve a teacher's existing page comment on later reviews. */
+  pageCommentPresent?: boolean;
   /** Local paper pixels and reserved marks. Never part of the provider payload or saved runs. */
   scorePaper?: import('./scorePlacement').ScorePaper;
   setup: Setup;

@@ -33,7 +33,7 @@ const editorMessages = {
   sourceScan: () => t('纸面检查失败，可换页或使用教师资料。', 'Page inspection failed. Choose another page or use teacher materials.'),
   pageScan: () => t('此页检查失败，可换页或使用教师资料。', 'This page could not be checked. Choose another page or use teacher materials.'),
   restored: () => t('上次 AI 草案已撤回，已恢复此前的审阅内容。', 'The last AI draft was withdrawn. Your previous draft has been restored.'),
-  adopted: () => t('草案已放入审阅区，可直接调整。', 'The draft is ready to edit.'),
+  adopted: () => t('草案已载入。', 'Draft loaded.'),
   kept: () => t('已保留原任务。', 'Original task kept.'),
   cancelled: () => t('已取消起草。', 'Drafting cancelled.'),
   missingTask: () => t('题名或题干待补，请在任务草案中填写。', 'Enter a title and the full prompt in the task draft.'),
@@ -328,7 +328,7 @@ function TemplateEditor({
         <div>
           <span className="tpl-tag">{statusTag}</span>
           <h3>
-            {origin === 'manual' && !draft.title ? t('为这批卷子准备任务', 'Set up this batch task') : draft.title || t('审阅本批任务', 'Review batch task')}
+            {origin === 'manual' && !draft.title ? t('新建批次任务', 'New batch task') : draft.title || t('审阅本批任务', 'Review batch task')}
           </h3>
         </div>
         <div className="tpl-intro-tools">
@@ -357,9 +357,9 @@ function TemplateEditor({
       </div>
 
       <p className="tpl-caption">
-        {!scoring && t('本批次仅转写和批注，已有分数留存本机，导出时隐藏。', 'This batch includes transcription and annotations only. Existing scores stay on this device and are hidden in exports.')}
+        {!scoring && t('导出时隐藏分数。', 'Scores are hidden in exports.')}
         {batch.setup.confirmed && scoring !== (batch.setup.scoringEnabled !== false) &&
-          t(' 确认切换后，已有批注保留，各页需重新复核。', ' After you confirm this change, annotations are kept and each page needs a new review.')}
+          t(' 更改评分模式后，各页需重新确认。', ' Changing the scoring mode requires confirming each page again.')}
       </p>
       {proposal && (
         <section className="tpl-proposal" ref={resultBox} tabIndex={-1} aria-label={t('生成的任务草案', 'Generated task draft')}>
@@ -415,29 +415,24 @@ function TemplateEditor({
       )}
 
       <div className="tpl-layout">
-        <section className="tpl-source" aria-label={t('模板来源', 'Template source')}>
+        {includePage && <section className="tpl-source" aria-label={t('模板来源', 'Template source')}>
           <div className="tpl-section-head">
             <h3>
               <ScanLine size={16} /> {t('参考页', 'Reference page')}
             </h3>
-            <NumberSlider label={t('来源页', 'Source page')} min={1} max={batch.pages.length}
-              value={sourceIndex + 1} disabled={editingMask || !includePage} onChange={page => changeSource(page - 1)} />
+            {batch.pages.length > 1 && <NumberSlider label={t('来源页', 'Source page')} min={1} max={batch.pages.length}
+              value={sourceIndex + 1} disabled={editingMask} onChange={page => changeSource(page - 1)} />}
           </div>
-          {includePage ? (
-            <>
-              <p className="tpl-caption">{t(`发送整页 · 第 ${sourceIndex + 1} 页`, `Sending full page ${sourceIndex + 1}`)}</p>
-              <PageMaskPreview key={sourceIndex} doc={doc} batch={batch} index={sourceIndex} cached={input}
-                onReady={setPreview} onUnavailable={() => setPreview(null)} onEditing={editing => {
-                  if (editing) sourceTouched.current = true;
-                  setEditingMask(editing);
-                }}
-                onChangeMasks={(i, masks) => {
-                  invalidate();
-                  sourceTouched.current = true;
-                  return onChangeMasks(i, masks);
-                }} />
-            </>
-          ) : <p className="tpl-caption">{t('此次起草仅使用教师资料。', 'This draft uses teacher materials only.')}</p>}
+          <PageMaskPreview key={sourceIndex} doc={doc} batch={batch} index={sourceIndex} cached={input}
+            onReady={setPreview} onUnavailable={() => setPreview(null)} onEditing={editing => {
+              if (editing) sourceTouched.current = true;
+              setEditingMask(editing);
+            }}
+            onChangeMasks={(i, masks) => {
+              invalidate();
+              sourceTouched.current = true;
+              return onChangeMasks(i, masks);
+            }} />
           {plan.blank ? (
             <p className="tpl-warning" role="status">
               {t(`第 ${sourceIndex + 1} 页疑似空白，请换页或仅用教师资料。`, `Page ${sourceIndex + 1} appears blank. Choose another page or use only your materials.`)}
@@ -449,7 +444,7 @@ function TemplateEditor({
               </p>
             )
           )}
-        </section>
+        </section>}
 
         <div className="tpl-work">
           {aiOpen && (
@@ -486,7 +481,7 @@ function TemplateEditor({
                 />
               </label>
               <p className="tpl-send-summary">
-                {t('发送范围 ·', 'Send ·')} {includePage ? t('1 张整页 JPEG', '1 full-page JPEG') : t('仅教师资料', 'Teacher materials only')}
+                {t('发送内容 ·', 'Send ·')} {includePage ? t(`第 ${sourceIndex + 1} 页整图`, `Full image of page ${sourceIndex + 1}`) : t('仅教师资料', 'Teacher materials only')}
                 {includePage && materials.trim() && t('、教师资料', ' and teacher materials')}
                 {connected && t(' · OpenAI 按用量计费', ' · OpenAI charges for usage')}
               </p>
@@ -555,9 +550,6 @@ function TemplateEditor({
                 ))}
               </ul>
             )}
-            {draft.uncertainties.length > 0 && (
-              <p className="tpl-caption">{t('请对照原题核对待补事项，补齐批阅所需的题干后确认。', 'Check the open questions against the original task. Complete the prompt needed for review before confirming.')}</p>
-            )}
             <div className="tpl-title-grid">
               <label>
                 {t('题名', 'Task title')}
@@ -565,7 +557,6 @@ function TemplateEditor({
                   aria-label={t('题名', 'Task title')}
                   value={draft.title}
                   maxLength={120}
-                  placeholder={t('待补题名', 'Enter a title')}
                   onChange={(e) => changeDraft({ title: e.target.value })}
                 />
               </label>
@@ -596,7 +587,6 @@ function TemplateEditor({
                 rows={4}
                 maxLength={4000}
                 value={draft.prompt}
-                placeholder={t('题干待补', 'Prompt needed')}
                 onChange={(e) => changeDraft({ prompt: e.target.value })}
               />
             </label>
@@ -703,7 +693,7 @@ function TemplateEditor({
         </p>
       )}
       <p className="tpl-live" role="status" aria-live="polite">
-        {status ? editorMessage(status) : (pending ? t('AI 助手正在起草任务。', 'The AI assistant is drafting the task.') : '')}
+        {status && editorMessage(status)}
       </p>
       {confirmHint && <p id="template-confirm-hint" className="assist-hint action-hint"><span className="marker-text">{confirmHint}</span></p>}
       <footer className="tpl-footer">

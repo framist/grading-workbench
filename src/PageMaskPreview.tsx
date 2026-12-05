@@ -87,7 +87,7 @@ export function PageMaskPreview({ doc, batch, index, cached, onReady, onUnavaila
           if (!e.currentTarget.open) clearDraft();
         }}>
           <summary>{t('遮挡身份信息（可选）', 'Redact identifying details (optional)')}</summary>
-          <p>{t('拖动盖住预览中的姓名、考号等信息，也可输入边界百分比。遮挡仅用于发给 AI 的图像。', 'Drag over names or exam IDs, or enter the edges as percentages. Redaction applies only to the image sent to AI.')}</p>
+          <p>{t('拖动框选姓名或考号，也可输入坐标。遮挡只用于发给 AI 的图像。', 'Drag over names or IDs, or enter coordinates. Redactions apply only to the image sent to AI.')}</p>
           <div className="page-mask-fields">
             {edges.map(([edge, zh, en]) => (
               <label key={edge}>{t(zh, en)} %

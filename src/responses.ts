@@ -20,7 +20,7 @@ import { parseTemplateDraft, validateTemplateSource, validPageImage, wholePage, 
 import type { AssistanceRequest, AssistanceResult, Task, Criterion } from './provider-contract';
 export { ReviewResponseError, type GradeProgress };
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
-export const PROMPT_VERSION = 'essay-review/whole-page-v9';
+export const PROMPT_VERSION = 'essay-review/whole-page-v10';
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningEffort = (typeof EFFORTS)[number];
 export const DEFAULT_EFFORT: ReasoningEffort = 'medium';
@@ -44,9 +44,9 @@ export function requestSpeed(model: string, choice: ServiceSpeed = DEFAULT_SPEED
 
 export function speedLabel(speed: ServiceSpeed | undefined) {
   switch (speed) {
-    case 'default': return t('标准（Standard）', 'Standard');
-    case 'fast': return t('快速（Fast）', 'Fast');
-    case 'ultrafast': return t('超快（Ultrafast）', 'Ultrafast');
+    case 'default': return t('标准', 'Standard');
+    case 'fast': return t('快速', 'Fast');
+    case 'ultrafast': return t('超快', 'Ultrafast');
     default: return t('旧版未记录', 'Not recorded in this version');
   }
 }
@@ -168,7 +168,7 @@ export async function testConnection(key: string, settings: Options) {
   const meta: unknown = await readJSON();
   if (!meta || typeof meta !== 'object' || !('id' in meta) || meta.id !== model)
     throw new Error(t('返回的模型信息不匹配，请核对模型 ID。', 'The returned model does not match the requested ID. Check the model ID.'));
-  return t('API 可连接，当前模型可见；尚未验证批阅能力或余额。推理强度与服务速度需在实际请求中确认。', 'Connected. The model is visible. This check does not verify review support or balance. Reasoning effort and service speed are verified only when a request is sent.');
+  return t('已连接，可访问此模型。', 'Connected. Model found.');
 }
 type Content =
   | { type: 'input_text'; text: string }

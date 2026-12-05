@@ -27,16 +27,12 @@ type Placement = Region & { kind: Exclude<Tool, 'select'>; label: string };
 
 const edges = ['x', 'y', 'x2', 'y2'] as const;
 
-function evidenceTitle(e: ScanReport['evidence'][number]) {
-  return e.title === '套印禁止' ? '实体套印前建议核对' : e.title;
-}
-
-function EvidenceList({ report }: { report: ScanReport }) {
+function EvidenceList({ evidence }: { evidence: ScanReport['evidence'] }) {
   return (
     <ul className="evidence-list">
-      {report.evidence.map((e) => (
+      {evidence.map((e) => (
         <li key={e.title}>
-          <strong>{localEvidenceText(evidenceTitle(e))}</strong>
+          <strong>{localEvidenceText(e.title === '套印禁止' ? '实体套印前建议核对' : e.title)}</strong>
           <span>{localEvidenceText(e.detail)}</span>
         </li>
       ))}
@@ -131,7 +127,7 @@ function PageSuggestions({
     : invalid === 'score'
       ? t(`请填写 0–${batch.maxScore} 分的采用分数，步长 0.5。`, `Enter a score from 0 to ${batch.maxScore} in steps of 0.5.`)
     : invalid === 'transcript' ? t("请补全所选转写，或取消采用转写。", "Complete the selected transcript or deselect it.")
-    : (include.ink.length > 0 || include.scoreSpot) && !previewReady ? t("请在纸面预览中核对所选批注；载入失败时可重试或取消该项。", "Check the selected changes in the page preview. If it fails to load, retry or deselect them.")
+    : (include.ink.length > 0 || include.scoreSpot) && !previewReady ? t("请等待所选批注的预览。", "Wait for the selected annotations to appear in the preview.")
     : '';
   const showDecision = !!decision && (decidedThisRound || !result);
   const busy = job?.status === 'queued' || job?.status === 'running';
@@ -155,6 +151,7 @@ function PageSuggestions({
     editDraft({ ink });
   }
   const hasContent = !!(result?.grade || result?.transcript || result?.ink.length);
+  const scanIssues = result?.scan.evidence.filter(e => !['纸面规格', '照片比例', '像素采样', '未触发质量警报', '方向仍由教师核对'].includes(e.title)) ?? [];
   const notes = online ? result?.notes : result?.notes.filter((_, i) => !hasContent || i > 0);
   return (
     <div className="suggestion-pane">
@@ -197,13 +194,11 @@ function PageSuggestions({
         </p>
       )}
       {frozen && <p className="assist-hint">{t("本页已确认，回到教师复核可重新打开。", "This page is confirmed. Reopen it in Teacher review.")}</p>}
-      {!result && !frozen && !busy && (
+      {!result && !frozen && !busy && !showDecision && (!batch.setup.confirmed || batch.kind !== 'demo') && (
         <p>
           {!batch.setup.confirmed
             ? t("先确认本批次任务。", "Confirm the batch task first.")
-            : batch.kind === 'demo'
-              ? t("查看这页的固定建议，或用自己的 Key 重新批阅。", "View the preset suggestions, or use your API key to review this page again.")
-              : t("本页还没有 AI 建议，可以保留人工批阅。", "This page has no AI suggestions yet. You can keep your own review.")}
+            : t("本页暂无 AI 建议。", "No AI suggestions for this page.")}
         </p>
       )}
       {!frozen && !result && !showDecision && batch.kind === 'demo' && !(hasOnlineQueue && queue) && (
@@ -303,8 +298,7 @@ function PageSuggestions({
           {result.ink.map(({ mark, reason }) => {
             const applied = p.marks.find(item => item.id === mark.id);
             const actual = applied ?? mark;
-            const inPreview = !!applied || previewInk.some(item => item.mark.id === mark.id);
-            const hint = correctionPlacementHint(actual, verified?.placements?.get(mark.id), inPreview ? 'pending' : 'unselected');
+            const hint = correctionPlacementHint(actual, verified?.placements?.get(mark.id));
             return (
               <label key={mark.id} className="assist-check annotation-option">
                 <input
@@ -321,7 +315,7 @@ function PageSuggestions({
                   <strong>
                     {toolLabel(mark.kind)} · {correctionCaption(mark, t('笔迹', 'Mark'))}
                   </strong>
-                  <small>{reason}{applied && t('（复核中已有此处批注）', ' (this passage already has an annotation)')}</small>
+                  {(reason || applied) && <small>{reason}{applied && t('（复核中已有此处批注）', ' (this passage already has an annotation)')}</small>}
                   {applied && applied.label !== mark.label && <small>{applied.label
                     ? t(`当前批注文字为「${applied.label}」。`, `Current annotation text: “${applied.label}”.`)
                     : t('当前批注没有改词文字。', 'The current annotation has no correction text.')}</small>}
@@ -360,10 +354,10 @@ function PageSuggestions({
           />
         </section>
       )}
-      {result && (
+      {result && scanIssues.length > 0 && (
         <details className="assist-section" open={!hasContent || undefined}>
           <summary>{t('扫描质量', 'Scan quality')} · {reviewLabel(result.scan.quality)}</summary>
-          <EvidenceList report={result.scan} />
+          <EvidenceList evidence={scanIssues} />
         </details>
       )}
       {batch.setup.confirmed && !frozen && !showDecision && (
@@ -490,15 +484,15 @@ export function CoordinatesPanel({ kind, scoringEnabled, onPlace }: { kind: Tool
           </>
         )}
       </div>
-      {['note', 'caret', 'refine', 'underline'].includes(mark.kind) && (
+      {['note', 'comment', 'caret', 'refine', 'underline'].includes(mark.kind) && (
         <label>
           {mark.kind === 'caret' ? t("插入的文字", "Text to insert") : t("纸面文字", "Text on paper")}
           <input
             aria-label={t("坐标批注文字", "Annotation text")}
-            maxLength={120}
+            maxLength={mark.kind === 'comment' ? 300 : 120}
             value={mark.label}
             onChange={(e) => setMark({ ...mark, label: e.target.value })}
-            required={mark.kind === 'note'}
+            required={mark.kind === 'note' || mark.kind === 'comment'}
           />
         </label>
       )}
@@ -540,6 +534,8 @@ function InkPreview({ request, onReady }: {
   const error = failed === request;
   const focused = ink.find(item => item.mark.id === focus)?.mark;
   const mark = focused && (p.marks.find(item => item.id === focus) ?? focused);
+
+  const placementHint = mark && correctionPlacementHint(mark, current?.placements?.get(mark.id), true);
 
   useEffect(() => {
     let active = true;
@@ -620,6 +616,7 @@ function InkPreview({ request, onReady }: {
         </select>
       </label>
       {current && !error && <canvas ref={preview} aria-label={t("原位批注预览", "On-page annotation preview")} />}
+      {placementHint && <figcaption>{placementHint}</figcaption>}
       {error ? (
         <div role="status">
           {t("原稿预览加载失败。", "The original page preview could not be loaded.")}{' '}

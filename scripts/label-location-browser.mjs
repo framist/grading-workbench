@@ -63,7 +63,10 @@ async function verifyOverlappingLabels(page,fileName,output) {
   const screen=await canvasLabelInk(paper);
   await setLayout(page,'ai','frontend');
   await page.reload();
-  await page.locator('.mark-card').filter({hasText:'bring'}).getByText(/8 磅/).waitFor();
+  const bring = page.locator('.mark-card').filter({hasText:'bring'});
+  await bring.locator('.mark-title').click();
+  await bring.getByText(/8 磅/).waitFor();
+  await bring.locator('.mark-title').click();
   assert.equal((await canvasLabelInk(paper)).redHash,screen.redHash,'A new preference cannot change saved AI positions');
   assert.deepEqual((await batchData(page,fileName)).runs,adopted.runs);
   await paper.screenshot({path:resolve(output,'correction-overlap-ink.png')});
@@ -132,7 +135,7 @@ async function assertHistoryMode(page,mode) {
   await summary.click();
   const row = history.locator('summary').filter({hasText:/第 1 轮/});
   if (!await row.evaluate(el => el.parentElement.open)) await row.click();
-  await history.getByText((mode === 'ai' ? 'AI 排版（位置和字号）' : '前端排版') + ' · 8–18 pt',{exact:true}).waitFor();
+  await history.getByText((mode === 'ai' ? '由 AI 指定位置和字号' : '就近自动排版') + ' · 8–18 pt',{exact:true}).waitFor();
   await summary.click();
 }
 
@@ -142,7 +145,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
   const imageHashes = new Set();
   const measurements = {};
   const sample = await practicePages([1]);
-  const sides = {inline:'原词所在行',above:'原词上方',below:'原词下方','left-margin':'同一行左页边','right-margin':'同一行右页边'};
+  const sides = {inline:'原词所在行',above:'原词上方',below:'原词下方','left-margin':'左页边','right-margin':'右页边'};
   for (const scenario of ['mixed',...Object.keys(sides),'small','tooBig','invalid','null','missing','unanchored','masked','outside','frontend']) {
     const ctx = await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:960}});
     const transport = await mockTransport(ctx, origin);
@@ -223,8 +226,12 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
       }
       const previewInk = await canvasLabelInk(preview);
       assertLabelInk(previewInk,where,'Proposal preview · '+scenario);
-      const hint = await option.locator('.placement-hint').innerText();
-      if (where === 'direct') assert.match(hint,/参考字号/);
+      const picker = page.getByLabel('预览批注位置');
+      assert.equal(await option.locator('.placement-hint').count(), where === 'empty' ? 1 : 0);
+      await picker.selectOption(suggested.id);
+      const hint = await page.locator('.assist-proposal-preview figcaption').innerText();
+      await picker.selectOption('');
+      if (where === 'direct') assert.match(hint,/磅/);
       else if (where === 'empty') assert.match(hint,/仅在复核|仅在工作台|仅复核|不落纸/);
       else if (where !== 'legacy') assert.ok(hint.includes(sides[where]));
       if (scenario === 'above') {
@@ -239,7 +246,8 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
           return true;
         });
         assertLabelInk(await canvasLabelInk(preview),'empty','Deselected word');
-        assert.match(await option.locator('.placement-hint').innerText(),/模型建议.*未在当前预览中核对/);
+        assert.equal(await option.locator('.placement-hint').count(), 0);
+        assert.equal(await picker.inputValue(), '');
         await choice.check();
         await apply.click({trial:true});
       }
@@ -253,7 +261,11 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
       assert.equal(adopted.pages[0].marks.length,1);
       assert.deepEqual(adopted.pages[0].marks[0],suggested);
       const paper = page.locator('.paper[data-ready="true"] .paper-ink');
-      await page.locator('.mark-card').getByText(hint, {exact:true}).waitFor();
+      const card = page.locator('.mark-card').first();
+      assert.equal(await card.locator('.placement-hint').count(), where === 'empty' ? 1 : 0);
+      await card.locator('.mark-title').click();
+      await card.getByText(hint, {exact:true}).waitFor();
+      await card.locator('.mark-title').click();
       const screenInk = await canvasLabelInk(paper);
       assertLabelInk(screenInk,where,'Adopted page · '+scenario);
       if (scenario==='masked') assert.equal((await canvasLabelInk(paper,labelMask)).total,0);
@@ -282,7 +294,9 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
         await setLayout(page,layoutMode,layoutMode === 'ai' ? 'frontend' : 'ai');
         await page.reload();
         assertSameLabelInk(screenInk,await canvasLabelInk(paper),'Reloaded page · '+scenario);
-        await page.locator('.mark-card').getByText(hint,{exact:true}).waitFor();
+        await card.locator('.mark-title').click();
+        await card.getByText(hint,{exact:true}).waitFor();
+        await card.locator('.mark-title').click();
         if (scenario === 'above' || scenario === 'frontend') {
           await button(page, /^(处理本页|查看本页建议)$/).click();
           await assertHistoryMode(page,layoutMode);

@@ -1,6 +1,7 @@
 import type { Mark, Region } from './provider-contract';
 import type { Page, Point } from './types';
 import { deletionCross, inkFont, layoutProofInk, needsInkLayout, PAPER_WIDTH, PROOF_FONT } from './inkLayout.ts';
+import { drawPageComment } from './pageComment.ts';
 import { scoreAdvance, SCORE_TILT } from './scorePlacement.ts';
 import type { InkSurface } from './inkSurface.ts';
 type Preview = (Region & Pick<Mark, 'id' | 'label' | 'kind'>) | (Point & { kind: 'score' });
@@ -82,6 +83,17 @@ export function drawInk(
         Math.PI * 2.07,
       );
       ctx.stroke();
+    } else if (m.kind === 'comment') {
+      ctx.translate(x, y);
+      ctx.scale(unit, unit);
+      const w = (x2 - x) / unit, h = (y2 - y) / unit;
+      if (m === preview) {
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.strokeRect(0, 0, w, h);
+      } else {
+        drawPageComment(ctx, m.label, w, h);
+      }
     } else if (m.kind === 'note') {
       const font = 14;
       ctx.translate(x, y);

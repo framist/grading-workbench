@@ -103,7 +103,7 @@ test('metadata test uses the configured model and never falls back to a billable
     assert.equal(options.method,'GET');assert.equal(options.body,undefined);assert.equal(options.redirect,'error');
     return Response.json({id:model});
   }});
-  assert.match(ok,/尚未验证批阅能力或余额/);assert.equal(calls,1);
+  assert.equal(ok,'已连接，可访问此模型。');assert.equal(calls,1);
   for(const [status,pattern] of [[401,/Key 无效/],[403,/元数据权限/],[404,/不可见/],[429,/限制/]]){
     await assert.rejects(testConnection('unit-only',{model,fetcher:async()=>new Response('unit-only',{status})}),err=>!err.message.includes('unit-only')&&pattern.test(err.message));
   }
@@ -223,7 +223,7 @@ test('rejection of accelerated processing surfaces once without replay or downgr
         sent.push([url,JSON.parse(init.body).service_tier]);
         return Response.json({error:{param:'service_tier',message:'internal-only'}},{status});
       },
-    }),e=>e.message.includes(String(status)) && e.message.includes('Ultrafast') && !e.message.includes('internal-only'));
+    }),e=>e.message.includes(String(status)) && e.message.includes('超快') && !e.message.includes('internal-only'));
     assert.deepEqual(sent,[[ENDPOINT,'ultrafast']]);
   }
   const fast=await gradePage('unit-only',req,'data:image/jpeg;base64,QQ==',{

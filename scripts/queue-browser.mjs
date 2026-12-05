@@ -482,7 +482,7 @@ export async function verifyBatchAdoption({browser, origin, root, setStreamRoute
     assert.equal(await page.getByRole('button',{name:/采用所有页建议/}).count(),0);
     await button(page,'关闭').click();
     await button(page,'导出批次').click();
-    await page.getByText(/还有 5 页未确认/).waitFor();
+    await page.getByText(/还有 5 页待确认/).waitFor();
     assert.ok(await button(page,'下载 PDF').isDisabled());
     mock.assertClean();
   } finally { await ctx.close(); mock.close(); }

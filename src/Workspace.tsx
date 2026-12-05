@@ -20,6 +20,7 @@ import {
   ChevronUp,
   Circle,
   LoaderCircle,
+  MessageSquareText,
   MousePointer2,
   PenLine,
   Trash2,
@@ -100,12 +101,13 @@ export const ICONS = {
   circle: Circle,
   strike: X,
   note: Type,
+  comment: MessageSquareText,
   score: PenLine,
 };
 function scoreOriginLabel(origin: Page['aid']['scoreOrigin']) {
-  if (origin === 'preset') return t('教师采用 · 合成预设', 'Teacher accepted · demo preset');
-  if (origin === 'model') return t('教师采用 · 模型建议', 'Teacher accepted · model suggestion');
-  if (origin === 'teacher') return t('教师填写', 'Entered by teacher');
+  if (origin === 'preset') return t('样例评分', 'Sample score');
+  if (origin === 'model') return t('采自 AI 建议', 'From AI suggestion');
+  if (origin === 'teacher') return t('手动评分', 'Entered manually');
   return t('已保存的教师评分', 'Saved teacher score');
 }
 
@@ -216,9 +218,7 @@ export function PageRail({
                 <RailThumb doc={doc} p={p} />
                 <span className="page-line">
                   <span className="page-number">{t(`第 ${pageNo} 页`, `Page ${pageNo}`)}</span>
-                  {p.reference && <small>{batch.kind === 'demo' && doc.fixture?.[i]?.reference === p.reference
-                    ? p.reference.replace(/^样卷 (\d+)$/, (_, n: string) => t('样卷 ' + n, 'Sample ' + n))
-                    : p.reference}</small>}
+                  {p.reference && !(batch.kind === 'demo' && p.reference === '样卷 ' + pageNo) && <small>{p.reference}</small>}
                   <span className={'state ' + status}>
                     <i />
                     {statusLabel}
@@ -618,8 +618,8 @@ function MarkCard({
 }) {
   const Icon = ICONS[m.kind];
   const modelCorrection = m.labelLocation !== undefined || !!m.sourceBox;
-  const hint = modelCorrection ? correctionPlacementHint(m, placement, 'pending') : '';
-  const labelTitle = modelCorrection ? t('改词文字', 'Correction text') : t('落在纸上的文字', 'Text on paper');
+  const hint = modelCorrection ? correctionPlacementHint(m, placement, selected) : '';
+  const labelTitle = m.kind === 'comment' ? t('卷面总评', 'Page comment') : modelCorrection ? t('改词文字', 'Correction text') : t('落在纸上的文字', 'Text on paper');
   return (
     <div className={'mark-card' + (selected ? ' mark-active' : '')}>
       <button
@@ -628,31 +628,33 @@ function MarkCard({
         aria-expanded={selected}
         type="button"
         aria-label={t(`编辑${toolLabel(m.kind)}批注`, `Edit ${toolLabel(m.kind)} annotation`)}
+        aria-description={correctionCaption(m, '') || undefined}
+        title={toolLabel(m.kind)}
       >
         <span className="mark-icon">
           <Icon size={15} />
         </span>
         <span>
-          <strong>{modelCorrection ? correctionCaption(m, toolLabel(m.kind)) : m.excerpt || toolLabel(m.kind)}</strong>
-          {m.excerpt && <small>{toolLabel(m.kind)}</small>}
+          <strong>{correctionCaption(m, toolLabel(m.kind))}</strong>
         </span>
         <ChevronDown aria-hidden="true" size={15} />
       </button>
       {hint && <p className="placement-hint">{hint}</p>}
-      {!selected && m.note && <p>{m.note}</p>}
+      {!selected && !modelCorrection && !m.excerpt && m.note && <p>{m.note}</p>}
       {selected && (
         <div className="mark-edit">
           {modelCorrection && placement?.label && <small className="placement-hint">
             {t('用选择工具分别拖动红字或校对符号。',
               'With Select, drag the red text or the proofreading symbol independently.')}
           </small>}
-          {(m.kind === 'note' || m.kind === 'underline' || m.kind === 'refine' || m.kind === 'caret') && (
+          {(m.kind === 'comment' || m.kind === 'note' || m.kind === 'underline' || m.kind === 'refine' || m.kind === 'caret') && (
             <label>
               {labelTitle}
               <textarea
+                id={m.kind === 'comment' ? 'page-comment-text' : undefined}
                 aria-label={labelTitle}
-                maxLength={120}
-                rows={2}
+                maxLength={m.kind === 'comment' ? 300 : 120}
+                rows={m.kind === 'comment' ? 3 : 2}
                 value={m.label}
                 onChange={(e) => onUpdate({ label: e.target.value })}
                 disabled={disabled}
@@ -708,7 +710,8 @@ export function Review({
   const markCount = p.marks.length;
   const corrections = placements && p.marks.filter(mark => mark.label.trim() && placements.has(mark.id));
   const paperCorrections = corrections?.filter(mark => placements?.get(mark.id)?.label).length;
-  const fixedSuggestion = job?.result?.provider === 'offline-assistant-v1' && batch.kind === 'demo';
+  const suggestionStatus = p.aid.decision && (!job || job.basis.attemptId === p.aid.decision.attemptId)
+    ? reviewLabel(p.aid.decision.status) : job ? reviewLabel(job.status) : '';
   const gate = gateMessage(batch, p, queueActive);
   const scoreHint = scoreInvalid ? t(`请输入 0–${batch.maxScore} 分，步长 0.5。`, `Enter a score from 0 to ${batch.maxScore} in steps of 0.5.`)
     : scoring && p.score === null ? t("请填写本页得分。", "Enter a score for this page.") : '';
@@ -718,6 +721,7 @@ export function Review({
   const approvalHint = unavailable || (!ready ? t("正在准备卷面，请待原页显示后确认。", "Wait for the original page to load before confirming.") : '')
     || (setupNeeded || reviewSuggestion ? gate : scoreHint || gate);
   const hintAtField = showScoreHint && approvalHint === scoreHint;
+  const showFooterHint = !!approvalHint && !hintAtField && (approvalHint !== scoreHint || scoreRequested);
   function confirmPage() {
     if (!interact || !ready) return;
     if (setupNeeded) return onSetup();
@@ -785,19 +789,10 @@ export function Review({
         )}
         {showScoreHint && <p id="teacher-score-hint" className="field-error action-hint" role="alert"><span className="marker-text">{scoreHint}</span></p>}
         <div className="assistant-inline" aria-live="polite">
-          <div>
-            <strong>{fixedSuggestion ? t("固定演示建议", "Preset suggestions") : t("本页建议", "Page suggestions")}</strong>
-            <small>
-              {p.aid.decision && (!job || job.basis.attemptId === p.aid.decision.attemptId)
-                ? reviewLabel(p.aid.decision.status)
-                : job
-                  ? reviewLabel(job.status)
-                  : t("未生成", "No suggestions yet")}
-            </small>
-          </div>
           <button className="outline compact" type="button" onClick={onAssistant} disabled={!interact}>
             {job?.result || p.aid.decision ? t("查看本页建议", "View page suggestions") : t("处理本页", "Review this page")}
           </button>
+          {suggestionStatus && <span>{suggestionStatus}</span>}
         </div>
         {scoring && p.aid.criterionScores && (
           <details className="score-breakdown">
@@ -827,8 +822,8 @@ export function Review({
             </button>
           )}
         </div>
-        {corrections && corrections.length > 0 && <p className="paper-correction-count">
-          {t(`改词已落纸 ${paperCorrections} / ${corrections.length}`, `Corrections on paper: ${paperCorrections} / ${corrections.length}`)}
+        {corrections && paperCorrections !== undefined && paperCorrections < corrections.length && <p className="paper-correction-count">
+          {t(`${corrections.length - paperCorrections} 处改词未落纸`, `${corrections.length - paperCorrections} correction${corrections.length - paperCorrections === 1 ? '' : 's'} missing from the page`)}
         </p>}
         <div className="mark-stack">
           {p.marks.map((m) => (
@@ -860,7 +855,6 @@ export function Review({
             value={p.aid.transcript}
             disabled={!interact}
             onChange={(e) => change({ aid: { ...p.aid, transcript: e.target.value } })}
-            placeholder={t("录入转写内容（仅工作台）", "Enter a transcript for the workbench.")}
           />
         </details>
         <label className="overall">
@@ -870,14 +864,13 @@ export function Review({
             rows={2}
             value={p.comment}
             maxLength={300}
-            placeholder={t("填写工作台备注", "Add a workbench note")}
             disabled={!interact}
             onChange={(e) => change({ comment: e.target.value })}
           />
         </label>
       </div>
       <div className="review-foot">
-        {!isApproved && approvalHint && !hintAtField && (
+        {!isApproved && showFooterHint && (
           <p id="approval-hint" className="approval-hint action-hint"><span className="marker-text">{approvalHint}</span></p>
         )}
         {isApproved ? (
@@ -900,7 +893,7 @@ export function Review({
             type="button"
             id="confirm-teacher-page"
             onClick={confirmPage}
-            aria-describedby={hintAtField ? 'teacher-score-hint' : approvalHint ? 'approval-hint' : undefined}
+            aria-describedby={hintAtField ? 'teacher-score-hint' : showFooterHint ? 'approval-hint' : undefined}
             disabled={!interact || !ready}
           >
             <Check size={19} /> {t("确认本页", "Confirm page")}

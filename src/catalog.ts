@@ -18,7 +18,7 @@ export const builtins = [
   {
     key: EARLY,
     title: '早期实卷案例',
-    detail: '1 页 · 脱敏原稿与历史红批',
+    detail: '1 页 · 脱敏原稿',
     asset: 'case-a-source.jpg',
     hash: '69177878e91a3134bf3277e1b7bb159a714b79bfa432d87da55a8f06e95147a2',
   },
@@ -28,12 +28,11 @@ export function builtinDisplay(item: (typeof builtins)[number]) {
   const early = item.key === EARLY;
   return { ...item,
     title: t(item.title, early ? 'Early writing sample' : 'Synthetic demo batch'),
-    detail: t(item.detail, early ? '1 page · anonymized original and earlier annotations' : '5 pages · originals, sample annotations and ink overlays'),
+    detail: t(item.detail, early ? '1 page · anonymized original' : '5 pages · originals, sample annotations and ink overlays'),
   };
 }
-export const assetUrl = (file: string) => import.meta.env.BASE_URL + 'demo/' + file;
 export async function readAsset(file: string) {
-  const response = await fetch(assetUrl(file), { credentials: 'same-origin' });
+  const response = await fetch(import.meta.env.BASE_URL + 'demo/' + file, { credentials: 'same-origin' });
   if (!response.ok) throw new Error(t('内置材料载入失败，请重试。', 'The built-in material could not be loaded. Try again.'));
   return response;
 }

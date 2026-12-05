@@ -8,7 +8,7 @@ import { PageRangePicker } from './PageRangePicker';
 import { pageInputKey, pageInputSelection, type PageInputPreview, type PageInputSelection } from './pageInput';
 import type { Region } from './provider-contract';
 import {
-  DEFAULT_MODEL, DEFAULT_SPEED, EFFORTS, SPEEDS, effortLabel, requestEffort, requestSpeed,
+  DEFAULT_MODEL, DEFAULT_SPEED, EFFORTS, SPEEDS, requestEffort, requestSpeed,
   speedLabel, testConnection, validEffort, validModel, validSpeed, type ReasoningEffort, type ServiceSpeed,
 } from './responses.ts';
 import { messageOf, type Batch, type DocumentView } from './types';
@@ -21,11 +21,11 @@ export interface ApiConfig {
 }
 
 const effortOptions: Record<ReasoningEffort, [string, string]> = {
-  low: ['低（low）', 'Low'],
-  medium: ['中（medium）', 'Medium'],
-  high: ['高（high）', 'High'],
-  xhigh: ['很高（xhigh）', 'Extra high'],
-  max: ['最高（max）', 'Maximum'],
+  low: ['低', 'Low'],
+  medium: ['中', 'Medium'],
+  high: ['高', 'High'],
+  xhigh: ['很高', 'Extra high'],
+  max: ['最高', 'Maximum'],
 };
 
 function PricingLink() {
@@ -38,8 +38,9 @@ type RequestPreferences = Pick<ApiConfig, 'model' | 'reasoningEffort' | 'service
 
 export function RequestSettingsPreview({ model, reasoningEffort, serviceSpeed }: RequestPreferences) {
   const speed = requestSpeed(model, serviceSpeed);
+  const effort = requestEffort(model, reasoningEffort);
   return <p>
-    {t('模型', 'Model')} {model} · {t('推理强度', 'Reasoning effort')} {effortLabel(requestEffort(model, reasoningEffort))}
+    {t('模型', 'Model')} {model} · {t('推理强度', 'Reasoning effort')} {effort ? t(...effortOptions[effort]) : t('模型默认', 'Model default')}
     {' · '}{t('服务速度', 'Service speed')} {speedLabel(speed)}
     {speed === 'fast' && t('（标准费率的 2 倍）', ' (2× the Standard rate)')}
     {speed === 'ultrafast' && <> · {t('按超快费率计费。', 'Ultrafast rates apply.')} <PricingLink /></>}
@@ -147,7 +148,7 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
         </p>
       )}
       <p className="assist-hint" id="key-memory">
-        {t('Key 仅存在本标签页内存中，刷新即清除。', 'The key stays in this tab’s memory and clears when you refresh.')}
+        {t('刷新或关闭此标签页后需重新填写。', 'Enter the key again after refreshing or closing this tab.')}
       </p>
       <label className="reason-label">
         {t('OpenAI 模型 ID', 'OpenAI model ID')}
@@ -168,7 +169,7 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
       </label>
       {modelInvalid && (
         <p id="model-validation" role="alert">
-          {t('请填写 OpenAI 模型 ID。此处只接受模型名称。', 'Enter an OpenAI model ID. This field accepts only model names.')}
+          {t('请填写有效的模型 ID。', 'Enter a valid model ID.')}
         </p>
       )}
       <div className="model-options">
@@ -203,24 +204,24 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
       </div>
       <p className="assist-hint" id="model-options-hint">
         {usingSol ? <>
-          {t('推理越深入，可能耗时更长、用量更多。快速按标准费率的 2 倍计费。超快费率更高，需项目支持，数据驻留仅支持美国。', 'Higher effort can take longer and use more tokens. Fast costs 2× the Standard rate. Ultrafast costs more, requires project access, and supports US data residency only.')}
+          {speed === 'fast' && t('快速按标准费率的 2 倍计费。', 'Fast costs twice the standard rate.')}
+          {speed === 'ultrafast' && t('超快费率较高，需项目支持，仅支持美国数据驻留。', 'Ultrafast costs more and requires project access. US data residency only.')}
           {' '}<PricingLink />
-        </> : t('此模型使用默认推理强度和标准速度。切回 gpt-6.2-sol 时会恢复此前的选择。', 'This model uses its default reasoning effort and Standard speed. Switching back to gpt-6.2-sol restores your choices.')}
+        </> : t('此模型使用默认强度和标准速度。', 'This model uses its default effort and standard speed.')}
       </p>
       <div className="connection-test">
         <button type="button" className="outline" disabled={!valid || testing} onClick={test}>
           <KeyRound size={15} aria-hidden="true" />
           {testing ? t('正在测试…', 'Testing…') : t('测试连接', 'Test connection')}
         </button>
-        <span className="assist-hint">{t('仅查询模型信息，无需发送卷面。强度与速度权限在实际请求时确认。', 'Checks model visibility without sending a page. Effort and speed access are checked when you send a request.')}</span>
       </div>
       <p className="assist-hint connection-status" role="status">
-        {testing ? t('正在查询模型…', 'Checking model information…') : displaySystemMessage(status)}
+        {displaySystemMessage(status)}
       </p>
       <details className="run-history">
         <summary>{t('如何选择模型与 Key', 'Choosing a model and API key')}</summary>
         <p>
-          {t('使用可信设备和可撤销的项目 Key。起草和批阅需要支持图像输入与结构化输出的模型。限权 Key 可跳过模型信息检查，直接启用。', 'Use a trusted device and a revocable project key. Drafting and review require image input and structured output. Restricted keys can be enabled without the model information check.')}
+          {t('选择支持图像输入和结构化输出的模型。若 Key 无权查询模型，可直接启用。', 'Choose a model that supports image input and structured output. You can enable a key without permission to list models.')}
         </p>
       </details>
       {missingConfig && <p id="connection-hint" className="assist-hint action-hint"><span className="marker-text">{missingConfig}</span></p>}
@@ -334,17 +335,13 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, s
                 </li>
               ))}
             </ul>
-            <p>
-              {t('请求使用 ', 'Requests use ')}<code>store: false</code>{t('。', '.')}
-            </p>
           </details>
           <RequestSettingsPreview model={model} reasoningEffort={reasoningEffort} serviceSpeed={serviceSpeed} />
           <ParallelismSlider pages={indices.length} value={parallelism} onChange={onParallelismChange} />
-          {viewed.length < indices.length && <p>{t('建议先预览，核对页序、方向和隐私遮挡。也可直接开始批阅。', 'We recommend checking page order, orientation and redactions in the preview. You can also start reviewing now.')}</p>}
-          <p>{t(`将所选 ${indices.length} 张整页 JPEG 与已确认的批次任务发送至 OpenAI，按用量计费。`, `OpenAI will receive the confirmed task and ${indices.length} full-page JPEG${indices.length === 1 ? '' : 's'}. Usage charges apply.`)}</p>
-          <p>{reviewRounds === 0 ? t('AI 批注复核已关闭。', 'AI annotation review is off.') :
-            t(`每页最多复核 ${reviewRounds} 轮。每轮另发当前卷面整页图，含建议批注和已有纸面笔迹，沿用本页遮挡，按用量计费。`,
-              `Up to ${reviewRounds} visual review ${reviewRounds === 1 ? 'round' : 'rounds'} per page. Each pass sends the full page with proposed annotations, existing ink and the same redactions, and is billed separately.`)}</p>
+          {viewed.length < indices.length && <p>{t('预览可核对页序和隐私遮挡，可跳过。', 'Preview to check page order and redactions, or skip it.')}</p>}
+          <p>{t(`将任务和所选 ${indices.length} 页卷面发送至 OpenAI，按用量计费。`, `The task and ${indices.length} full ${indices.length === 1 ? 'page' : 'pages'} will be sent to OpenAI. Usage charges apply.`)}</p>
+          {reviewRounds > 0 && <p>{t(`每页最多复核 ${reviewRounds} 轮，每轮另发带批注的整页图，保留遮挡并单独计费。`,
+            `Up to ${reviewRounds} extra ${reviewRounds === 1 ? 'review' : 'reviews'} per page. Each sends the annotated page with its redactions and is billed separately.`)}</p>}
           {sendHint && <p className="assist-hint action-hint" id="send-page-hint" role="status"><span className="marker-text">{sendHint}</span></p>}
           <footer className="assist-actions">
             <button className="outline" onClick={onSetup}>

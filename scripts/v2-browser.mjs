@@ -235,7 +235,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await button(page, /^(处理本页|查看本页建议)$/).click();
   await button(page, '载入样例建议').click();
   await page.getByLabel('建议转写', { exact: true }).waitFor();
-  await page.getByText('模型批阅记录 · 0 轮').waitFor();
+  assert.equal(await page.getByText(/模型批阅记录/).count(), 0);
   assert.equal((await inspectLocal(page)).batches[0].runs?.length ?? 0, 0);
   await close(page);
   await button(page, '网站设置').click();
@@ -251,11 +251,11 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await effort.selectOption('high');
   assert.equal(metadata.length, 0);
   await test.click();
-  await page.getByText(/API 可连接，当前模型可见/).waitFor();
+  await page.getByText(/已连接，可访问此模型/).waitFor();
   await id.fill('mock-vision-a');
   assert.equal(await effort.isDisabled(), true);
   assert.equal(await effort.inputValue(), 'auto');
-  assert.equal(await page.getByText(/API 可连接，当前模型可见/).count(), 0);
+  assert.equal(await page.getByText(/已连接，可访问此模型/).count(), 0);
   holdMetadata = true;
   const waiting = new Promise((r) => {
     metadataArrived = r;
@@ -267,7 +267,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   releaseMetadata();
   await oldReply;
   holdMetadata = false;
-  assert.equal(await page.getByText(/API 可连接，当前模型可见/).count(), 0);
+  assert.equal(await page.getByText(/已连接，可访问此模型/).count(), 0);
   await page.getByLabel('个人项目 Key').fill(token);
   returnStatus = 403;
   await test.click();
@@ -286,7 +286,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await button(page,'全部待处理页').click();
   const sendAll = button(page,'批阅 5 页');
   assert.equal(await sendAll.isEnabled(), true);
-  await page.getByText(/建议先预览.*直接开始批阅/).waitFor();
+  await page.getByText(/预览.*隐私遮挡.*可跳过/).waitFor();
   for (let i=0; i<5; i++) {
     if (i) await viewPage(i + 1);
     await page.getByText('已预览 ' + (i+1) + ' / 5 页',{exact:true}).waitFor();
@@ -443,7 +443,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.ok(Math.abs(ratio - 0.75) < 0.005);
   await button(page, '导出批次').click();
   assert.equal(await button(page, '下载套印').isDisabled(), true);
-  assert.equal(await button(page, '下载当前纸型校准页（不含原稿）').count(), 0);
+  assert.equal(await button(page, '下载校准页').count(), 0);
   await close(page);
   await button(page, /^(处理本页|查看本页建议)$/).click();
   await page.getByLabel('采用分数', { exact: true }).check();

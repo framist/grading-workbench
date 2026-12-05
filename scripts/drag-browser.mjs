@@ -36,7 +36,7 @@ async function clearSelection(page,paper) {
   await page.getByText('已保存到本机',{exact:true}).waitFor();
 }
 
-export async function prepareReview(page,transport,root,reviewRounds) {
+export async function prepareReview(page,transport,root,reviewRounds,pageComment = null) {
   await page.goto(root);
   await button(page,'查看固定任务草案').waitFor();
   await configure(page,model);
@@ -69,7 +69,7 @@ export async function prepareReview(page,transport,root,reviewRounds) {
   const response=transport.expect({model,format:'essay_review',setup,layoutMode:'ai',image:await preview.getAttribute('src'),result:{
     legible:true,taskMatch:'match',taskEvidence:'Both printed openings match the school garden story.',
     transcript:'dry. Everyone bring a bottle to water them. I kept\nHe had left three',
-    summary:'The continuation uses a past-tense narrative.',scoreLocation:practiceScoreField,uncertainties:[],
+    summary:'The continuation uses a past-tense narrative.',pageComment,scoreLocation:practiceScoreField,uncertainties:[],
     breakdown:setup.rubric.map(item=>({id:item.id,points:item.weight-1,reason:'Synthetic review of this page.'})),
     corrections:[{source:'student',line:1,quote:'bring',substitution:'brought',context:'Everyone bring a bottle',
       edit:'replace',gapX:null,certain:true,reason:'Use the past tense in this sentence.',
@@ -222,10 +222,23 @@ export async function verifyDrag({browser,origin,root,output}) {
     const beforeNote=(await state()).pages[0].marks.find(m=>m.kind==='note');
     await dragBy(page,paper,note,.17,-.06);
     await clearSelection(page,paper);
-    const saved=(await state()).pages[0], movedNote=saved.marks.find(m=>m.kind==='note');
+    const movedNote=(await state()).pages[0].marks.find(m=>m.kind==='note');
     assert.equal(movedNote.label,'Check 核对');
     for (const [edge,delta] of [['x',.17],['y',-.06],['x2',.17],['y2',-.06]])
       assert.ok(Math.abs(movedNote[edge]-beforeNote[edge]-delta)<.004,'Wrong note translation on '+edge);
+    await button(page,'总评').click();
+    const paperBox = await paper.boundingBox();
+    await paper.click({position:{x:paperBox.width*.12,y:paperBox.height*.82}});
+    const editor = field(page,'卷面总评');
+    await editor.fill('结尾呼应了开头。\nGive the reader a concrete detail about the garden.');
+    await button(page,'总评').click();
+    assert.equal(await editor.inputValue(),'结尾呼应了开头。\nGive the reader a concrete detail about the garden.');
+    await clearSelection(page,paper);
+    const saved=(await state()).pages[0];
+    const comments = saved.marks.filter(m=>m.kind==='comment');
+    assert.equal(comments.length,1);
+    const commentRegion = {left:comments[0].x,top:comments[0].y,right:comments[0].x2,bottom:comments[0].y2};
+    assert.ok(Math.abs(commentRegion.left-.12)<.004 && Math.abs(commentRegion.top-.82)<.004);
     assert.deepEqual(saved.marks[0],changed.pages[0].marks[0]);
     await page.reload();
     await paper.waitFor();
@@ -234,6 +247,8 @@ export async function verifyDrag({browser,origin,root,output}) {
     const letterRegion=around(nudged), scoreRegion={left:spot.x-.03,top:spot.y-.03,right:spot.x+.12,bottom:spot.y+.06};
     const screenLetter=await canvasLabelInk(ink,letterRegion), screenScore=await canvasLabelInk(ink,scoreRegion);
     const noteRegion={left:.26,top:.18,right:.44,bottom:.26}, screenNote=await canvasLabelInk(ink,noteRegion);
+    const screenComment=await canvasLabelInk(ink,commentRegion);
+    assert.ok(screenComment.total>50,'The restored multiline page comment has visible ink');
     const renderedSource=await canvasLabelInk(ink,sourceLine);
     assert.equal(renderedSource.total,0);
     await paper.screenshot({path:resolve(output,'dragged-correction-and-score.png')});
@@ -249,6 +264,7 @@ export async function verifyDrag({browser,origin,root,output}) {
       assertBoundsMatch(screenLetter,pdfLabelInk(pdf,0,letterRegion),name+' moved correction');
       assertBoundsMatch(screenScore,pdfLabelInk(pdf,0,scoreRegion),name+' moved score');
       assertBoundsMatch(screenNote,pdfLabelInk(pdf,0,noteRegion),name+' moved teacher note');
+      assertBoundsMatch(screenComment,pdfLabelInk(pdf,0,commentRegion),name+' multiline page comment');
       assert.equal(pdfLabelInk(pdf,0,sourceLine).total,0,name+' should not duplicate the moved underline');
       for (const {kind,r,pixels} of movedStrokes)
         assertBoundsMatch(pixels,pdfLabelInk(pdf,0,r),name+' '+kind);
