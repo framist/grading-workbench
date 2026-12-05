@@ -12,7 +12,7 @@ export function drawInk(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  p: Pick<Page, 'marks' | 'score' | 'scoreSpot'>,
+  p: Pick<Page, 'marks' | 'score' | 'scoreSpot' | 'privacyMasks'>,
   _maxScore: number,
   {
     preview = null,

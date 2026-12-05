@@ -4,12 +4,10 @@ import { readResponseStream, ReviewResponseError, type ResponseEnvelope, type Gr
 import { interpretReview } from './interpret.ts';
 import { checkSetup } from './assistance.ts';
 import {
-  gradeSchema,
-  feedbackSchema,
-  feedbackInstructions,
+  reviewSchema,
+  reviewInstructions,
   taskOnlySchema,
   taskOnlyInstructions,
-  gradeInstructions,
   setupSchema,
   setupInstructions,
   templateSchema,
@@ -19,7 +17,7 @@ import { parseTemplateDraft, validateTemplateSource, validPageImage, wholePage, 
 import type { AssistanceRequest, Task, Criterion } from './provider-contract';
 export { ReviewResponseError, type GradeProgress };
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
-export const PROMPT_VERSION = 'essay-review/whole-page-v6';
+export const PROMPT_VERSION = 'essay-review/whole-page-v7';
 export const EFFORTS = ['medium', 'high'] as const;
 export type ReasoningEffort = (typeof EFFORTS)[number];
 export const DEFAULT_EFFORT: ReasoningEffort = 'medium';
@@ -141,7 +139,7 @@ type Content =
 async function request(
   key: string,
   name: string,
-  schema: typeof gradeSchema,
+  schema: ReturnType<typeof reviewSchema>,
   instructions: string,
   content: Content[],
   settings: Options,
@@ -239,6 +237,7 @@ export async function gradePage(
   if (!req.setup.confirmed || !wholePage(req.setup.region) || !validPageImage(image))
     throw new Error(t('请先确认本批任务并预览准备发送的整页图像。', 'Confirm the batch task and preview the full-page image before sending.'));
   const scoring = req.setup.scoringEnabled !== false;
+  const layout = req.proofLayout ?? 'frontend';
   const { title, prompt, reviewGuidance } = req.setup.task;
   const task = { title, prompt, reviewGuidance };
   const context = scoring
@@ -247,8 +246,8 @@ export async function gradePage(
   const { value, usage, model, requestedModel, reasoningEffort } = await request(
     key,
     scoring ? 'essay_review' : 'essay_feedback',
-    scoring ? gradeSchema : feedbackSchema,
-    scoring ? gradeInstructions : feedbackInstructions,
+    reviewSchema(scoring, layout),
+    reviewInstructions(scoring, layout),
     [
       {
         type: 'input_text',
@@ -261,7 +260,7 @@ export async function gradePage(
   );
   try {
     return {
-      ...interpretReview(req, value, usage),
+      ...interpretReview({ ...req, proofLayout: layout }, value, usage),
       model,
       requestedModel,
       reasoningEffort,

@@ -8,6 +8,7 @@ import type {
   CriterionSuggestion,
   Mark,
   PageGeometry,
+  ProofLayout,
   Region,
   ScoreSpot,
   Setup,
@@ -72,6 +73,7 @@ export interface Page {
 export interface Run {
   /** Set at the transport boundary; absent on older records. */
   sent?: boolean;
+  proofLayout?: ProofLayout;
   reasoningEffort?: string | null;
   decision?: Decision;
   usage?: Usage | null;

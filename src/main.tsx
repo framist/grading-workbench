@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { DeskLibrary } from './DeskLibrary';
 import { SiteSettings } from './SiteSettings';
+import { readProofLayout, writeProofLayout } from './proofLayout';
 import { MobileDeskNav } from './MobileDeskNav';
 import { assetUrl, builtin, builtinDisplay } from './catalog';
 import { useDesk } from './useDesk';
@@ -28,7 +29,7 @@ import { useAssistant } from './useAssistant';
 import { ConnectionPanel, ReviewRequestPanel } from './ApiPanels';
 import { TemplatePanel } from './TemplatePanel';
 import { TemplateHistory } from './TemplateHistory';
-import { ICONS, Modal, PageRail, Paper, Review } from './Workspace';
+import { ICONS, Modal, PageRail, Paper, Review, type PaperProof } from './Workspace';
 import { CoordinatesPanel, IntakePanel, SuggestionPanel, type SuggestionDrafts } from './Assistant';
 import { RunHistory } from './RunHistory';
 import { queueCaption, QueueAnnouncement, ReviewQueuePanel } from './ReviewQueuePanel';
@@ -75,8 +76,9 @@ type Dialog =
 const millimetres = (points: number) => (points * 25.4 / 72).toLocaleString(getLocale(), {maximumFractionDigits: 1});
 function App() {
   useLocale();
+  const [proofLayout, setProofLayout] = useState(readProofLayout);
   const desk = useDesk(),
-    ai = useAssistant(desk);
+    ai = useAssistant(desk, { proofLayout });
   const { session, busy, pending, index, notify, commit } = desk,
     batch = session?.batch,
     doc = session?.doc,
@@ -89,6 +91,7 @@ function App() {
   const [screen, setScreen] = useState('paper'),
     [tool, setTool] = useState<Tool>('select'),
     [zoom, setZoom] = useState(1);
+  const [paperProof, setPaperProof] = useState<PaperProof | null>(null);
   const [paperToolsOpen, setPaperToolsOpen] = useState(false);
   const [selection, setSelection] = useState<string | null>(null),
     [pageReady, setPageReady] = useState(false);
@@ -107,6 +110,7 @@ function App() {
   const mixedIssues = batch ? batchReviewSummary(batch).mixed.length : 0;
   useEffect(() => {
     setPageReady(false);
+    setPaperProof(null);
     setSelection(null);
     setTool('select');
     setPaperToolsOpen(false);
@@ -518,6 +522,7 @@ function App() {
                   setTool('select');
                 }}
                 onReady={setPageReady}
+                onProof={setPaperProof}
                 onError={(m) => notify(m, true)}
                 disabled={!interact}
               />
@@ -569,6 +574,8 @@ function App() {
                 </div>
               )}
               <Review
+                placements={pageReady && paperProof?.page === p && paperProof.doc === doc &&
+                  paperProof.scoringEnabled === (batch.setup.scoringEnabled !== false) ? paperProof.placements : null}
                 key={session.key + (batch.instance ?? '') + p.id}
                 p={p}
                 batch={batch}
@@ -707,6 +714,11 @@ function App() {
           queueActive={!!ai.queue?.active}
           parallelism={ai.parallelism}
           onParallelismChange={ai.setParallelism}
+          proofLayout={proofLayout}
+          onProofLayoutChange={value => {
+            setProofLayout(value);
+            writeProofLayout(value);
+          }}
           onSave={next => {
             const current = ai.config.current;
             if (current.key !== next.key || current.model !== next.model || current.reasoningEffort !== next.reasoningEffort)

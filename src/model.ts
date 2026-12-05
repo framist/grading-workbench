@@ -1,6 +1,7 @@
 import { displaySystemMessage, t } from './i18n.ts';
 import { validScoreSpot } from './scorePlacement.ts';
-import type { Mark, PageGeometry, Region, ScoreSpot } from './provider-contract';
+import type { LabelLocation, Mark, PageGeometry, Region, ScoreSpot } from './provider-contract';
+import { labelTiedToSource } from './labelGeometry.ts';
 import type { Batch, Kind, Mode, Page, Point } from './types';
 export type SourcePage = Omit<Page, 'aid'>;
 export type SourceBatch = Omit<Batch, 'pages' | 'setup'> & { pages: SourcePage[] };
@@ -39,6 +40,13 @@ export function pointOk(n: unknown): n is number {
 export function scoreOk(s: unknown, max: number): s is number {
   return typeof s === 'number' && Number.isFinite(s) && s >= 0 && s <= max && Number.isInteger(s * 2);
 }
+export function labelLocationOk(value: unknown, source: Region | undefined, gapX?: number): value is LabelLocation {
+  return !!value && typeof value === 'object' && !!source && labelTiedToSource(value as LabelLocation, source, gapX);
+}
+export function touchesPrivacyMask(rect: Region, masks?: readonly Region[]) {
+  return masks?.some(mask =>
+    rect.x <= mask.x2 && rect.x2 >= mask.x && rect.y <= mask.y2 && rect.y2 >= mask.y) ?? false;
+}
 export function markOk(m: Mark) {
   return (
     m &&
@@ -52,6 +60,9 @@ export function markOk(m: Mark) {
     (m.sourceBox === undefined || (m.sourceBox !== null &&
       [m.sourceBox.x, m.sourceBox.y, m.sourceBox.x2, m.sourceBox.y2].every(pointOk) &&
       m.sourceBox.x < m.sourceBox.x2 && m.sourceBox.y < m.sourceBox.y2)) &&
+    (!Object.hasOwn(m, 'labelLocation') || m.labelLocation === null ||
+      !!m.label.trim() && (m.kind === 'underline' || m.kind === 'refine' || m.kind === 'caret') &&
+      labelLocationOk(m.labelLocation, m.sourceBox, m.kind === 'caret' ? m.x : undefined)) &&
     (m.kind !== 'caret' || (m.x === m.x2 && m.y === m.y2)) &&
     (m.kind !== 'note' || (m.x2 > m.x && m.y2 > m.y))
   );

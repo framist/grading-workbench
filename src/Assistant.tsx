@@ -1,7 +1,7 @@
 import { displaySystemMessage, t } from './i18n';
-import { decisionReason, localEvidenceText, reviewLabel } from './reviewLabels';
+import { correctionCaption, correctionPlacementHint, decisionReason, localEvidenceText, reviewLabel } from './reviewLabels';
 import type { RenderTask } from 'pdfjs-dist';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, ScanLine } from 'lucide-react';
 import type { InkSuggestion, Region, ScanReport } from './provider-contract';
 import type {
@@ -18,7 +18,7 @@ import { batchReviewSummary, jobDisplay } from './assistance.ts';
 import { approved, displayAngle, displaySize, MARK_KINDS, scoreOk, toolLabel } from './model.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
-import { needsInkLayout } from './inkLayout.ts';
+import { needsInkLayout, PAPER_WIDTH, type InkPlacement } from './inkLayout.ts';
 import { getInkSurface } from './inkSurface.ts';
 
 type Placement = Region & { kind: Exclude<Tool, 'select'>; label: string };
@@ -272,7 +272,7 @@ function PageSuggestions({
     const prior = drafts.get(pageKey);
     return prior && prior.attempt === attempt ? prior.draft : {};
   });
-  const [previewReady, setPreviewReady] = useState(false);
+  const [verifiedPreview, setVerifiedPreview] = useState<PreviewDrawing | null>(null);
   const scoreAvailable = batch.setup.scoringEnabled !== false && !!result?.grade && p.score === null;
   const transcriptAvailable = !!result?.transcript?.text.trim() && !p.aid.transcript;
   const existing = useMemo(() => new Set(p.marks.map(mark => mark.id)), [p.marks]);
@@ -294,9 +294,16 @@ function PageSuggestions({
     intake: usable && (draft.intake ?? false),
     ink: usable ? previewInk.map(({mark}) => mark.id) : [],
   };
+  const humanScore = draft.humanScore ?? String(result?.grade?.score ?? '');
+  const paperScore = batch.setup.scoringEnabled === false ? null :
+    include.score && humanScore.trim() && scoreOk(Number(humanScore), batch.maxScore) ? Number(humanScore) : p.score;
+  const paperSpot = batch.setup.scoringEnabled === false ? null : include.scoreSpot ? result?.scoreSpot ?? null : p.scoreSpot;
+  const previewRequest = useMemo(() => ({ doc, p, ink: previewInk, score: paperScore, scoreSpot: paperSpot, max: batch.maxScore }),
+    [doc, p, previewInk, paperScore, paperSpot, batch.maxScore]);
+  const verified = verifiedPreview?.request === previewRequest ? verifiedPreview : null;
+  const previewReady = !!verified;
   const reason = draft.reason ?? '';
   const edited = draft.edited ?? result?.transcript?.text ?? '';
-  const humanScore = draft.humanScore ?? String(result?.grade?.score ?? '');
   function editDraft(patch: SuggestionDraft) {
     const next = { ...draft, ...patch };
     setDraft(next);
@@ -473,34 +480,37 @@ function PageSuggestions({
             <h3>{result.ink.length ? t("原位批注", "On-page suggestions") : t("纸面落分预览", "Score placement preview")}</h3>
             <span>{result.ink.length > 0 && t(`${result.ink.length} 条建议`, `${result.ink.length} suggestion${result.ink.length === 1 ? '' : 's'}`)}</span>
           </div>
-          <InkPreview doc={doc} p={p} ink={previewInk} max={batch.maxScore}
-            score={batch.setup.scoringEnabled === false ? null :
-              (include.score && humanScore.trim() && scoreOk(Number(humanScore), batch.maxScore) ? Number(humanScore) : p.score)}
-            scoreSpot={batch.setup.scoringEnabled === false ? null : include.scoreSpot ? result.scoreSpot : p.scoreSpot}
-            onReady={setPreviewReady} />
-          {result.ink.map(({ mark, reason }) => (
-            <label key={mark.id} className="assist-check annotation-option">
-              <input
-                type="checkbox"
-                disabled={
-                  !usable ||
-                  existing.has(mark.id) ||
-                  (!include.ink.includes(mark.id) && (!previewReady || include.ink.length >= capacity))
-                }
-                checked={include.ink.includes(mark.id)}
-                onChange={() => toggleMark(mark.id)}
-              />
-              <span>
-                <strong>
-                  {toolLabel(mark.kind)} · {mark.excerpt || mark.label || t("笔迹", "Mark")}
-                </strong>
-                <small>
-                  {reason}
-                  {existing.has(mark.id) ? t("（已在纸面）", " (already on paper)") : ''}
-                </small>
-              </span>
-            </label>
-          ))}
+          <InkPreview request={previewRequest} onReady={setVerifiedPreview} />
+          {result.ink.map(({ mark, reason }) => {
+            const applied = p.marks.find(item => item.id === mark.id);
+            const actual = applied ?? mark;
+            const inPreview = !!applied || previewInk.some(item => item.mark.id === mark.id);
+            const hint = correctionPlacementHint(actual, verified?.placements?.get(mark.id), inPreview ? 'pending' : 'unselected');
+            return (
+              <label key={mark.id} className="assist-check annotation-option">
+                <input
+                  type="checkbox"
+                  disabled={
+                    !usable ||
+                    !!applied ||
+                    (!include.ink.includes(mark.id) && (!previewReady || include.ink.length >= capacity))
+                  }
+                  checked={include.ink.includes(mark.id)}
+                  onChange={() => toggleMark(mark.id)}
+                />
+                <span>
+                  <strong>
+                    {toolLabel(mark.kind)} · {correctionCaption(mark, t('笔迹', 'Mark'))}
+                  </strong>
+                  <small>{reason}{applied && t('（复核中已有此处批注）', ' (this passage already has an annotation)')}</small>
+                  {applied && applied.label !== mark.label && <small>{applied.label
+                    ? t(`当前批注文字为「${applied.label}」。`, `Current annotation text: “${applied.label}”.`)
+                    : t('当前批注没有改词文字。', 'The current annotation has no correction text.')}</small>}
+                  {hint && <small className="placement-hint">{hint}</small>}
+                </span>
+              </label>
+            );
+          })}
           {marksToAdd.length > capacity && (
             <p className="modal-warn">{t(`本页还可添加 ${capacity} 条批注，可取消已选项后改选。`, `Room for ${capacity} more annotations. Deselect an item to choose another.`)}</p>
           )}
@@ -691,122 +701,115 @@ export function CoordinatesPanel({ kind, scoringEnabled, onPlace }: { kind: Tool
   );
 }
 
-function InkPreview({
-  doc,
-  p,
-  ink,
-  score,
-  scoreSpot,
-  max,
-  onReady,
-}: {
+interface PreviewRequest {
   doc: DocumentView;
   p: Page;
   ink: InkSuggestion[];
   score: Page['score'];
   scoreSpot: Page['scoreSpot'];
   max: number;
-  onReady: (ready: boolean) => void;
+}
+interface PreviewDrawing {
+  request: PreviewRequest;
+  paper: HTMLCanvasElement;
+  placements: Map<string, InkPlacement> | null;
+  layoutHeight: number;
+}
+
+function InkPreview({ request, onReady }: {
+  request: PreviewRequest;
+  onReady: (drawing: PreviewDrawing | null) => void;
 }) {
+  const { doc, p, ink, score, scoreSpot, max } = request;
   const preview = useRef<HTMLCanvasElement>(null);
-  const [paper, setPaper] = useState<HTMLCanvasElement | null>(null);
-  const [paperHints, setPaperHints] = useState(new Map<string, string>());
+  const [drawing, setDrawing] = useState<PreviewDrawing | null>(null);
   const [focus, setFocus] = useState('');
-  const [error, setError] = useState(false);
+  const [failed, setFailed] = useState<PreviewRequest | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const current = drawing?.request === request ? drawing : null;
+  const error = failed === request;
+  const focused = ink.find(item => item.mark.id === focus)?.mark;
+  const mark = focused && (p.marks.find(item => item.id === focus) ?? focused);
 
   useEffect(() => {
-    let current = true;
+    let active = true;
     let task: RenderTask | undefined;
-    setError(false);
-    setPaper(null);
-    onReady(false);
+    setFailed(null);
+    setDrawing(null);
+    onReady(null);
     (async () => {
       const src = await doc.pdf.getPage(p.sourceIndex + 1);
-      if (!current) return;
-      const canvas = document.createElement('canvas');
+      if (!active) return;
+      const paper = document.createElement('canvas');
       const size = displaySize(p);
-      task = makeRender(src, canvas, p, 1700 / Math.max(size.width, size.height));
+      task = makeRender(src, paper, p, 1700 / Math.max(size.width, size.height));
       await task.promise;
-      if (!current) return;
+      if (!active) return;
       const existing = new Set(p.marks.map(mark => mark.id));
       const marks = [...p.marks, ...ink.map(item => item.mark).filter(mark => !existing.has(mark.id))];
       const surface = marks.some(needsInkLayout) ? await getInkSurface(doc.pdf, p) : null;
-      if (!current) return;
+      if (!active) return;
       const placements = drawInk(
-        canvas.getContext('2d')!,
-        canvas.width,
-        canvas.height,
-        {
-          marks,
-          score,
-          scoreSpot,
-        },
-        max,
-        { surface },
+        paper.getContext('2d')!, paper.width, paper.height,
+        { marks, score, scoreSpot, privacyMasks: p.privacyMasks }, max, { surface },
       );
-      const hints = new Map<string, string>();
-      for (const { mark } of ink) {
-        const placed = placements?.get(mark.id);
-        if (!placed) continue;
-        if (!placed.stroke.length) hints.set(mark.id, '无安全空位，仅在复核中显示');
-        else if (!placed.label && mark.label) hints.set(mark.id, '纸面仅画记号，改词见复核');
-        else if (placed.inMargin) hints.set(mark.id, '改词在同一行页边');
-      }
-      setPaperHints(hints);
-      setPaper(canvas);
+      setDrawing({ request, paper, placements,
+        layoutHeight: PAPER_WIDTH * (surface ? surface.height / surface.width : paper.height / paper.width) });
     })().catch(() => {
-      if (current) setError(true);
+      if (active) setFailed(request);
     });
     return () => {
-      current = false;
+      active = false;
       task?.cancel();
     };
-  }, [doc, p.id, p.angle, p.marks, ink, score, scoreSpot, max, onReady, attempt]);
+  }, [request, doc, p, ink, score, scoreSpot, max, onReady, attempt]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = preview.current;
-    if (!canvas || !paper) return;
-    const mark = ink.find((item) => item.mark.id === focus)?.mark;
-    let left = 0,
-      top = 0,
-      right = 1,
-      bottom = 1;
+    if (!canvas || !current) return;
+    const { paper, placements, layoutHeight } = current;
+    let left = 0, top = 0, right = 1, bottom = 1;
     if (mark) {
-      left = Math.max(0, Math.min(mark.x, mark.x2) - 0.06);
-      top = Math.max(0, Math.min(mark.y, mark.y2) - 0.05);
-      right = Math.min(1, Math.max(mark.x, mark.x2, left + 0.35) + 0.06);
-      bottom = Math.min(1, Math.max(mark.y, mark.y2) + 0.1);
+      const anchor = mark.sourceBox ?? mark;
+      const placed = placements?.get(mark.id);
+      const bounds = [anchor, mark];
+      for (const text of [placed?.label, placed?.tag]) {
+        if (!text) continue;
+        const box = text.bounds;
+        bounds.push({x: box.x / PAPER_WIDTH, x2: box.x2 / PAPER_WIDTH, y: box.y / layoutHeight, y2: box.y2 / layoutHeight});
+      }
+      left = Math.max(0, Math.min(...bounds.map(b => Math.min(b.x, b.x2))) - 0.04);
+      top = Math.max(0, Math.min(...bounds.map(b => Math.min(b.y, b.y2))) - 0.035);
+      right = Math.min(1, Math.max(...bounds.map(b => Math.max(b.x, b.x2)), left + 0.20) + 0.04);
+      bottom = Math.min(1, Math.max(...bounds.map(b => Math.max(b.y, b.y2))) + 0.05);
     }
-    const x = Math.floor(left * paper.width);
-    const y = Math.floor(top * paper.height);
+    const x = Math.floor(left * paper.width), y = Math.floor(top * paper.height);
     canvas.width = Math.ceil(right * paper.width) - x;
     canvas.height = Math.ceil(bottom * paper.height) - y;
     const context = canvas.getContext('2d');
     if (context) {
       context.drawImage(paper, x, y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
-      onReady(true);
+      onReady(current);
     } else {
-      setError(true);
-      onReady(false);
+      setFailed(request);
+      onReady(null);
     }
-  }, [paper, focus, ink, onReady]);
+  }, [current, mark, onReady, request]);
 
   return (
     <figure className="assist-proposal-preview">
       <label>
         {t("预览批注位置", "Preview annotation location")}
-        <select value={focus} onChange={(event) => setFocus(event.target.value)}>
+        <select value={mark?.id ?? ''} onChange={(event) => setFocus(event.target.value)}>
           <option value="">{t("整页", "Full page")}</option>
           {ink.map(({ mark }, i) => (
             <option key={mark.id} value={mark.id}>
-              {t(`第 ${i + 1} 条`, `Suggestion ${i + 1}`)} · {toolLabel(mark.kind)}{paperHints.has(mark.id) && ` · ${localEvidenceText(paperHints.get(mark.id)!)}`}
+              {t(`第 ${i + 1} 条`, `Suggestion ${i + 1}`)} · {toolLabel(mark.kind)}{mark.excerpt && ` · ${mark.excerpt}`}
             </option>
           ))}
         </select>
       </label>
-      {paper && !error && <canvas ref={preview} aria-label={t("原位批注预览", "On-page annotation preview")} />}
-      {paper && paperHints.size > 0 && <figcaption>{t("词旁留白不足时，先将改词排在同一行页边。完整建议见下方逐条说明。", "When a correction cannot fit beside the word, look in the margin on the same line. See the suggestions below for details.")}</figcaption>}
+      {current && !error && <canvas ref={preview} aria-label={t("原位批注预览", "On-page annotation preview")} />}
       {error ? (
         <div role="status">
           {t("原稿预览加载失败。", "The original page preview could not be loaded.")}{' '}
@@ -815,7 +818,7 @@ function InkPreview({
           </button>
         </div>
       ) : (
-        !paper && <span role="status">{t("正在加载原稿…", "Loading original page…")}</span>
+        !current && <span role="status">{t("正在加载原稿…", "Loading original page…")}</span>
       )}
     </figure>
   );

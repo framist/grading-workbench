@@ -20,9 +20,9 @@ import type {
   SetupInput,
 } from './types';
 import type { SourceBatch } from './model.ts';
-type ValidationRequest = Pick<AssistanceRequest, 'basis' | 'kind' | 'setup' | 'maxScore'>;
+type ValidationRequest = Pick<AssistanceRequest, 'basis' | 'kind' | 'setup' | 'maxScore' | 'privacyMasks'>;
 import { validScoreSpot } from './scorePlacement.ts';
-import { approved, changePage, displayAngle, displaySize, FULL_PAGE, markOk, scoreOk } from './model.ts';
+import { approved, changePage, displayAngle, displaySize, FULL_PAGE, markOk, scoreOk, touchesPrivacyMask } from './model.ts';
 
 export const DEMO_TASK = {
   title: 'A Place to Learn',
@@ -420,7 +420,7 @@ function applyDecision(
   need(job?.status === 'ready' && basisCurrent(b, job.basis), displaySystemMessage('建议已过时；请重新生成。'));
   const result = job.result;
   need(result, displaySystemMessage('建议未完成。'));
-  validateResult(result, { basis: job.basis, kind: b.kind, maxScore: b.maxScore, setup: b.setup });
+  validateResult(result, { basis: job.basis, kind: b.kind, maxScore: b.maxScore, setup: b.setup, privacyMasks: p.privacyMasks });
   if (status === 'rejected') {
     need(validText(reason, 300) && !!trimmed(reason), displaySystemMessage('请给出退回依据。'));
     return changePage(b, index, {
@@ -554,7 +554,8 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
     Array.isArray(result.ink) &&
       result.ink.length <= 100 &&
       new Set(result.ink.map((e) => e?.mark?.id)).size === result.ink.length &&
-      result.ink.every((e) => markOk(e.mark) && validText(e.reason, 350)) &&
+      result.ink.every((e) => markOk(e.mark) && validText(e.reason, 350) &&
+        (!e.mark.labelLocation || !touchesPrivacyMask(e.mark.labelLocation, request.privacyMasks))) &&
       (remote || request.kind === 'demo' || !result.ink.length),
     displaySystemMessage('批注格式无效。'),
   );

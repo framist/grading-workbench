@@ -1,6 +1,10 @@
+import type { ProofLayout } from './provider-contract';
+
 type Schema = {
   type: string | string[];
   enum?: (string | null)[];
+  minimum?: number;
+  maximum?: number;
   additionalProperties?: boolean;
   properties?: Record<string, Schema>;
   required?: string[];
@@ -16,6 +20,34 @@ const arr = (items: Schema): Schema => ({ type: 'array', items }),
   s = { type: 'string' },
   n = { type: 'number' },
   integer = { type: 'integer' };
+const correctionFields = {
+  source: { type: 'string', enum: ['student', 'printed', 'uncertain'] },
+  line: integer,
+  edit: { type: 'string', enum: ['replace', 'delete', 'insert-before', 'insert-after', 'optional'] },
+  quote: s,
+  context: s,
+  substitution: s,
+  reason: s,
+  certain: { type: 'boolean' },
+  gapX: { type: ['number', 'null'] },
+  left: n,
+  top: n,
+  right: n,
+  bottom: n,
+};
+const normalizedCoordinate = { type: 'number', minimum: 0, maximum: 1 };
+const aiCorrection = obj({
+  ...correctionFields,
+  labelLocation: {
+    ...obj({
+      side: {type: 'string', enum: ['above', 'below', 'left-margin', 'right-margin']},
+      left: normalizedCoordinate, top: normalizedCoordinate,
+      right: normalizedCoordinate, bottom: normalizedCoordinate,
+      fontSize: {type: 'number', minimum: 6, maximum: 18},
+    }),
+    type: ['object', 'null'],
+  },
+});
 export const gradeSchema = obj({
   taskMatch: { type: 'string', enum: ['match', 'mismatch', 'uncertain'] },
   taskEvidence: s,
@@ -28,23 +60,7 @@ export const gradeSchema = obj({
       left:n, top:n, right:n, bottom:n }),
     type: ['object','null'],
   },
-  corrections: arr(
-    obj({
-      source: { type: 'string', enum: ['student', 'printed', 'uncertain'] },
-      line: integer,
-      edit: { type: 'string', enum: ['replace', 'delete', 'insert-before', 'insert-after', 'optional'] },
-      quote: s,
-      context: s,
-      substitution: s,
-      reason: s,
-      certain: { type: 'boolean' },
-      gapX: { type: ['number', 'null'] },
-      left: n,
-      top: n,
-      right: n,
-      bottom: n,
-    }),
-  ),
+  corrections: arr(obj(correctionFields)),
   uncertainties: arr(s),
 });
 export const setupSchema = obj({
@@ -73,8 +89,34 @@ function omitFields(schema: ReturnType<typeof obj>, names: string[]) {
   const fields = Object.entries(schema.properties).filter(([name]) => !names.includes(name));
   return obj(Object.fromEntries(fields));
 }
-export const feedbackSchema = omitFields(gradeSchema, ['breakdown', 'summary', 'scoreLocation']);
+const scoreFields = ['breakdown', 'summary', 'scoreLocation'];
+export const feedbackSchema = omitFields(gradeSchema, scoreFields);
+const aiGradeSchema = obj({ ...gradeSchema.properties, corrections: arr(aiCorrection) });
+const aiFeedbackSchema = omitFields(aiGradeSchema, scoreFields);
+
+export function reviewSchema(scoring: boolean, layout: ProofLayout = 'frontend') {
+  if (layout === 'ai') return scoring ? aiGradeSchema : aiFeedbackSchema;
+  return scoring ? gradeSchema : feedbackSchema;
+}
 export const feedbackInstructions = pageReviewInstructions + ' Do not score or rank the work. Return only task match evidence, transcription, corrections and uncertainties.';
+
+const labelInstructions = [
+  'For each correction inspect the space around that particular occurrence. Separately give labelLocation for the substitution text, in the same normalized coordinates of the entire oriented image.',
+  'Choose a compact writable rectangle that can fit the full substitution clearly without covering student handwriting, printed text, existing ink, masks, a score field, or another correction.',
+  'Prefer a clear gap immediately above or below the original word or insertion point, aligned horizontally with it. If both are crowded, choose a genuinely blank outer left or right margin on the same row so that the association with the source is clear.',
+  'Inspect the actual page before choosing the side; do not reuse a fixed position.',
+  'For this rectangle choose fontSize between 6 and 18 points inclusive on a reference page 595.2756 points wide, proportionally scaled on the actual page.',
+  'The full text is centered in your rectangle at that exact size, with 0.9 reference points of padding on each edge. Use a tight box that fits the actual glyphs.',
+  'Choose a comfortable reading size that fits, or leave the label off the paper.',
+  'Keep the original word box and gapX unchanged.',
+  'For a deletion or empty substitution use labelLocation:null.',
+  'If no suitable space is visible, keep the grounded correction and its original anchor and return labelLocation:null.',
+].join(' ');
+
+export function reviewInstructions(scoring: boolean, layout: ProofLayout = 'frontend') {
+  const instructions = scoring ? gradeInstructions : feedbackInstructions;
+  return layout === 'ai' ? instructions + ' ' + labelInstructions : instructions;
+}
 
 export const TEMPLATE_PROMPT_VERSION = 'batch-template/whole-page-v2';
 export const templateSchema = obj({

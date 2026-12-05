@@ -63,9 +63,9 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
     };
     signal.addEventListener('abort', onAbort, { once: true });
     try {
+      const language = getLocale();
       const cropHash = source.crop ? await pageImageHash(source.crop.image) : null;
       const reasoningEffort = requestEffort(credentials.model, credentials.reasoningEffort);
-      const language = getLocale();
       const inputHash = await hashText(
         JSON.stringify({
           cropHash,

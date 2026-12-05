@@ -9,6 +9,8 @@
   margin: 1rem 0; padding-bottom: 1rem; border-bottom: 1px solid var(--line);
 }
 .settings-options > div { display: grid; gap: 4px; align-content: end; font-size: .9rem; }
+.settings-proof-layout { grid-column: 1 / -1; }
+.settings-proof-layout small { color: var(--muted); line-height: 1.45; }
 .site-settings select {
   display: block; width: 100%; min-height: 36px;
   padding: 5px 8px; border: 1px solid var(--line); background: var(--field); color: var(--deep);

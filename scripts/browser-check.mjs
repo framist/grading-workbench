@@ -318,6 +318,7 @@ try {
     desk: () => verifyDesk(browser,root),
     directory: () => verifyDirectoryDisclosure(browser,root),
     grading: () => verifyAssistant({browser,origin,root,output}),
+    labels: async () => (await import('./label-location-browser.mjs')).verifyLabelLocations({browser,origin,root,output}),
     proofreading: () => verifyProofreadingTools({browser,root,output}),
     range: () => verifyRangeGestures({browser,origin,root,output}),
     parallel: () => verifyConcurrentQueue({browser,origin,root,output,setStreamRoute(handler) { streamRoute = handler; }}),
@@ -335,7 +336,7 @@ try {
   }
   if (!names.length) {
     const files=['home-desktop.png','home-320.png','home-390.png','batch-directory-390.png','assistant-390.png',
-      'site-settings-en-320.png','approved-whole-page-390.png','whole-page-adopted-mark.png','teacher-review-390.png','layout-geometry.json',
+      'site-settings-en-320.png','correction-location-pixels.json','approved-whole-page-390.png','whole-page-adopted-mark.png','teacher-review-390.png','layout-geometry.json',
       'annotated.pdf','red.pdf','calibration.pdf','mixed.pdf','mixed-red.pdf','mock-audit.json','template-mock-audit.json',
       'queue-stream-desktop.png','queue-stream-mobile.png','queue-paper-mobile.png','queue-wire-check.json'];
     const artifacts=Object.fromEntries(await Promise.all(files.map(async name => [

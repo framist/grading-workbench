@@ -129,6 +129,19 @@ async function mockTransport(ctx, origin) {
           assert.deepEqual(context.rubric, expected.setup.rubric);
         }
       }
+      if (expected.format === 'essay_feedback' || expected.format === gradeFormat) {
+        const correction = b.text.format.schema.properties.corrections.items;
+        if (expected.layoutMode === 'ai') {
+          assert.ok(correction.required.includes('labelLocation'));
+          const location = correction.properties.labelLocation;
+          assert.deepEqual(new Set(location.type),new Set(['object','null']));
+          assert.deepEqual([location.properties.fontSize.minimum,location.properties.fontSize.maximum],[6,18]);
+          assert.ok(location.required.includes('fontSize'));
+          assert.deepEqual(new Set(location.properties.side.enum),new Set(['above','below','left-margin','right-margin']));
+        } else {
+          assert.equal(Object.hasOwn(correction.properties,'labelLocation'),false,'The default renderer does not need model layout coordinates');
+        }
+      }
       audit.push({ path: url.pathname, format: b.text.format.name, model: b.model, effort: b.reasoning?.effort ?? null,
         imageSHA256: expected.image ? jpegHash(expected.image) : null,
         materialsSHA256: expected.materials ? sha(expected.materials) : null,
@@ -1120,3 +1133,5 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     await ctx.close();
   }
 }
+
+export {batchData, configure, mockTransport, practicePages, upload};

@@ -19,11 +19,11 @@ import {
   ReviewResponseError,
   validModel,
 } from './responses.ts';
-import { gradeInstructions, feedbackInstructions } from './protocol.ts';
+import { reviewInstructions } from './protocol.ts';
 import { getSetting, setSetting, readModelPreferences, saveLateReviewReceipt, saveModelPreferences } from './store';
 import type { ApiConfig } from './ApiPanels';
 import type { Desk, Session } from './useDesk';
-import type { Basis } from './provider-contract';
+import type { Basis, ProofLayout } from './provider-contract';
 import { messageOf, type Progress, type ReviewQueue, type Run, type Usage } from './types';
 import { attachRunReceipt, createReviewQueue, finishReviewQueue, recordQueueReceipt, updateQueuePage } from './reviewQueue';
 
@@ -39,7 +39,7 @@ export async function scanPage(
     { baselineSize: displaySize(s.batch.pages[0]) },
   );
 }
-export function useAssistant(desk: Desk) {
+export function useAssistant(desk: Desk, { proofLayout }: { proofLayout: ProofLayout }) {
   const config = useRef<ApiConfig>({ key: '', model: DEFAULT_MODEL, reasoningEffort: DEFAULT_EFFORT }),
     [model, setModel] = useState(DEFAULT_MODEL),
     [connected, setConnected] = useState(false);
@@ -181,7 +181,8 @@ export function useAssistant(desk: Desk) {
             model: credentials.model,
             promptVersion: PROMPT_VERSION,
             reasoningEffort: requestEffort(credentials.model, credentials.reasoningEffort),
-            instructions: instructionsForLanguage(batch.setup.scoringEnabled === false ? feedbackInstructions : gradeInstructions, language),
+            proofLayout,
+            instructions: instructionsForLanguage(reviewInstructions(batch.setup.scoringEnabled !== false, proofLayout), language),
             questionType: '英语作文',
             setup: structuredClone(requestSetup),
             inputScope: 'whole-page',
@@ -226,6 +227,7 @@ export function useAssistant(desk: Desk) {
           const req = {
             scorePaper: surface ? { surface, marks:page.marks } : undefined,
             version: 1 as const,
+            proofLayout,
             kind: batch.kind,
             basis,
             setup: requestSetup,

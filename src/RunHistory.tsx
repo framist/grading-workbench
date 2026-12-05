@@ -1,3 +1,4 @@
+import { proofLayoutLabel } from './proofLayout';
 import { displaySystemMessage, t } from './i18n';
 import { amountLabel, formatUSD } from './billing';
 import { RequestCost } from './RequestCost';
@@ -53,6 +54,8 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
               {r.model}
               {r.result?.model && r.result.model !== r.model ? ' → ' + r.result.model : ''}
             </dd>
+            <dt>{t('改词排版', 'Correction layout')}</dt>
+            <dd>{r.proofLayout ? proofLayoutLabel(r.proofLayout) : t('本轮未记录', 'Not recorded for this run')}</dd>
             <dt>{t("开始时间", "Start time")}</dt>
             <dd>
               {r.startedAt

@@ -21,6 +21,12 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await activateByKeyboard(page,button('网站设置'));
     const language = field('网站语言');
     assert.equal(await language.inputValue(),'zh');
+    const layout = field('改词排版');
+    assert.equal(await layout.inputValue(),'frontend');
+    assert.deepEqual(await layout.getByRole('option').allTextContents(),['前端排版','AI 排版（位置和字号）']);
+    await layout.focus();
+    await page.keyboard.press('End');
+    assert.equal(await layout.inputValue(),'ai');
     assert.equal(await field('默认并行页数').inputValue(),'1');
     assert.equal(await button('测试连接').isDisabled(),true);
     assert.equal(await page.getByRole('link',{name:'framist'}).getAttribute('href'),'https://github.com/framist');
@@ -40,6 +46,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.reload();
     await button('Site settings').click();
     assert.equal(await field('Default parallel pages').inputValue(),'4');
+    assert.equal(await field('Correction layout').inputValue(),'ai');
     assert.equal(await field('Project API key').inputValue(),'');
     assert.equal(await field('OpenAI model ID').inputValue(),'gpt-6.2-sol');
     await page.setViewportSize({width:820,height:800});
@@ -49,8 +56,9 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.setViewportSize({width:320,height:720});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.ok(await page.getByRole('link',{name:'GitHub repository'}).isVisible());
-    for (const select of ['Website language','Default parallel pages','Reasoning effort'])
+    for (const select of ['Website language','Default parallel pages','Correction layout','Reasoning effort'])
       assert.ok((await field(select).boundingBox()).height >= 44);
+    await field('Correction layout').selectOption('frontend');
     await page.screenshot({path:resolve(output,'site-settings-en-320.png')});
     await page.setViewportSize({width:1280,height:900});
     await field('Reasoning effort').selectOption('high');
@@ -62,6 +70,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.reload();
     await button('Site settings').click();
     assert.equal(await field('OpenAI model ID').inputValue(),'school-local-model');
+    assert.equal(await field('Correction layout').inputValue(),'frontend');
     assert.equal(await field('Reasoning effort').isDisabled(),true);
     assert.equal(await button('Test connection').isDisabled(),true);
 

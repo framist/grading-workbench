@@ -1,3 +1,5 @@
+import type { InkPlacement } from './inkLayout';
+import type { Mark } from './provider-contract';
 import type { Decision } from './types';
 import { displaySystemMessage, t } from './i18n';
 
@@ -42,9 +44,6 @@ const localMessages = [
   ['评分细则已变，请按当前批次规则人工评分。', 'The rubric has changed. Score this page manually using the current batch criteria.'],
   ['答题框内信号稀少', 'Little writing detected in the answer box'],
   ['扫描质量待核对', 'Check scan quality'],
-  ['无安全空位，仅在复核中显示', 'No clear space. Shown in review only'],
-  ['纸面仅画记号，改词见复核', 'Mark only. See the correction in review'],
-  ['改词在同一行页边', 'Correction in the margin on the same line'],
 ] as const;
 
 export function localEvidenceText(text: string) {
@@ -58,4 +57,49 @@ export function localEvidenceText(text: string) {
     displaySystemMessage('/255，外沿深墨 ') + pixels[3] +
     displaySystemMessage('%。不是 OCR、倾斜角或清晰度认证。');
   return displaySystemMessage(text);
+}
+
+export function correctionCaption(mark: Mark, fallback: string) {
+  if (!mark.excerpt || !mark.label) return mark.excerpt || mark.label || fallback;
+  if (mark.kind === 'caret') return t(`${mark.excerpt} · 补「${mark.label}」`, `${mark.excerpt} · insert “${mark.label}”`);
+  if (mark.kind === 'refine' || mark.kind === 'underline') return mark.excerpt + ' → ' + mark.label;
+  return mark.excerpt;
+}
+
+export function correctionPlacementHint(
+  mark: Mark,
+  placed: InkPlacement | undefined,
+  status: 'pending' | 'unselected',
+) {
+  if (!mark.label || !(mark.kind === 'underline' || mark.kind === 'caret' || mark.kind === 'refine')) return '';
+  const sides = {
+    above: t('原词上方', 'above the original word'),
+    below: t('原词下方', 'below the original word'),
+    'left-margin': t('同一行左页边', 'in the left margin on the same line'),
+    'right-margin': t('同一行右页边', 'in the right margin on the same line'),
+    beside: t('原词旁', 'beside the original word'),
+  };
+  const size = mark.labelLocation?.fontSize;
+  if (placed?.label && placed.labelSide) {
+    const side = sides[placed.labelSide];
+    return size ? t(`纸面改词在${side}，参考字号 ${size} 磅。`, `On paper, the correction is ${side} (reference size ${size} pt).`)
+      : t(`纸面改词在${side}。`, `On paper, the correction is ${side}.`);
+  }
+  if (placed) {
+    const symbolOnly = placed.stroke.length > 0;
+    if (mark.labelLocation === null) return symbolOnly
+      ? t('没有可用的改词位置，纸面仅画记号。', 'No usable label position. Only the proofreading mark appears on paper.')
+      : t('没有可用的改词位置，原词旁也放不下记号。此建议仅在复核中显示。', 'Neither the label nor the mark has a safe position. The suggestion appears only in review.');
+    return symbolOnly
+      ? t('改词放不下，纸面仅画记号。', 'The correction did not fit safely. Only the proofreading mark appears on paper.')
+      : t('原词旁放不下记号，此建议仅在复核中显示。', 'The mark could not fit safely near the word. The suggestion appears only in review.');
+  }
+  if (mark.labelLocation === undefined) return '';
+  if (status === 'pending') return t('待核对卷面位置。', 'Paper placement has not been verified yet.');
+  if (status === 'unselected' && mark.labelLocation) {
+    const side = sides[mark.labelLocation.side];
+    return size ? t(`模型建议放在${side}，参考字号 ${size} 磅，未在当前预览中核对。`, `The model proposed a label ${side} (reference size ${size} pt). It has not been checked in this preview.`)
+      : t(`模型建议放在${side}，未在当前预览中核对。`, `The model proposed a label ${side}. It has not been checked in this preview.`);
+  }
+  return mark.labelLocation === null ? t('没有可用的改词位置。', 'No usable label position.') : '';
 }

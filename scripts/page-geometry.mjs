@@ -13,6 +13,13 @@ async function makeSample(cropped) {
   if (cropped) page.setCropBox(43, 71, 427, 611);
   page.setRotation(degrees(cropped ? 90 : 270));
   const box = page.getCropBox();
+  const cx = box.x + .72*box.width, cy = box.y + .74*box.height;
+  // Isolate the existing blue registration target and the margin it faces at 90°/270°.
+  // The black rule above it supplies an independent, visibly occupied candidate box.
+  page.drawRectangle({x:cx-55, y:cy-55, width:110, height:110, color:rgb(1,1,1)});
+  page.drawRectangle({x:cx-.04*box.width, y:box.y+.04*box.height,
+    width:.08*box.width, height:.12*box.height, color:rgb(1,1,1)});
+  page.drawRectangle({x:cx-12, y:cy+15+.017*box.height, width:24, height:2, color:rgb(0,0,0)});
   // Center coordinates are expressed in the unrotated CropBox, from top left.
   for (const [x, y, color] of [[0.17, 0.68, rgb(1,0,1)], [0.72, 0.26, rgb(0,0,1)]]) {
     page.drawRectangle({x:box.x + x*box.width - 10, y:box.y + (1-y)*box.height - 10,
@@ -22,7 +29,15 @@ async function makeSample(cropped) {
 }
 
 const server = await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error',
-  optimizeDeps:{include:['pdf-lib','pdfjs-dist']}});
+  plugins:[{
+    name:'geometry-preview',
+    resolveId(id) { if (id === '/geometry-preview.js') return id; },
+    load(id) {
+      if (id === '/geometry-preview.js') return `export {createElement} from 'react';
+        export {createRoot} from 'react-dom/client'; export {Paper} from '/src/Workspace.tsx';`;
+    },
+  }],
+  optimizeDeps:{include:['pdf-lib','pdfjs-dist','react','react-dom/client','react/jsx-runtime','lucide-react']}});
 let browser;
 try {
   await server.listen();
@@ -45,6 +60,8 @@ try {
       const {newBatch, changePage, pageApproval, setPrivacyMasks, rotatePage, displaySize, exportManifest} =
         await import('/src/model.ts');
       const {assistedNew} = await import('/src/assistance.ts');
+      const {Paper, createRoot, createElement} = await import('/geometry-preview.js');
+      const {PROOF_FONT} = await import('/src/inkLayout.ts');
       const check = (value, message) => { if (!value) throw Error(message); };
       const blob = new Blob([Uint8Array.from(atob(encoded), c=>c.charCodeAt(0))], {type:'application/pdf'});
       const doc = await inspectPDF(blob);
@@ -57,6 +74,23 @@ try {
       const blue = ([r,g,b]) => r<35 && g<35 && b>190;
       const black = ([r,g,b]) => r<12 && g<12 && b<12;
       const white = ([r,g,b]) => r>245 && g>245 && b>245;
+      // An isolated lettering specimen at the requested point size is the font oracle.
+      // It has no access to the product's fitting, centering, or box geometry.
+      function glyphSize(fontSize, rasterWidth) {
+        const specimen=document.createElement('canvas'), ctx=specimen.getContext('2d');
+        const scale=fontSize/10*rasterWidth/595.2756;
+        ctx.scale(scale,scale);
+        ctx.font=PROOF_FONT;
+        ctx.fillText('ink',5,19);
+        const {width,height}=specimen, pixels=ctx.getImageData(0,0,width,height).data;
+        let left=width,top=height,right=0,bottom=0;
+        for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
+          if (pixels[(y*width+x)*4+3]<128) continue;
+          left=Math.min(left,x); right=Math.max(right,x);
+          top=Math.min(top,y); bottom=Math.max(bottom,y);
+        }
+        return [right-left+1,bottom-top+1];
+      }
       async function jpegCanvas(url) {
         const image = new Image();
         image.src = url;
@@ -66,13 +100,55 @@ try {
         canvas.getContext('2d').drawImage(image,0,0);
         return canvas;
       }
-      function strokeAt(canvas, [x,y]) {
-        const cx = Math.round(x*canvas.width), cy = Math.round(y*canvas.height);
-        const bytes = canvas.getContext('2d').getImageData(cx-2,cy-3,5,7).data;
-        for (let i=0; i<bytes.length; i+=4) {
-          if (bytes[i] > 125 && bytes[i] > bytes[i+1]+65 && bytes[i] > bytes[i+2]+65) return true;
+      // Inspect actual painted pixels. Neither the expected anchor nor the expected label
+      // uses the layout engine, its surface mask, or its published placement bounds.
+      function measureInk(canvas, original, source, location, blocked, description) {
+        const {width:w,height:h} = canvas;
+        const ctx = canvas.getContext('2d');
+        const bytes = ctx.getImageData(0,0,w,h).data;
+        const base = original.getContext('2d').getImageData(0,0,w,h).data;
+        const inside = (x,y,r) => x >= r.x && x <= r.x2 && y >= r.y && y <= r.y2;
+        const anchorBand = {x:source.x-.004, x2:source.x2+.004, y:source.y2-.003, y2:source.y2+.010};
+        let lettering=0, anchor=0, stray=0, overlaps=0, left=w, right=0, top=h, bottom=0;
+        for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
+          const i=(y*w+x)*4, r=bytes[i], g=bytes[i+1], b=bytes[i+2];
+          if (bytes[i+3]<100 || r-g<65 || r-b<55 || Math.abs(g-b)>42) continue;
+          const nx=(x+.5)/w, ny=(y+.5)/h;
+          if (inside(nx,ny,location)) {
+            lettering++;
+            left=Math.min(left,x); right=Math.max(right,x);
+            top=Math.min(top,y); bottom=Math.max(bottom,y);
+          } else if (inside(nx,ny,anchorBand)) anchor++;
+          else stray++;
+          if (Math.min(base[i],base[i+1],base[i+2])<150) overlaps++;
         }
-        return false;
+        check(anchor >= 8,description+' lost its source underline');
+        check(!stray && !overlaps,description+' has '+stray+' off-target pixels and '+overlaps+' on source strokes');
+        if (blocked) {
+          check(lettering===0,description+' wrote in an occupied box');
+          return null;
+        }
+        check(lettering>=16 && right-left>=5 && bottom-top>=3,description+' has no legible label in the proposed box');
+        const expected=glyphSize(location.fontSize,w);
+        check(Math.abs(right-left+1-expected[0])<=2 && Math.abs(bottom-top+1-expected[1])<=2,
+          description+' expected glyph dimensions '+expected+' but got '+[right-left+1,bottom-top+1]);
+        return [left/w, top/h, (right+1)/w, (bottom+1)/h];
+      }
+      async function checkPreview(batch, inspect) {
+        const host=document.body.appendChild(document.createElement('div'));
+        let root, timer;
+        try {
+          await new Promise((resolve,reject) => {
+            root=createRoot(host,{onUncaughtError:reject});
+            timer=setTimeout(()=>reject(Error('Page preview did not become ready within 10 seconds')),10000);
+            root.render(createElement(Paper,{doc,p:batch.pages[0],batch,tool:'select',zoom:1,
+              selected:null,disabled:true,onProof(){},onReady:ready=>{if(ready)requestAnimationFrame(()=>requestAnimationFrame(resolve));},
+              onError:reason=>reject(Error(reason))}));
+          });
+          const ink=host.querySelector('.paper[data-ready="true"] .paper-ink');
+          check(ink,'Page preview did not become ready');
+          return inspect(ink);
+        } finally { clearTimeout(timer); root.unmount(); host.remove(); }
       }
       try {
         let batch = assistedNew(newBatch(doc.id,'geometry.pdf','upload',doc.infos));
@@ -93,23 +169,57 @@ try {
           check(Math.abs(input.width/input.height - size.width/size.height)<.002,'Preview ratio');
           check(black(rgba(input,mask)) && blue(rgba(input,reference)),'Redaction or reference moved');
           input.width=input.height=0;
-          const marks=[{id:'mark',kind:'underline',x:reference[0]-.03,y:reference[1],
-            x2:reference[0]+.03,y2:reference[1], label:'',note:'',excerpt:''}];
-          const approved=pageApproval(changePage(batch,0,{marks}),0);
-          for (const mode of ['annotated','red']) {
-            const manifest=exportManifest(approved,doc.id,doc.infos,mode);
-            const exported=await inspectPDF(await buildPDF(doc.pdf,manifest));
-            try {
-              const out=newBatch(exported.id,'result.pdf','upload',exported.infos).pages[0];
-              check(out.meta.rotate===0 && Math.abs(out.meta.width-expected[0])<.02 &&
-                Math.abs(out.meta.height-expected[1])<.02,'Export geometry');
-              const canvas=document.createElement('canvas');
-              await makeRender(await exported.pdf.getPage(1),canvas,out,2).promise;
-              check((mode==='annotated'?magenta:white)(rgba(canvas,mask)),'Original/export layer changed');
-              check(strokeAt(canvas,reference),'Teacher ink missed the reference');
-              canvas.width=canvas.height=0;
-            } finally { await exported.dispose(); }
+          // All positions use the visible CropBox. The original target is a 20pt square
+          // and remains square after a right-angle turn. Use its physical dimensions.
+          const [cx,cy]=reference, [w,h]=expected;
+          const source={x:cx-11/w, y:cy-11/h, x2:cx+11/w, y2:cy+11/h};
+          const side=['below','left-margin','above','right-margin'][angle/90];
+          const fontSize=[8,10,14,9][angle/90];
+          const inline=(side) => {
+            const y=side==='above' ? source.y-5/h-.034 : source.y2+5/h;
+            return {side,x:cx-.04,y,x2:cx+.04,y2:y+.034,fontSize};
+          };
+          const left=side==='left-margin' ? .06 : .86;
+          const candidate=angle%180
+            ? {side,x:left,y:cy-.017,x2:left+.08,y2:cy+.017,fontSize} : inline(side);
+          const original=document.createElement('canvas');
+          await makeRender(await doc.pdf.getPage(1),original,current,2).promise;
+          const placements=[{location:candidate, state:'clear'}];
+          if (cropped && angle===0) placements.push(
+            {location:inline('above'), state:'occupied'},
+            {location:{...candidate,x:cx-.014,x2:cx+.014,fontSize:18},state:'too narrow at 18pt'},
+          );
+          for (const {location,state} of placements) {
+            const blocked=state!=='clear';
+            const centrePixel=rgba(original,[(location.x+location.x2)/2,(location.y+location.y2)/2]);
+            check((state==='occupied'?black:white)(centrePixel),'Registration fixture does not match '+state);
+            const marks=[{id:'mark',kind:'underline',x:source.x,y:source.y2,x2:source.x2,y2:source.y2,
+              label:'ink',note:'',excerpt:'registration',sourceBox:source,labelLocation:location}];
+            const approved=pageApproval(changePage(batch,0,{marks}),0);
+            const description=(cropped?'CropBox':'MediaBox')+' '+angle+'° '+location.side+' '+state;
+            const inspect=(canvas,mode) => {
+              check(canvas.width===original.width && canvas.height===original.height,description+' raster dimensions');
+              return measureInk(canvas,original,source,location,blocked,description+' '+mode);
+            };
+            const preview=await checkPreview(approved,canvas=>inspect(canvas,'preview'));
+            for (const mode of ['annotated','red']) {
+              const manifest=exportManifest(approved,doc.id,doc.infos,mode);
+              const exported=await inspectPDF(await buildPDF(doc.pdf,manifest));
+              try {
+                const out=newBatch(exported.id,'result.pdf','upload',exported.infos).pages[0];
+                check(out.meta.rotate===0 && Math.abs(out.meta.width-expected[0])<.02 &&
+                  Math.abs(out.meta.height-expected[1])<.02,'Export geometry');
+                const canvas=document.createElement('canvas');
+                await makeRender(await exported.pdf.getPage(1),canvas,out,2).promise;
+                check((mode==='annotated'?magenta:white)(rgba(canvas,mask)),'Original/export layer changed');
+                const label=inspect(canvas,mode);
+                if (!blocked) check(label.every((n,i)=>Math.abs(n-preview[i])<.003),
+                  description+' '+mode+' label differs from the preview');
+                canvas.width=canvas.height=0;
+              } finally { await exported.dispose(); }
+            }
           }
+          original.width=original.height=0;
           angles.push(angle);
           batch=rotatePage(batch,0);
         }

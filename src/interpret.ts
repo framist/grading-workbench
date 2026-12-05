@@ -7,7 +7,7 @@ import type {
   Mark,
   Region,
 } from './provider-contract';
-import { scoreOk } from './model.ts';
+import { labelLocationOk, scoreOk, touchesPrivacyMask } from './model.ts';
 import { fitScoreLocation } from './scorePlacement.ts';
 import { validateResult } from './assistance.ts';
 
@@ -33,8 +33,12 @@ function pageBox(c: ObjectValue): Region | null {
   return { x: left, x2: right, y: top, y2: bottom };
 }
 
-const overlaps = (a: Region, b: Region) =>
-  a.x <= b.x2 && a.x2 >= b.x && a.y <= b.y2 && a.y2 >= b.y;
+function readLabelLocation(value: unknown, source: Region, masks?: readonly Region[], gapX?: number) {
+  if (!object(value)) return null;
+  const { side, fontSize, left: x, top: y, right: x2, bottom: y2 } = value;
+  const location = { side, x, y, x2, y2, fontSize };
+  return labelLocationOk(location, source, gapX) && !touchesPrivacyMask(location, masks) ? location : null;
+}
 
 function uniqueOffset(text: string, literal: string): number {
   const letter = /[\p{L}\p{N}]/u;
@@ -220,7 +224,7 @@ export function interpretReview(
     const footprint = box && position?.kind === 'caret'
       ? { ...box, x: Math.min(box.x, position.x), x2: Math.max(box.x2, position.x) }
       : box;
-    if (footprint && req.privacyMasks?.some(mask => overlaps(footprint, mask))) {
+    if (footprint && touchesPrivacyMask(footprint, req.privacyMasks)) {
       addNote(displaySystemMessage('有一处候选与已遮挡位置相交，请人工核对。'));
       continue;
     }
@@ -263,6 +267,9 @@ export function interpretReview(
       reason: explanation,
       mark: {
         id, ...position, sourceBox:box, label:substitution, excerpt:quote, note:explanation,
+        ...(req.proofLayout === 'ai' && { labelLocation: substitution
+          ? readLabelLocation(c.labelLocation, box, req.privacyMasks, position.kind === 'caret' ? position.x : undefined)
+          : null }),
       },
     });
   }

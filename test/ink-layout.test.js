@@ -195,3 +195,80 @@ test('optical maps are scoped to the source PDF, page and combined rotation acro
   assert.ok(rotated.width > rotated.height && rotated.coverage(box(.95,.2,.97,.3)) > .99);
   assert.equal(await getInkSurface(doc,p), first);
 });
+
+const proofWord = box(.39,.40,.50,.425);
+const nomination = (side, r, fontSize=10) => ({ ...r, side, fontSize });
+const nominated = (where, id='model') => ({ ...mark(id,proofWord,'underline','walked'), labelLocation:where });
+const aboveWord = nomination('above',box(.405,.369,.49,.394));
+const belowWord = nomination('below',box(.405,.432,.49,.457));
+
+test('the same word follows only the nominated side and exact font size, with every painted extent inside its rectangle', () => {
+  const surface = raster([proofWord]);
+  for (const where of [aboveWord, belowWord,
+    nomination('left-margin',box(.035,.399,.14,.425)),
+    nomination('right-margin',box(.84,.399,.95,.425))]) {
+    for (const fontSize of [6,8.5,10,14]) {
+      const p = page(nominated({...where,fontSize}));
+      const placed = layout(surface,p).get('model');
+      assert.equal(placed.labelSide,where.side);
+      assert.equal(placed.label.scale,fontSize/10);
+      const b = paperToPage(placed.label.bounds,surface);
+      assert.ok(b.x>=where.x && b.x2<=where.x2 && b.y>=where.y && b.y2<=where.y2);
+      assert.ok(Math.abs((b.x+b.x2)/2-(where.x+where.x2)/2)<1e-8);
+      assert.ok(Math.abs((b.y+b.y2)/2-(where.y+where.y2)/2)<1e-8);
+      assert.equal(surface.coverage(b),0);
+      assert.equal(hitInkText(new Map([['model',placed]]),surface,{x:(b.x+b.x2)/2,y:(b.y+b.y2)/2}),'model');
+    }
+  }
+  const largest = nomination('above',box(.385,.350,.505,.392),18);
+  assert.equal(layout(surface,page(nominated(largest))).get('model').label.scale,1.8);
+});
+
+test('unsafe, unrelated, undersized, missing and ambiguous nominations retain the source symbol without choosing a fallback', () => {
+  const occupied = box(.425,.436,.46,.451);
+  const mask = box(.428,.437,.449,.445);
+  const other = {...mark('other',box(.39,.46,.50,.49),'strike',''), y:.475,y2:.475};
+  const note = {...box(.41,.438,.47,.453),kind:'note',label:'teacher',id:'note',note:'',excerpt:''};
+  const clear = raster([proofWord]);
+  const cases = [
+    [clear,page(nominated(null))],
+    [clear,page(nominated({...belowWord,side:'above'}))],
+    [clear,page(nominated({...belowWord,y:.64,y2:.66}))],
+    [clear,page(nominated({...belowWord,x:.55,x2:.61}))],
+    [clear,page(nominated({...belowWord,x:.445,x2:.453}))],
+    [clear,page(nominated({...belowWord,fontSize:5.9}))],
+    [clear,page(nominated({...belowWord,fontSize:18.1}))],
+    [clear,page(nominated({...belowWord,fontSize:18}))], // exact type size cannot fit; never shrink it.
+    [raster([proofWord,occupied]),page(nominated(belowWord))],
+    [raster([proofWord,box(.41,.428,.48,.430)]),page(nominated(belowWord))],
+    [clear,{...page(nominated(belowWord)),privacyMasks:[mask]}],
+    [clear,{...page(nominated(belowWord)),score:24.5,scoreSpot:{x:.43,y:.438}}],
+    [clear,page(nominated(belowWord),note)],
+    [clear,page(nominated(belowWord),other)], // another marked word is as close to the label.
+    [raster(),page(nominated(belowWord))], // no local visible source at the nominated word.
+  ];
+  for(const [surface,p] of cases) {
+    const placed=layout(surface,p).get('model');
+    assert.ok(placed.stroke.length);
+    assert.equal(placed.label,null);
+    assert.equal(placed.labelSide,undefined);
+  }
+  const legacy = mark('previous',proofWord);
+  assert.ok(layout(clear,page(legacy)).get(legacy.id).label);
+});
+
+test('same-line model margin labels carry paired numbers inside the requested boxes; overlapping labels are withheld', () => {
+  const otherWord=box(.54,.4,.63,.425);
+  const surface=raster([proofWord,otherWord]);
+  const left=nomination('left-margin',box(.025,.4,.16,.425),9);
+  const right=nomination('right-margin',box(.82,.4,.97,.425),11);
+  const one=nominated(left,'first'), two={...mark('second',otherWord),labelLocation:right};
+  const result=layout(surface,page(one,two));
+  assert.equal(result.get('first').label.text,'1. walked');
+  assert.equal(result.get('second').label.text,'2. walked');
+  assert.equal(result.get('first').tag.text,'1');
+  assert.equal(result.get('second').tag.text,'2');
+  const collision=layout(surface,page(one,{...two,labelLocation:left}));
+  assert.equal(collision.get('first').labelSide,'left-margin');
+  assert.equal(collision.get('second').label,null);
+});

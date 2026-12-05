@@ -81,7 +81,7 @@ async function mockServer(ctx, origin, setStreamRoute) {
         'Cache-Control':'no-store'});
       res.flushHeaders();
       const closed = new Promise(r => res.once('close', r));
-      slot.resolve({res, closed});
+      slot.resolve({res, closed, hasLabelLayout: Object.hasOwn(body.text.format.schema.properties.corrections.items.properties, 'labelLocation'), instructions: body.instructions});
     } catch (e) {
       unexpected.push(String(e));
       slot?.reject(e);
@@ -432,6 +432,13 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await row(0).and(page.locator('[data-phase="waiting"]')).waitFor();
     await row(1).and(page.locator('[data-phase="waiting"]')).waitFor();
     assert.deepEqual([...mock.calls].sort(),[0,1]);
+    // Changing the preference must not cancel, restart, or alter a partially dispatched run.
+    await button(page,'关闭').click();
+    await button(page,'网站设置').click();
+    await page.getByRole('combobox',{name:'改词排版',exact:true}).selectOption('ai');
+    await button(page,'关闭').click();
+    await button(page,'AI 助手').click();
+    assert.deepEqual([...mock.calls].sort(),[0,1]);
     a.res.write(sse('response.output_text.delta',{delta:'A'.repeat(32)}));
     b.res.write(sse('response.output_text.delta',{delta:'B'.repeat(68)}));
     await row(0).locator('[data-metric="output"]').filter({hasText:'≈8'}).waitFor();
@@ -468,6 +475,9 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     const runs = await savedRound(0,Array(5).fill('ready'));
     runs.forEach((run,i) => {
       assert.equal(run.basis.sourceIndex,i);
+      assert.equal(run.proofLayout,'frontend');
+      assert.equal([a,b,c,d,e][i].hasLabelLayout,false);
+      assert.equal(run.instructions,[a,b,c,d,e][i].instructions);
       assert.equal(run.sent,true);
       assert.equal(run.usage.input,2080+25*i);
       assert.equal(run.usage.output,680+5*i);
@@ -483,6 +493,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     const y = mock.expect(1,second.images[1],second.context);
     await second.send.click();
     const [good,bad] = await Promise.all([x(),y()]);
+    assert.ok(good.hasLabelLayout && bad.hasLabelLayout);
     bad.res.end(); // missing terminal receipt
     await log(1).and(page.locator('[data-phase="failed"]')).waitFor({state:'attached'});
     assert.ok(!good.res.destroyed);
@@ -490,6 +501,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     const failed = await savedRound(5,['ready','failed','cancelled']);
     assert.equal(failed[0].usage.estimate.nanoUSD,10480000);
     assert.deepEqual(failed.map(r=>r.sent),[true,true,false]);
+    assert.ok(failed.every(run => run.proofLayout === 'ai' && run.instructions === good.instructions));
     assert.ok(!failed[1].usage && !failed[2].usage);
     await queue(page).locator('.queue-log summary').click();
     await log(1).getByText(/费用未知/).waitFor();
@@ -527,7 +539,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await writeFile(resolve(output,'parallel-queue-receipt.json'),JSON.stringify({
       observedOpenRequests:mock.activity, firstRoundReleaseOrder:[3,2,1,4,5],selectedLimits:[2,3,1],
       storedStatuses:restored.map(r=>r.status), sent:restored.map(r=>r.sent),
-      externalProviderCalls:0,loopbackCalls:mock.calls.length,
+      storedLayoutModes:restored.map(r=>r.proofLayout), externalProviderCalls:0,loopbackCalls:mock.calls.length,
     },null,2));
   } finally {
     await ctx.close();

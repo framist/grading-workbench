@@ -5,6 +5,12 @@ export interface Region {
   x2: number;
   y2: number;
 }
+export type ProofLayout = 'frontend' | 'ai';
+export interface LabelLocation extends Region {
+  side: 'above' | 'below' | 'left-margin' | 'right-margin';
+  /** Points on a reference page 595.2756 points wide. */
+  fontSize: number;
+}
 export interface ScoreSpot { x: number; y: number; scale?: number }
 export interface PageGeometry {
   width: number;
@@ -65,6 +71,8 @@ export interface Mark extends Region {
   kind: 'underline' | 'strike' | 'circle' | 'note' | 'caret' | 'refine';
   /** Verified bounds of the original word(s), in the displayed page orientation. */
   sourceBox?: Region;
+  /** Writable box on the oriented page. Null omits the paper label. Absent uses local layout. */
+  labelLocation?: LabelLocation | null;
   label: string;
   note: string;
   excerpt: string;
@@ -90,6 +98,8 @@ export interface InkSuggestion {
 }
 export interface AssistanceRequest {
   version: 1;
+  /** Missing uses the frontend proof layout. */
+  proofLayout?: ProofLayout;
   basis: Basis;
   kind: 'demo' | 'photo' | 'upload';
   /** Local-only mask geometry for rejecting unsupported paper marks. */

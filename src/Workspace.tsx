@@ -35,7 +35,7 @@ import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
 import { hitInkText, needsInkLayout, type InkPlacement } from './inkLayout.ts';
 import { getInkSurface, type InkSurface } from './inkSurface.ts';
-import { reviewLabel } from './reviewLabels';
+import { correctionCaption, correctionPlacementHint, reviewLabel } from './reviewLabels';
 import type { Mark, Region } from './provider-contract';
 import {
   messageOf,
@@ -47,6 +47,12 @@ import {
   type Tool,
 } from './types';
 type Preview = Region & Pick<Mark, 'kind' | 'id' | 'label'>;
+export interface PaperProof {
+  page: Page;
+  doc: DocumentView;
+  scoringEnabled: boolean;
+  placements: ReadonlyMap<string, InkPlacement>;
+}
 interface PaperProps {
   doc: DocumentView;
   p: Page;
@@ -58,10 +64,12 @@ interface PaperProps {
   onMark: (m: Mark) => void;
   onScore: (p: Point) => void;
   onReady: (v: boolean) => void;
+  onProof: (proof: PaperProof | null) => void;
   onError: (s: string) => void;
   disabled: boolean;
 }
 interface ReviewProps {
+  placements: PaperProof['placements'] | null;
   p: Page;
   batch: Batch;
   selected: string | null;
@@ -248,6 +256,7 @@ export function Paper({
   onMark,
   onScore,
   onReady,
+  onProof,
   onError,
   disabled,
 }: PaperProps) {
@@ -314,6 +323,15 @@ export function Paper({
       preview, selected, hover, surface,
     });
   }, [p, batch.maxScore, batch.setup.scoringEnabled, width, height, preview, selected, hover, surface]);
+
+  // Announce committed ink after it is painted. Hover, selection and a drag in progress
+  // do not change the committed annotations the teacher is reviewing.
+  useLayoutEffect(() => {
+    if (preview) return;
+    onProof(ready && placements.current?.size
+      ? { doc, page: p, scoringEnabled: batch.setup.scoringEnabled !== false, placements: placements.current }
+      : null);
+  }, [p, doc, batch.setup.scoringEnabled, ready, surface, preview, onProof]);
 
   function at(e: PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -422,6 +440,7 @@ export function Paper({
 
 function MarkCard({
   m,
+  placement,
   selected,
   onSelect,
   onUpdate,
@@ -429,6 +448,7 @@ function MarkCard({
   disabled,
 }: {
   m: Mark;
+  placement?: InkPlacement;
   selected: boolean;
   onSelect: () => void;
   onUpdate: (p: Partial<Mark>) => void;
@@ -436,6 +456,9 @@ function MarkCard({
   disabled: boolean;
 }) {
   const Icon = ICONS[m.kind];
+  const modelCorrection = m.labelLocation !== undefined || !!m.sourceBox;
+  const hint = modelCorrection ? correctionPlacementHint(m, placement, 'pending') : '';
+  const labelTitle = modelCorrection ? t('改词文字', 'Correction text') : t('落在纸上的文字', 'Text on paper');
   return (
     <div className={'mark-card' + (selected ? ' mark-active' : '')}>
       <button
@@ -449,19 +472,20 @@ function MarkCard({
           <Icon size={15} />
         </span>
         <span>
-          <strong>{m.excerpt || toolLabel(m.kind)}</strong>
+          <strong>{modelCorrection ? correctionCaption(m, toolLabel(m.kind)) : m.excerpt || toolLabel(m.kind)}</strong>
           {m.excerpt && <small>{toolLabel(m.kind)}</small>}
         </span>
         <ChevronDown aria-hidden="true" size={15} />
       </button>
+      {hint && <p className="placement-hint">{hint}</p>}
       {!selected && m.note && <p>{m.note}</p>}
       {selected && (
         <div className="mark-edit">
           {(m.kind === 'note' || m.kind === 'underline' || m.kind === 'refine' || m.kind === 'caret') && (
             <label>
-              {t("落在纸上的文字", "Text on paper")}
+              {labelTitle}
               <textarea
-                aria-label={t('落在纸上的文字', 'Text on paper')}
+                aria-label={labelTitle}
                 maxLength={120}
                 rows={2}
                 value={m.label}
@@ -489,6 +513,7 @@ function MarkCard({
   );
 }
 export function Review({
+  placements,
   p,
   batch,
   selected,
@@ -645,6 +670,7 @@ export function Review({
             <MarkCard
               key={m.id}
               m={m}
+              placement={placements?.get(m.id)}
               selected={m.id === selected}
               onSelect={() => onSelect(m.id === selected ? null : m.id)}
               disabled={!interact}
