@@ -1,3 +1,4 @@
+import type { CorrectionFontRange } from './correctionFont';
 import { displaySystemMessage } from './i18n.ts';
 import type { Usage } from './billing';
 import type { ServiceSpeed } from './responses';
@@ -88,6 +89,7 @@ export interface Run {
   /** Input reported separately when there is no complete usage receipt. */
   reportedInput?: number;
   proofLayout?: ProofLayout;
+  correctionFontRange?: CorrectionFontRange;
   reasoningEffort?: string | null;
   /** Requested tier. The provider-reported tier, when available, belongs to usage. */
   serviceSpeed?: ServiceSpeed;

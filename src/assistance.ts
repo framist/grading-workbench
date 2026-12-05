@@ -357,7 +357,7 @@ export function gateMessage(b: Batch, p: Page, queueActive = false) {
   if (!contextDecision(b, p))
     return queueActive && ['queued', 'running'].includes(j?.status ?? '')
       ? displaySystemMessage('本页建议仍在生成中。可以等候，也可选择保留人工批阅。')
-      : displaySystemMessage('先在「AI 助手」采用、退回，或明确选择人工批阅。');
+      : displaySystemMessage('请在「本页建议」中采用、退回建议，或选择保留人工批阅。');
   return '';
 }
 export function onlyUnreviewed(b: Batch) {

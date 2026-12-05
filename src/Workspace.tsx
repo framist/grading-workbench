@@ -22,7 +22,6 @@ import {
   LoaderCircle,
   MousePointer2,
   PenLine,
-  Sparkles,
   Trash2,
   Type,
   Underline,
@@ -84,7 +83,6 @@ interface ReviewProps {
   unavailable: string;
   onReopen: () => void;
   onAssistant: () => void;
-  onRerun: () => void;
   job: Job | null;
   queueActive: boolean;
   next: () => void;
@@ -217,7 +215,7 @@ export function PageRail({
               >
                 <RailThumb doc={doc} p={p} />
                 <span className="page-line">
-                  <strong>{t(`第 ${pageNo} 页`, `Page ${pageNo}`)}</strong>
+                  <span className="page-number">{t(`第 ${pageNo} 页`, `Page ${pageNo}`)}</span>
                   {p.reference && <small>{batch.kind === 'demo' && doc.fixture?.[i]?.reference === p.reference
                     ? p.reference.replace(/^样卷 (\d+)$/, (_, n: string) => t('样卷 ' + n, 'Sample ' + n))
                     : p.reference}</small>}
@@ -691,7 +689,6 @@ export function Review({
   unavailable,
   onReopen,
   onAssistant,
-  onRerun,
   job,
   queueActive,
   next,
@@ -799,13 +796,9 @@ export function Review({
             </small>
           </div>
           <button className="outline compact" type="button" onClick={onAssistant} disabled={!interact}>
-            <Sparkles size={14} /> {t("AI 助手", "AI assistant")}
+            {job?.result || p.aid.decision ? t("查看本页建议", "View page suggestions") : t("处理本页", "Review this page")}
           </button>
         </div>
-        <button className="rerun" onClick={onRerun} disabled={!interact || queueActive}>
-          <Sparkles size={15} />
-          {t("查看待发送整页", "Preview pages to send")}
-        </button>
         {scoring && p.aid.criterionScores && (
           <details className="score-breakdown">
             <summary>{t("已采用分项", "Accepted criterion scores")}</summary>

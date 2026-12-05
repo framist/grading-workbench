@@ -38,27 +38,39 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
-async function verifyTitleGlyphs(page, language) {
+async function verifyTitleGlyphs(page) {
   const cdp = await page.context().newCDPSession(page);
   try {
     await page.evaluate(() => document.fonts.ready.then(() => {}));
     await cdp.send('DOM.enable');
     await cdp.send('CSS.enable');
     const {root:{nodeId:doc}} = await cdp.send('DOM.getDocument');
-    for (const selector of ['.stage-title h2','.stage-title small']) {
+    for (const selector of ['.stage-title h2','.directory h1','.rail-head h2','.desk-assistant-heading h2','.review-head h2','.modal header h2','.tpl-intro h3']) {
       const title = page.locator(selector);
-      if (selector.endsWith('small') && !await title.isVisible()) continue;
+      if (!await title.isVisible()) continue;
       const {nodeId} = await cdp.send('DOM.querySelector',{nodeId:doc,selector});
       const {fonts} = await cdp.send('CSS.getPlatformFontsForNode',{nodeId});
       const text = await title.innerText();
-      if (language === 'zh') {
+      const hanCount = [...text].filter(c => /\p{Script=Han}/u.test(c)).length;
+      if (hanCount) {
         const kai = fonts.find(face => face.isCustomFont && face.familyName === 'Workbench Kai');
-        assert.ok(kai?.glyphCount >= [...text].filter(c => /\p{Script=Han}/u.test(c)).length,
+        assert.ok(kai?.glyphCount >= hanCount,
           'Expected the bundled Kai face to paint the Chinese title: '+JSON.stringify({selector,text,fonts}));
       } else {
         assert.match(text,/[a-z]/i);
         assert.ok(fonts.some(face => !face.isCustomFont && face.glyphCount > 0),'English title must paint the serif fallback');
       }
+    }
+    const pageNumber = page.locator('.page-number').first();
+    if (await pageNumber.isVisible()) assert.ok(await pageNumber.evaluate(el => {
+      const number = getComputedStyle(el), status = getComputedStyle(el.parentElement.querySelector('.state'));
+      return number.fontSize === status.fontSize && number.fontWeight === status.fontWeight;
+    }), 'Page number should have the same type size and weight as its status');
+    for (const selector of ['.page-number','.page-line small','.page-line .state','.rail-priority','.progress-row strong','.stage-title small','.catalog-groups h2','.sheet-index']) {
+      const label = page.locator(selector).first();
+      if (!await label.isVisible()) continue;
+      assert.equal(await label.evaluate(el => getComputedStyle(el).fontFamily === getComputedStyle(document.documentElement).fontFamily),true,
+        'Small UI text should use the system interface font: '+selector);
     }
   } finally { await cdp.detach(); }
 }
@@ -80,6 +92,76 @@ async function verifyScoreFit(page, value) {
     'Score must be legible without scrolling: '+JSON.stringify({value,...fit}));
 }
 
+async function verifySidebarWidths(browser, root) {
+  const ctx = await browser.newContext({viewport:{width:1325,height:881}});
+  try {
+    const page = await ctx.newPage();
+    await page.goto(root);
+    await activeBatch(page,'合成演示批次');
+    const left = page.getByRole('separator',{name:'批次目录宽度'});
+    const right = page.getByRole('separator',{name:'教师复核栏宽度'});
+    const measured = () => page.evaluate(() => ['desk-library','desk-paper','desk-review']
+      .map(id => Math.round(document.getElementById(id).getBoundingClientRect().width)));
+    const initial = await measured();
+    async function drag(handle, dx) {
+      const box = await handle.boundingBox();
+      const x = box.x + box.width/2, y = box.y + box.height/2;
+      await page.mouse.move(x,y); await page.mouse.down();
+      await page.mouse.move(x+dx,y,{steps:5}); await page.mouse.up();
+    }
+    await drag(left,65);
+    await drag(right,-71);
+    const changed = [initial[0]+65, initial[1]-136, initial[2]+71];
+    assert.deepEqual(await measured(),changed);
+    await page.reload();
+    await activeBatch(page,'合成演示批次');
+    assert.deepEqual(await measured(),changed);
+    await right.press('ArrowRight');
+    assert.equal((await measured())[2],changed[2]-8);
+    const grip = await left.boundingBox();
+    await page.mouse.move(grip.x+6,grip.y+60); await page.mouse.down();
+    await page.mouse.move(grip.x+22,grip.y+60);
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    assert.equal((await measured())[0],changed[0]);
+    await page.setViewportSize({width:790,height:800});
+    await left.press('End'); await right.press('End');
+    const narrow = await measured();
+    assert.ok(narrow[1]>=350 && narrow.reduce((sum,v)=>sum+v,0)===790);
+    assert.equal(await left.getAttribute('aria-valuenow'),String(narrow[0]));
+    assert.equal(await right.getAttribute('aria-valuenow'),String(narrow[2]));
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await page.getByRole('separator').count(),0);
+    await page.setViewportSize({width:1325,height:881});
+    await right.press('Enter'); await left.dblclick();
+    assert.deepEqual(await measured(),initial);
+    await page.reload();
+    await activeBatch(page,'合成演示批次');
+    assert.deepEqual(await measured(),initial);
+  } finally { await ctx.close(); }
+}
+
+async function verifyDeskContrast(page) {
+  const checks = await page.evaluate(() => {
+    const style = getComputedStyle(document.querySelector('.immersive-desk'));
+    const rgb = token => style.getPropertyValue(token).trim();
+    function luminance(hex) {
+      const linear = hex.slice(1).match(/../g).map(v=>parseInt(v,16)/255)
+        .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+      return linear[0]*.2126 + linear[1]*.7152 + linear[2]*.0722;
+    }
+    return [
+      ['--deep','--sidebar-paper',4.5],['--muted','--sidebar-paper',4.5],
+      ['--muted','--panel',4.5],['--accent','--accent-soft',4.5],['--field','--accent',4.5],
+      ['--warn','--warn-soft',4.5],['--rose','--tint',4.5],['--divider-grip','--sidebar-paper',3],
+      ['--control-edge','--field',3],['--focus','--sidebar-paper',3],
+    ].map(([fg,bg,min])=>{
+      const values = [rgb(fg),rgb(bg)].map(luminance).sort((a,b)=>b-a);
+      return {fg,bg,min,ratio:(values[0]+.05)/(values[1]+.05)};
+    });
+  });
+  for (const check of checks) assert.ok(check.ratio >= check.min,JSON.stringify(check));
+}
+
 async function verifyAppearance(browser,root) {
   const page=await browser.newPage({viewport:{width:1440,height:960},hasTouch:true,reducedMotion:'reduce'});
   try {
@@ -87,14 +169,18 @@ async function verifyAppearance(browser,root) {
     await activeBatch(page,'合成演示批次');
     await page.locator('.paper[data-ready="true"]').waitFor();
     await inspectDesk(page,false);
-    await verifyTitleGlyphs(page,'zh');
+    await verifyDeskContrast(page);
+    await verifyTitleGlyphs(page);
     await verifyScoreFit(page,'23.5');
     await page.getByRole('button',{name:'任务与模板',exact:true}).click();
+    await verifyTitleGlyphs(page);
     await page.getByLabel('批次满分').fill('150');
     const criterion = page.getByLabel('维度 1 分值',{exact:true});
     await criterion.fill(String(Number(await criterion.inputValue()) + 125));
     await page.getByRole('button',{name:'确认任务、细则与模板',exact:true}).click();
     await verifyScoreFit(page,'149.5');
+    assert.equal(await page.getByRole('button',{name:'开始 AI 批阅',exact:true}).count(),1);
+    assert.equal(await page.getByRole('button',{name:/查看待发送整页|验页与方向/}).count(),0);
     await page.screenshot({path:resolve(output,'wax-desktop.png')});
     const settings=page.getByRole('button',{name:'网站设置',exact:true});
     await activateByKeyboard(page,settings);
@@ -116,7 +202,7 @@ async function verifyAppearance(browser,root) {
     await verifyScoreFit(page,'149.5');
     await page.setViewportSize({width:320,height:844});
     await inspectDesk(page,true);
-    await verifyTitleGlyphs(page,'zh');
+    await verifyTitleGlyphs(page);
     for (const [view,selector] of [['批次目录','.desk-library'],['页序','.desk-library'],['复核表单','.desk-review']]) {
       await switchScreen(page,view);
       await page.locator(selector).waitFor();
@@ -151,15 +237,15 @@ async function verifyAppearance(browser,root) {
     await page.goto(legacy);
     await page.waitForURL(new URL('?batch=early',root).href);
     await activeBatch(page,'早期实卷案例');
-    await verifyTitleGlyphs(page,'zh');
+    await verifyTitleGlyphs(page);
     await page.setViewportSize({width:1440,height:960});
-    await verifyTitleGlyphs(page,'zh');
+    await verifyTitleGlyphs(page);
     await settings.click();
     await page.getByLabel('网站语言').selectOption('en');
     await page.keyboard.press('Escape');
-    await verifyTitleGlyphs(page,'en');
+    await verifyTitleGlyphs(page);
     await page.setViewportSize({width:320,height:844});
-    await verifyTitleGlyphs(page,'en');
+    await verifyTitleGlyphs(page);
   } finally { await page.close(); }
 }
 
@@ -192,14 +278,10 @@ async function verifyDesk(browser, root) {
     assert.ok(corners.every(v=>v==='0px'), JSON.stringify(corners));
   };
   await square(page,'.panel,.flow-chip,.page-card,.paper,button,input[type=checkbox],textarea');
-  for (const name of ['practice.pdf','graded-example.pdf','red-example.pdf']) {
-    const asset=await page.request.get(root+'demo/'+name);
-    assert.equal(asset.status(),200);
-    assert.equal((await PDFDocument.load(await asset.body(),{updateMetadata:false})).getPageCount(),5);
-  }
-  await page.getByRole('button',{name:'预设结果与原卷'}).click();
-  assert.equal(await page.locator('.reference-links a').count(),3);
-  await page.getByRole('button',{name:'关闭',exact:true}).click();
+  const original=await page.request.get(root+'demo/practice.pdf');
+  assert.equal(original.status(),200);
+  assert.equal((await PDFDocument.load(await original.body())).getPageCount(),5);
+  assert.equal(await page.getByRole('button',{name:'预设结果与原卷'}).count(),0);
   const archive=await browser.newPage();
   await listen(archive);await archive.goto(root+'demo/early-cases.html');
   await activeBatch(archive,'早期实卷案例');
@@ -211,10 +293,10 @@ async function verifyDesk(browser, root) {
   await page.getByRole('button',{name:'任务与模板',exact:true}).click();
   if (await page.getByLabel('批次满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
   await btn('确认任务、细则与模板').click();
-  await page.getByRole('button',{name:/验页与方向/}).click();await btn('检查未完成的页').click();
-  await page.getByText('已检查 5 / 5 页',{exact:true}).waitFor();await btn('关闭').click();
+  assert.equal(await page.getByRole('button',{name:/验页与方向/}).count(),0);
+  assert.equal(await btn('开始 AI 批阅').count(),1);
   for(let i=1;i<=5;i++){
-    await select(i);await btn('AI 助手').click();
+    await select(i);await btn('处理本页').click();await btn('载入样例建议').click();
     await page.getByRole('checkbox',{name:'采用分数',exact:true}).check();await page.getByLabel(/在样张的分数格/).check();
     const marks=page.locator('.annotation-option input');for(let j=0;j<await marks.count();j++)await marks.nth(j).check();
     await btn('采用所选项').click();await btn('关闭').click();
@@ -320,7 +402,7 @@ async function verifyDesk(browser, root) {
   if (await page.getByLabel('批次满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
   await btn('确认任务、细则与模板').click();
   const manual=async()=>{
-    await btn('AI 助手').click();
+    await btn(/^(处理本页|查看本页建议)$/).click();
     await page.getByLabel('备注或处理理由').fill('Manual verification.');
     await btn('保留人工批阅').click();
     await btn('关闭').click();
@@ -439,6 +521,7 @@ try {
   const root=origin+prefix;
   const cases = {
     appearance: () => verifyAppearance(browser,root),
+    sidebars: () => verifySidebarWidths(browser,root),
     notifications: () => verifyNotifications({browser,root}),
     settings: () => verifySiteSettings({browser,origin,root,output}),
     blockers: () => verifyBlockerHints({browser,origin,root,output}),

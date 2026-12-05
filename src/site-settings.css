@@ -4,9 +4,11 @@
   background: repeating-linear-gradient(90deg, var(--line) 0 3px, transparent 3px 7px) left bottom / 100% 1px no-repeat;
 }
 .project-mark { width: 2.5rem; height: 2.5rem; transform: rotate(-5deg); }
+.settings-font-range { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.settings-font-range legend { padding: 0; margin-bottom: 5px; font-weight: 650; }
 .project-imprint { display: grid; gap: .22rem; justify-items: start; }
 .project-imprint strong {
-  color: var(--deep); font-family: Georgia, 'Songti SC', 'Noto Serif CJK SC', serif;
+  color: var(--deep); font-family: var(--serif);
   font-size: 1.25rem; line-height: 1.12;
 }
 .project-imprint > span { color: var(--muted); font-size: .78rem; }

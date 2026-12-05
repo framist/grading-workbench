@@ -38,7 +38,7 @@ export async function verifyBlockerHints({ browser, origin, root, output }) {
       await score.fill('0');
       await approve.click();
       await page.getByRole('dialog',{name:'AI 助手'}).waitFor();
-      await button('生成本页离线建议').click();
+      await button('载入样例建议').click();
       await button('退回本页建议').waitFor();
       const anchored = await page.locator('dialog[open]').evaluate(dialog => {
         const content=dialog.querySelector('.modal-inner'), bar=dialog.querySelector('.assistant-apply');

@@ -1,7 +1,8 @@
+import type { CorrectionFontRange } from './correctionFont';
 import { displaySystemMessage, getLocale, instructionsForLanguage, t } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useTemplateGeneration } from './useTemplateGeneration';
-import { basisCurrent, basisFor, jobDisplay, onlyUnreviewed, setJob } from './assistance.ts';
+import { basisCurrent, basisFor, setJob } from './assistance.ts';
 import { displaySize } from './model.ts';
 import { FULL_PAGE, pageImageHash, pageInputCurrent, previewPageInput, type PageInputSelection } from './pageInput';
 import { sampleScan } from './pdf.ts';
@@ -45,7 +46,7 @@ export async function scanPage(
     { baselineSize: displaySize(s.batch.pages[0]) },
   );
 }
-export function useAssistant(desk: Desk, { proofLayout, reviewRounds }: { proofLayout: ProofLayout; reviewRounds: number }) {
+export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correctionFontRange }: { proofLayout: ProofLayout; reviewRounds: number; correctionFontRange: CorrectionFontRange }) {
   const config = useRef<ApiConfig>({
     key: '', model: DEFAULT_MODEL, reasoningEffort: DEFAULT_EFFORT, serviceSpeed: DEFAULT_SPEED,
   }),
@@ -151,11 +152,11 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds }: { proofL
     setConnected(!!next.key);
     return saveModelPreferences(next.model, next.reasoningEffort, next.serviceSpeed);
   }
-  async function run(currentOnly: boolean, pages?: PageInputSelection[]) {
+  async function run(pages?: PageInputSelection[]) {
     const initial = desk.live.current,
       credentials = config.current;
     if (!initial || !initial.batch.setup.confirmed || work.current || desk.blocked || desk.busy) return;
-    if (pages && !credentials.key) return;
+    if (pages ? !credentials.key : initial.batch.kind !== 'demo') return;
     templates.cancel();
     const { batch, doc } = initial;
     // Bind the selected pages and their masks at the time the teacher starts the run.
@@ -165,9 +166,7 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds }: { proofL
     const requestSetup = { ...batch.setup, region: { ...FULL_PAGE } };
     const indices = selections
       ? selections.map(page => page.index)
-      : currentOnly
-        ? [desk.index]
-        : onlyUnreviewed(batch).filter((i) => jobDisplay(batch, i)?.status !== 'ready');
+      : [desk.index];
     if (!indices.length) return;
     if (selections && (new Set(indices).size !== selections.length || selections.some(p => !pageInputCurrent(batch, p)))) {
       desk.notify(displaySystemMessage('所选页面、遮挡或任务已变更，请重新选择批阅页。'), true);
@@ -199,9 +198,9 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds }: { proofL
             promptVersion: PROMPT_VERSION,
             reasoningEffort: requestEffort(credentials.model, credentials.reasoningEffort),
             serviceSpeed: speed,
-            proofLayout,
+            proofLayout, correctionFontRange,
             reviewRounds,
-            instructions: instructionsForLanguage(reviewInstructions(batch.setup.scoringEnabled !== false, proofLayout), language),
+            instructions: instructionsForLanguage(reviewInstructions(batch.setup.scoringEnabled !== false, proofLayout, correctionFontRange), language),
             questionType: '英语作文',
             setup: structuredClone(requestSetup),
             inputScope: 'whole-page',
@@ -250,7 +249,7 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds }: { proofL
           const req = {
             scorePaper: surface ? { surface, marks:page.marks } : undefined,
             version: 1 as const,
-            proofLayout,
+            proofLayout, correctionFontRange,
             kind: batch.kind,
             basis,
             setup: requestSetup,

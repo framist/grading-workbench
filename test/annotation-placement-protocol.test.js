@@ -117,11 +117,11 @@ test('the requested review mode controls both actual API schema and instructions
         assert.deepEqual(location.properties.side.enum,['inline','above','below','left-margin','right-margin']);
         assert.equal(location.additionalProperties,false);
         assert.deepEqual(new Set(location.required),new Set(['side','left','top','right','bottom','fontSize']));
-        assert.deepEqual(location.properties.fontSize,{type:'number',minimum:6,maximum:18});
+        assert.deepEqual(location.properties.fontSize,{type:'number',minimum:8,maximum:18});
         for (const key of ['left','top','right','bottom']) {
           assert.deepEqual(location.properties[key],{type:'number',minimum:0,maximum:1});
         }
-        assert.match(b.instructions,/fontSize between 6 and 18/);
+        assert.match(b.instructions,/fontSize between 8 and 18/);
         assert.match(b.instructions,/labelLocation:null/);
         assert.match(b.instructions,/must supply labelLocation and fontSize/);
         assert.match(b.instructions,/Prefer inline placement on the same line/);
@@ -142,6 +142,39 @@ test('the requested review mode controls both actual API schema and instructions
     if (mode === 'ai') assert.deepEqual(answer.ink[0].mark.labelLocation,stored(inline));
     assert.equal(answer.grade !== null,scoringEnabled);
   }
+});
+
+test('grading and revision both use the chosen range and preserve historical small labels', async () => {
+  const req = {...ai, correctionFontRange:{min:16,max:24}};
+  const large = {...label,fontSize:23};
+  const withSize = fontSize => value({...example,labelLocation:{...label,fontSize}});
+  const fetchAnswer = (getValue, inspect) => async (_url, init) => {
+    const body = JSON.parse(init.body);
+    inspect(body.text.format.schema);
+    assert.match(body.instructions,/fontSize between 16 and 24/);
+    return Response.json({status:'completed',output:[{type:'message',role:'assistant',
+      content:[{type:'output_text',text:JSON.stringify(getValue())}]}]});
+  };
+  const limits = {type:'number',minimum:16,maximum:24};
+  const image = 'data:image/jpeg;base64,QQ==';
+  const graded = await gradePage('test-only',req,image,{fetcher:fetchAnswer(() => withSize(23), schema => {
+    assert.deepEqual(schema.properties.corrections.items.anyOf[0].properties.labelLocation.properties.fontSize,limits);
+    req.correctionFontRange.min = 24;
+  })});
+  const mark = graded.ink[0].mark;
+  assert.deepEqual(mark.labelLocation,stored(large));
+  req.correctionFontRange.min = 16;
+  const change = fontSize => ({id:mark.id,action:'adjust',sourceBox:null,gapX:null,labelLocation:{...label,fontSize}});
+  const revise = fontSize => revisePageAnnotations('test-only',req,graded,image,{fetcher:fetchAnswer(
+    () => ({changes:[change(fontSize)]}), schema => {
+      assert.deepEqual(schema.properties.changes.items.anyOf[1].properties.labelLocation.properties.fontSize,limits);
+    })});
+  assert.equal((await revise(24)).ink[0].mark.labelLocation.fontSize,24);
+  await assert.rejects(revise(15),ReviewResponseError);
+  assert.equal(interpretReview(req,withSize(15)).ink[0].mark.labelLocation,null);
+  assert.equal(interpretReview({...req,proofLayout:'frontend'},withSize(15)).ink[0].mark.localLabelFontSize,16);
+  const historic = {...mark,labelLocation:stored({...label,fontSize:6})};
+  assert.equal(markOk(historic),true);
 });
 
 test('an inline correction over existing writing stays at its exact position and reports teacher edits separately', () => {
@@ -176,7 +209,7 @@ test('an inline correction over existing writing stays at its exact position and
 test('AI positions are kept exactly, independent of overlap, word distance, size or named side', () => {
   for (const candidate of [
     label,
-    {...label,side:'below',top:.531,bottom:.551,fontSize:6},
+    {...label,side:'below',top:.531,bottom:.551,fontSize:8},
     {...label,side:'left-margin',left:.035,right:.16,top:.499,bottom:.524,fontSize:18},
     {...label,side:'right-margin',left:.82,right:.945,top:.499,bottom:.524},
     {...label,bottom:source.top + 1/2048}, // One physical scan pixel extends into the source box.

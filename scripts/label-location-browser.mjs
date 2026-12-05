@@ -70,7 +70,7 @@ async function verifyOverlappingLabels(page,fileName,output) {
   await button(page,'确认本页').last().click();
   await page.getByRole('button',{name:/^第 2 页，/}).click();
   await page.locator('.paper[data-ready="true"]').waitFor();
-  await button(page,'AI 助手').click();
+  await button(page,/^(处理本页|查看本页建议)$/).click();
   await field(page,'备注或处理理由').fill('Second page checked manually for the two-page export.');
   await button(page,'保留人工批阅').click();
   await button(page,'关闭').click();
@@ -132,7 +132,7 @@ async function assertHistoryMode(page,mode) {
   await summary.click();
   const row = history.locator('summary').filter({hasText:/第 1 轮/});
   if (!await row.evaluate(el => el.parentElement.open)) await row.click();
-  await history.getByText(mode === 'ai' ? 'AI 排版（位置和字号）' : '前端排版',{exact:true}).waitFor();
+  await history.getByText((mode === 'ai' ? 'AI 排版（位置和字号）' : '前端排版') + ' · 8–18 pt',{exact:true}).waitFor();
   await summary.click();
 }
 
@@ -162,7 +162,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
       await field(page, '题名').fill('A Place to Learn');
       await field(page, '完整题干').fill(prompt);
       await button(page, '确认任务与模板').click();
-      await button(page, '查看待发送整页').click();
+      await button(page, '开始 AI 批阅').click();
       const image = page.getByAltText('将发送的整页 JPEG');
       await image.evaluate(el => el.decode());
       if (scenario==='masked') await maskLabel(page,image);
@@ -284,7 +284,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
         assertSameLabelInk(screenInk,await canvasLabelInk(paper),'Reloaded page · '+scenario);
         await page.locator('.mark-card').getByText(hint,{exact:true}).waitFor();
         if (scenario === 'above' || scenario === 'frontend') {
-          await button(page, 'AI 助手').click();
+          await button(page, /^(处理本页|查看本页建议)$/).click();
           await assertHistoryMode(page,layoutMode);
           await button(page, '关闭').click();
         }
@@ -305,7 +305,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
   for (const surface of ['previewInk','screenInk','exportedInk']) {
     verifyCenteredGlyph(measurements.inline[surface],labelFixture.inline,measurements.small[surface],8,surface+' inline lettering over source word');
     verifyCenteredGlyph(measurements.tooBig[surface],{...labelFixture.above,fontSize:18},measurements.above[surface],14,surface+' small box, 18 pt');
-    verifyCenteredGlyph(measurements.invalid[surface],labelFixture.invalid,measurements.below[surface],6,surface+' lettering on original ink');
+    verifyCenteredGlyph(measurements.invalid[surface],labelFixture.invalid,measurements.below[surface],labelFixture.below.fontSize,surface+' lettering on original ink');
     const small = measurements.small[surface].lettering, large = measurements.above[surface].lettering;
     const factor = (large.bottom-large.top)/(small.bottom-small.top);
     assert.ok(factor > 1.35 && factor < 2.3, surface+' must respect the 14 vs. 8 pt size on the same word and rectangle (observed height ratio '+factor+')');

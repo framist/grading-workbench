@@ -68,7 +68,7 @@ export function applyAnnotationRevision(previous:AssistanceResult, req:Assistanc
     } else if (change.gapX !== null) throw invalid();
     if (change.labelLocation !== null) {
       if (!mark.label || req.proofLayout !== 'ai') throw invalid();
-      const placement = readLabelLocation(change.labelLocation,req.privacyMasks);
+      const placement = readLabelLocation(change.labelLocation,req.privacyMasks,req.correctionFontRange);
       if (!placement.labelLocation) throw invalid();
       mark.labelLocation = placement.labelLocation;
       delete mark.labelLocationIssue;

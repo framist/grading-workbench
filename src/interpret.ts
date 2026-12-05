@@ -8,6 +8,7 @@ import type {
   Region,
 } from './provider-contract';
 import { scoreOk, touchesPrivacyMask } from './model.ts';
+import { DEFAULT_CORRECTION_RANGE } from './correctionFont.ts';
 import { validLabelLocation } from './labelGeometry.ts';
 import { fitScoreLocation } from './scorePlacement.ts';
 import { validateResult } from './assistance.ts';
@@ -34,13 +35,13 @@ export function pageBox(c: ObjectValue): Region | null {
   return { x: left, x2: right, y: top, y2: bottom };
 }
 
-export function readLabelLocation(value: unknown, masks?: readonly Region[]):
+export function readLabelLocation(value: unknown, masks?: readonly Region[], range = DEFAULT_CORRECTION_RANGE):
   Pick<Mark, 'labelLocation' | 'labelLocationIssue'> {
   if (value === null) return { labelLocation: null, labelLocationIssue: 'not-proposed' };
   if (object(value)) {
     const { side, fontSize, left: x, top: y, right: x2, bottom: y2 } = value;
     const location = { side, x, y, x2, y2, fontSize };
-    if (validLabelLocation(location) && !touchesPrivacyMask(location, masks))
+    if (validLabelLocation(location) && location.fontSize >= range.min && location.fontSize <= range.max && !touchesPrivacyMask(location, masks))
       return { labelLocation: location };
   }
   return { labelLocation: null, labelLocationIssue: 'invalid' };
@@ -273,8 +274,11 @@ export function interpretReview(
       reason: explanation,
       mark: {
         id, ...position, sourceBox:box, label:substitution, excerpt:quote, note:explanation,
+        ...(req.proofLayout !== 'ai' && req.correctionFontRange && substitution && {
+          localLabelFontSize: Math.min(req.correctionFontRange.max, Math.max(req.correctionFontRange.min, 10)),
+        }),
         ...(req.proofLayout === 'ai' && (substitution
-          ? readLabelLocation(c.labelLocation, req.privacyMasks)
+          ? readLabelLocation(c.labelLocation, req.privacyMasks, req.correctionFontRange)
           : { labelLocation: null })),
       },
     });

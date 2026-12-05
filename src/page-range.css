@@ -9,20 +9,20 @@
 .range-pages { display: flex; align-content: start; flex-wrap: wrap; gap: 5px; max-height: min(25dvh, 230px); overflow-y: auto; padding: 3px; }
 .range-page {
   position: relative; display: grid; place-items: center; box-sizing: border-box;
-  width: 42px; height: 42px; color: var(--deep); background: #f6f5ed;
-  border: 1px solid #c6c9bc; cursor: pointer;
-  font: 650 18px/1 Georgia, serif; font-variant-numeric: tabular-nums; user-select: none;
+  width: 42px; height: 42px; color: var(--deep); background: var(--panel);
+  border: 1px solid var(--control-edge); cursor: pointer;
+  font: 650 18px/1 var(--ui-font); font-variant-numeric: tabular-nums; user-select: none;
 }
 .range-page input {
   position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
 }
-.range-page[data-selected="true"] { background: #325c55; color: white; border-color: #325c55; }
+.range-page[data-selected="true"] { background: var(--accent); color: white; border-color: var(--accent); }
 .range-page[data-selected="true"]::after {
   content: ''; position: absolute; top: 4px; right: 4px; width: 5px; height: 3px;
   border: solid currentColor; border-width: 0 0 1.4px 1.4px; transform: rotate(-45deg); pointer-events: none;
 }
-.range-page[data-current="true"] { border-bottom: 3px solid #b59246; }
-.range-page[data-preview="true"] { outline: 1px dashed #406c76; outline-offset: 1px; }
+.range-page[data-current="true"] { border-bottom: 3px solid #977633; }
+.range-page[data-preview="true"] { outline: 1px dashed var(--focus); outline-offset: 1px; }
 .range-page:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .range-viewer { display: flex; align-items: baseline; gap: 5px; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .range-viewer label { display: inline-flex; align-items: baseline; gap: 4px; }

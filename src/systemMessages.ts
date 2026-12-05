@@ -17,7 +17,7 @@ export const englishMessages: Record<string, string> = {
   "配置、几何或教师记录已更新，生成新建议后再采用。": "The settings, page geometry or teacher record changed. Generate a new review.",
   "先在「任务与模板」确认本批任务。": "Confirm this batch in Task and template first.",
   "本页建议仍在生成中。可以等候，也可选择保留人工批阅。": "This review is still being generated. Wait or keep your own review.",
-  "先在「AI 助手」采用、退回，或明确选择人工批阅。": "In the AI assistant, apply the suggestions, return them or keep your own review.",
+  "请在「本页建议」中采用、退回建议，或选择保留人工批阅。": "Under Page suggestions, apply or return the suggestions, or keep your own review.",
   "无法登记本页复核决定。": "Could not save the review decision for this page.",
   "本页已确认；先修改教师记录使确认失效，再处理新建议。": "Reopen this confirmed page before acting on another suggestion.",
   "请填写人工处理原因。": "Enter a reason for keeping your own review.",

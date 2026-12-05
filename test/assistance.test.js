@@ -205,13 +205,13 @@ test('bulk adoption applies current drafts from every page and records the same 
   const ink = [first.result.ink[0].mark.id];
   const drafts = new Map([
     [suggestionDraftKey(batch, batch.pages[0].id), { attempt: first.request.basis.attemptId,
-      draft: { humanScore: '17.5', intake: true, scoreSpot: false, transcript: false, ink, reason: '已核对' } }],
+      draft: { humanScore: '17.5', scoreSpot: false, transcript: false, ink, reason: '已核对' } }],
     [suggestionDraftKey(batch, batch.pages[1].id), { attempt: second.request.basis.attemptId,
       draft: { score: false, ink: [], edited: 'Edited by teacher' } }],
   ]);
   const unchanged = structuredClone(batch);
   const expected = decide(decide(batch, 0, 'adopted', {
-    reason: '已核对', selections: { score: true, scoreValue: 17.5, intake: true, ink },
+    reason: '已核对', selections: { score: true, scoreValue: 17.5, ink },
   }), 1, 'adopted', { selections: { transcript: true, transcriptText: 'Edited by teacher' } });
   const result = planBatchAdoption(batch, drafts);
   assert.equal(countAdoptablePages(batch, drafts), 2);

@@ -4,6 +4,7 @@ import { ConnectionPanel, type ApiConfig } from './ApiPanels';
 import { setLocale, t, useLocale } from './i18n';
 import { MAX_REVIEW_PARALLELISM } from './reviewQueue';
 import { MAX_REVIEW_ROUNDS } from './reviewRounds';
+import { MAX_CORRECTION_PT, MIN_CORRECTION_PT, type CorrectionFontRange } from './correctionFont';
 import { NumberSlider } from './NumberSlider';
 import { Modal } from './Workspace';
 import { normalizeProofLayout, proofLayoutLabel, type ProofLayout } from './proofLayout';
@@ -12,6 +13,8 @@ import './site-settings.css';
 interface SiteSettingsProps {
   config?: ApiConfig;
   proofLayout: ProofLayout;
+  correctionFontRange: CorrectionFontRange;
+  onFontRangeChange(range: CorrectionFontRange): void;
   onProofLayoutChange(value: ProofLayout): void;
   parallelism: number;
   reviewRounds: number;
@@ -22,7 +25,7 @@ interface SiteSettingsProps {
   onClose(): void;
 }
 
-export function SiteSettings({ config, proofLayout, onProofLayoutChange, parallelism, reviewRounds, onReviewRoundsChange, queueActive, onParallelismChange, onSave, onClose }: SiteSettingsProps) {
+export function SiteSettings({ config, correctionFontRange, onFontRangeChange, proofLayout, onProofLayoutChange, parallelism, reviewRounds, onReviewRoundsChange, queueActive, onParallelismChange, onSave, onClose }: SiteSettingsProps) {
   const locale = useLocale();
   return (
     <Modal name={t('网站设置', 'Site settings')} onClose={onClose}>
@@ -59,6 +62,13 @@ export function SiteSettings({ config, proofLayout, onProofLayoutChange, paralle
               ? t('下次批阅按 AI 给的位置和字号落笔，即使与原字重叠。', 'Future reviews use the exact position and size supplied by AI, including overlaps with the original writing.')
               : t('工作台优先在原词附近落笔，可轻微覆盖笔迹；密到看不清时再用页边。', 'The workbench writes near the word, allowing a little overlap. Crowded lines can use the margin.')}</small>
           </div>
+          <fieldset className="settings-font-range">
+            <legend>{t('改词字号（磅）', 'Correction font size (pt)')}</legend>
+            <NumberSlider label={t('最小字号', 'Minimum size')} min={MIN_CORRECTION_PT} max={correctionFontRange.max}
+              value={correctionFontRange.min} onChange={min => onFontRangeChange({...correctionFontRange, min})} />
+            <NumberSlider label={t('最大字号', 'Maximum size')} min={correctionFontRange.min} max={MAX_CORRECTION_PT}
+              value={correctionFontRange.max} onChange={max => onFontRangeChange({...correctionFontRange, max})} />
+          </fieldset>
           <div className="settings-review-rounds">
             <NumberSlider label={t('AI 批注复核轮数', 'AI annotation review rounds')}
               min={0} max={MAX_REVIEW_ROUNDS} value={reviewRounds} onChange={onReviewRoundsChange} describedBy="review-rounds-hint" />

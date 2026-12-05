@@ -287,6 +287,7 @@ export async function gradePage(
     throw new Error(t('批阅需要已确认的批次任务和有效整页图像。', 'Review requires a confirmed batch task and a valid full-page image.'));
   const scoring = req.setup.scoringEnabled !== false;
   const layout = req.proofLayout ?? 'frontend';
+  const correctionFontRange = req.correctionFontRange && {...req.correctionFontRange};
   const { title, prompt, reviewGuidance } = req.setup.task;
   const task = { title, prompt, reviewGuidance };
   const context = scoring
@@ -295,8 +296,8 @@ export async function gradePage(
   const { value, usage, model, requestedModel, reasoningEffort, serviceSpeed } = await request(
     key,
     scoring ? 'essay_review' : 'essay_feedback',
-    reviewSchema(scoring, layout),
-    reviewInstructions(scoring, layout),
+    reviewSchema(scoring, layout, correctionFontRange),
+    reviewInstructions(scoring, layout, correctionFontRange),
     [
       {
         type: 'input_text',
@@ -309,7 +310,7 @@ export async function gradePage(
   );
   try {
     return {
-      ...interpretReview({ ...req, proofLayout: layout }, value, usage),
+      ...interpretReview({ ...req, proofLayout: layout, correctionFontRange }, value, usage),
       model,
       requestedModel,
       reasoningEffort,
@@ -326,10 +327,10 @@ export async function revisePageAnnotations(
       previous.provider !== SOURCE || previous.taskMatch !== 'match') {
     throw new Error(t('复核需要本页已生成的 AI 批注与整页预览。','Revision requires AI proposals and a full-page preview for this page.'));
   }
-  const captured = {...req};
+  const captured = {...req, correctionFontRange: req.correctionFontRange && {...req.correctionFontRange}};
   validateResult(previous,captured);
   const context = annotationRevisionContext(previous,captured);
-  const {value,...receipt} = await request(key,'annotation_revision',annotationRevisionSchema,annotationRevisionInstructions,[
+  const {value,...receipt} = await request(key,'annotation_revision',annotationRevisionSchema(captured.correctionFontRange),annotationRevisionInstructions(captured.correctionFontRange),[
     {type:'input_text',text:JSON.stringify(context)},
     {type:'input_image',image_url:annotatedImage,detail:'high'},
   ],settings,{onProgress:settings.onProgress});

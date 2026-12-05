@@ -15,11 +15,11 @@ export const labelFixture = {
   // Both blank regions have zero original pixels darker than luminance 161.
   // The identical above region fits 8 and 14 pt. A full 18 pt digit extends beyond it.
   above: {side:'above', ...rect(945,1168,992,1193), fontSize:8},
-  below: {side:'below', ...rect(933,1232,956,1247), fontSize:6},
+  below: {side:'below', ...rect(933,1232,956,1247), fontSize:8},
   'left-margin': {side:'left-margin', ...rect(32,1201,78,1224), fontSize:8},
   'right-margin': {side:'right-margin', ...rect(1151,1201,1197,1224), fontSize:8},
   // A valid destination crossing about 200 dark source pixels on the next line.
-  invalid: {side:'below', ...rect(939,1248,993,1265), fontSize:6},
+  invalid: {side:'below', ...rect(939,1248,993,1265), fontSize:8},
   fontSizes: {small:8,large:14,tooBig:18},
 };
 

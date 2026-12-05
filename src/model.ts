@@ -1,6 +1,7 @@
 import { displaySystemMessage, t } from './i18n.ts';
 import { validScoreSpot } from './scorePlacement.ts';
 import type { Mark, PageGeometry, Region, ScoreSpot } from './provider-contract';
+import { validCorrectionSize } from './correctionFont.ts';
 import { validLabelLocation } from './labelGeometry.ts';
 import type { Batch, Kind, Mode, Page, Point } from './types';
 export type SourcePage = Omit<Page, 'aid'>;
@@ -60,9 +61,10 @@ export function markOk(m: Mark) {
     (!Object.hasOwn(m, 'labelLocation') || m.labelLocation === null ||
       !!m.label.trim() && (m.kind === 'underline' || m.kind === 'refine' || m.kind === 'caret') &&
       !!m.sourceBox && validLabelLocation(m.labelLocation)) &&
+    (m.localLabelFontSize === undefined || validCorrectionSize(m.localLabelFontSize)) &&
     (m.teacherLabel === undefined || (m.teacherLabel !== null &&
       ['underline','refine','caret'].includes(m.kind) && pointOk(m.teacherLabel.x) && pointOk(m.teacherLabel.y) &&
-      Number.isFinite(m.teacherLabel.fontSize) && m.teacherLabel.fontSize >= 6 && m.teacherLabel.fontSize <= 18)) &&
+      validCorrectionSize(m.teacherLabel.fontSize))) &&
     (m.teacherStrokeOffset === undefined || (m.teacherStrokeOffset !== null &&
       ['underline','refine','caret','strike'].includes(m.kind) &&
       [m.teacherStrokeOffset.x,m.teacherStrokeOffset.y].every(n=>Number.isFinite(n) && Math.abs(n)<=1))) &&

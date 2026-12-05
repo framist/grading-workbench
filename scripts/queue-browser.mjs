@@ -141,7 +141,7 @@ async function assertInlineMeter(page) {
 async function choose(page, indices) {
   await page.getByRole('dialog').waitFor({state:'hidden'});
   const before = await readDemo(page);
-  await button(page,'查看待发送整页').click();
+  await button(page,'开始 AI 批阅').click();
   const selector = page.getByRole('group', {name:'批阅页码'});
   await button(page,'清空').click();
   assert.equal(await button(page,'批阅 0 页').isDisabled(), true);
@@ -478,7 +478,7 @@ export async function verifyBatchAdoption({browser, origin, root, setStreamRoute
     assert.deepEqual(pages.map(p=>p.score),[null,17.5,null,context.maximum,null]);
     assert.ok(pages.every(p=>p.approvedRevision===null));
     assert.equal(pages[4].aid.decision,null);
-    await button(page,'AI 助手').click();
+    await button(page,/^(处理本页|查看本页建议)$/).click();
     assert.equal(await page.getByRole('button',{name:/采用所有页建议/}).count(),0);
     await button(page,'关闭').click();
     await button(page,'导出批次').click();
@@ -540,7 +540,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await page.getByRole('combobox',{name:'改词排版',exact:true}).selectOption('frontend');
     await page.getByLabel('服务速度',{exact:true}).selectOption(nextSettings.speed);
     await button(page,'在本标签页启用').click();
-    await button(page,'AI 助手').click();
+    await button(page,/^(处理本页|查看本页建议)$/).click();
     assert.deepEqual([...mock.calls].sort(),[0,1]);
     a.res.write(sse('response.output_text.delta',{delta:'A'.repeat(32)}));
     b.res.write(sse('response.output_text.delta',{delta:'B'.repeat(68)}));
@@ -631,7 +631,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await button(page,'网站设置').click();
     await page.getByLabel('推理强度',{exact:true}).selectOption('max');
     await button(page,'在本标签页启用').click();
-    await button(page,'AI 助手').click();
+    await button(page,/^(处理本页|查看本页建议)$/).click();
     const cancelled = await savedRound(8,['cancelled','cancelled','cancelled']);
     assert.ok(cancelled.every(run => !run.result && !run.usage));
     assert.ok(cancelled.every(run => run.serviceSpeed===nextSettings.speed && run.reasoningEffort===nextSettings.effort));

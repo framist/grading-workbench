@@ -5,6 +5,7 @@ export interface Region {
   x2: number;
   y2: number;
 }
+import type { CorrectionFontRange } from './correctionFont';
 export type ProofLayout = 'frontend' | 'ai';
 export interface LabelLocation extends Region {
   side: 'inline' | 'above' | 'below' | 'left-margin' | 'right-margin';
@@ -76,6 +77,7 @@ export interface Mark extends Region {
   /** Why a new AI correction has a null labelLocation. Older marks did not record this. */
   labelLocationIssue?: 'not-proposed' | 'invalid';
   /** Teacher's printed correction centre on the oriented page, at the existing reference size. */
+  localLabelFontSize?: number;
   teacherLabel?: { x: number; y: number; fontSize: number };
   /** Teacher adjustment to a source-bound proofreading stroke, independent of its label. */
   teacherStrokeOffset?: { x: number; y: number };
@@ -106,6 +108,7 @@ export interface AssistanceRequest {
   version: 1;
   /** Missing uses the frontend proof layout. */
   proofLayout?: ProofLayout;
+  correctionFontRange?: CorrectionFontRange;
   basis: Basis;
   kind: 'demo' | 'photo' | 'upload';
   /** Local-only mask geometry for rejecting unsupported paper marks. */

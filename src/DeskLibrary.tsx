@@ -3,7 +3,6 @@ import {
   ArrowDownToLine,
   BookOpen,
   NotebookPen,
-  ScanLine,
   Settings2,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -13,12 +12,10 @@ import { t } from './i18n';
 interface Props extends ComponentProps<typeof Directory> {
   saveStatus: 'conflict' | 'saving' | 'saved' | null;
   canEdit: boolean;
-  referenceLabel?: string;
   toolsAvailable: boolean;
   onSettings(): void;
-  onReference(): void;
+  onHistory?(): void;
   onSetup(): void;
-  onIntake(): void;
   onExport(): void;
   children?: ReactNode;
 }
@@ -27,18 +24,13 @@ export function DeskLibrary({
   saveStatus,
   canEdit,
   toolsAvailable,
-  referenceLabel,
   onSettings,
-  onReference,
+  onHistory,
   onSetup,
-  onIntake,
   onExport,
   children,
   ...directory
 }: Props) {
-  const reference = referenceLabel === '预设结果与原卷'
-    ? t('预设结果与原卷', 'Preset results and original')
-    : t('历史红批对照', 'Historical markings');
   return (
     <aside id="desk-library" className="desk-library" aria-label={t('批次与页序', 'Batches and pages')}>
       <div className="desk-identity">
@@ -58,14 +50,10 @@ export function DeskLibrary({
             <SlidersHorizontal size={15} />
             {t('任务与模板', 'Task and template')}
           </button>
-          <button type="button" className="outline" disabled={!canEdit} onClick={onIntake}>
-            <ScanLine size={15} />
-            {t('验页与方向', 'Page checks and orientation')}
-          </button>
-          {referenceLabel && (
-            <button type="button" className="outline" aria-label={reference} onClick={onReference}>
+          {onHistory && (
+            <button type="button" className="outline" onClick={onHistory}>
               <BookOpen size={15} />
-              {referenceLabel === '预设结果与原卷' ? t('预设与原卷', 'Presets and original') : reference}
+              {t('历史红批对照', 'Historical markings')}
             </button>
           )}
           <button type="button" className="outline" disabled={!canEdit} onClick={onExport}>

@@ -4,15 +4,15 @@
   max-height: var(--radix-tooltip-content-available-height);
   overflow-y: auto;
   padding: .5rem .7rem;
-  border: 1px solid #b9b9a8;
-  background: #fffdf3;
-  color: #37403c;
+  border: 1px solid var(--control-edge);
+  background: var(--field);
+  color: var(--deep);
   box-shadow: 0 2px 5px #303a351a;
-  font: 400 .8125rem/1.5 var(--sans, sans-serif);
+  font: 400 .8125rem/1.5 var(--ui-font);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.paper-tooltip-arrow { fill: #b9b9a8; }
+.paper-tooltip-arrow { fill: var(--control-edge); }
 @media (prefers-reduced-motion: no-preference) {
   .paper-tooltip { animation: tooltip-appear 100ms ease-out; }
   @keyframes tooltip-appear { from { opacity: 0; } }

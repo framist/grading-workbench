@@ -1,10 +1,10 @@
-.rail-priority { color: #713f4c; font-weight: 700; }
+.rail-priority { color: var(--warn); font-weight: 700; }
 .assistant-inline { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 0 2px; }
 .assistant-inline > div { min-width: 0; }
 .assistant-inline strong, .assistant-inline small { display: block; }
 .assistant-inline strong { font-size: 13px; }
 .assistant-inline small { margin-top: 2px; color: var(--muted); font-size: 12px; }
-.score-breakdown, .teacher-transcript { margin: 5px 0; padding: 7px 8px; border-left: 2px solid #a0b4c2; background: #edf2f6; font-size: 13px; }
+.score-breakdown, .teacher-transcript { margin: 5px 0; padding: 7px 8px; border-left: 2px solid var(--line); background: var(--panel); font-size: 13px; }
 .score-breakdown ul { padding-left: 18px; margin-top: 5px; }
 .teacher-transcript { margin-top: 10px; }
 .teacher-transcript small { color: var(--muted); font-size: 12px; }
@@ -15,7 +15,7 @@
 .modal-wide .modal-inner { padding: 18px 22px; }
 .modal:has(.suggestion-pane) { width: min(94vw,820px); }
 .compact { min-height: 31px; padding: 5px 8px; font-size: 12px; }
-.assist-callout, .calibration-note { padding: 7px 9px; background: var(--accent-soft); border-left: 2px solid #7698b3; color: var(--deep); font-size: 13px; }
+.assist-callout, .calibration-note { padding: 7px 9px; background: var(--accent-soft); border-left: 2px solid var(--control-edge); color: var(--deep); font-size: 13px; }
 .assist-callout { display: flex; align-items: flex-start; gap: 7px; }
 .assist-callout > svg { flex-shrink: 0; margin-top: 4px; color: var(--accent); }
 .modal .assist-callout p { margin: 2px 0; font-size: 13px; }
@@ -26,15 +26,15 @@
 .assist-heading h3 small { color: var(--muted); font-size: 12px; }
 .assist-actions { margin-top: 12px; }
 .assist-actions.left { justify-content: flex-start; }
-.setup-layout, .intake-grid { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap: 15px; align-items: start; margin-top: 10px; }
-.intake-grid { grid-template-columns: minmax(200px,1fr) minmax(0,1.6fr); }
+.setup-layout { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap: 15px; align-items: start; margin-top: 10px; }
+
 .assist-section { padding: 9px 0; border-top: 1px dashed var(--line); margin-top: 7px; min-width: 0; }
-.assist-section h3, .intake-grid h3, .suggestion-pane h3 { font-weight: 700; font-size: 15px; line-height: 1.45; color: var(--deep); }
+.assist-section h3, .suggestion-pane h3 { font-weight: 700; font-size: 15px; line-height: 1.45; color: var(--deep); }
 .assist-section label, .reason-label, .coordinates-form label { display: block; font-size: 13px; font-weight: 600; color: var(--deep); margin: 6px 0; }
 .assist-section input:not([type=checkbox]), .assist-section textarea, .reason-label input, .reason-label textarea,
 .coordinates-form input, .coordinates-form select, .api-send select {
   display: block; width: 100%; min-width: 0; color: var(--deep); background: var(--field);
-  border: 1px solid #aebfcd; padding: 7px 8px; margin-top: 4px; font: inherit; font-weight: 400;
+  border: 1px solid var(--control-edge); padding: 7px 8px; margin-top: 4px; font: inherit; font-weight: 400;
 }
 .rubric-total > label { display: flex; align-items: center; gap: 5px; }
 .rubric-total input { width: 70px !important; }
@@ -44,23 +44,23 @@
 .rubric-axis { display: grid; grid-template-columns: minmax(0,1fr) 72px; gap: 7px; }
 .region-inputs { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
 .template-fields .assist-callout { margin-top: 8px; }
-.intake-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 47dvh; overflow: auto; }
-.intake-list button { width: 100%; text-align: left; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 3px 5px; padding: 8px; border: 0; border-bottom: 1px dashed var(--line); background: var(--panel); }
-.intake-list button:hover:not(:disabled), .intake-list button.selected { background: var(--accent-soft); }
-.intake-list button.selected { box-shadow: inset 3px 0 var(--accent); }
-.intake-list button strong { font-size: 14px; }
-.intake-list button small { grid-row: 2; font-size: 12px; color: var(--muted); }
-.intake-list button .assist-priority { grid-column: 2; grid-row: 1/span 2; }
+
+
+
+
+
+
+
 .assist-priority, .assist-tag { display: inline-flex; align-items: center; padding: 3px 6px; font-size: 12px; font-weight: 650; white-space: nowrap; }
 .assist-priority { background: var(--green-soft); color: var(--green); }
 .assist-priority.review, .assist-tag { color: var(--accent); background: var(--accent-soft); }
-.assist-priority.urgent { color: #80353f; background: var(--tint); }
+.assist-priority.urgent { color: var(--rose); background: var(--tint); }
 .evidence-list { display: grid; list-style: none; gap: 4px; padding: 0; margin: 6px 0 8px; }
 .evidence-list li { padding: 6px 8px; font-size: 13px; line-height: 1.55; border-left: 2px solid var(--line); }
 .evidence-list span, .evidence-list strong { display: block; }
 .evidence-list span, .proposal-notes { color: var(--muted); }
 .rubric-evidence { grid-template-columns: repeat(2,minmax(0,1fr)); }
-.aside-topic { margin-top: 13px; }
+
 .suggestions-page { margin-bottom: 8px; }
 .suggestion-pane .attempt-label { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .proposal-notes { margin: 7px 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
@@ -89,15 +89,15 @@
 .api-send .reason-label { margin: 10px 0; }
 .assist-proposal-preview { position: relative; max-width: 350px; margin: 10px auto; }
 .assist-proposal-preview label { display: block; margin-bottom: 7px; font-size: 13px; }
-.assist-proposal-preview select { max-width: 100%; border: 1px solid #aebfcd; padding: 6px; background: var(--field); color: var(--deep); }
+.assist-proposal-preview select { max-width: 100%; border: 1px solid var(--control-edge); padding: 6px; background: var(--field); color: var(--deep); }
 .assist-proposal-preview canvas { display: block; width: 100%; height: auto; }
 .send-page-count { color: var(--muted); font-size: 13px; }
 .connection-test { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .connection-test p { color: var(--muted); margin: 0; }
 
 @media (max-width: 780px) {
-  .setup-layout, .intake-grid { grid-template-columns: minmax(0,1fr); gap: 5px; }
-  .intake-list { max-height: 28dvh; }
+  .setup-layout { grid-template-columns: minmax(0,1fr); gap: 5px; }
+
   .modal-wide .modal-inner { padding: 12px; }
   .assist-actions button { min-height: 35px; }
 }

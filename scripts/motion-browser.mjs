@@ -27,7 +27,7 @@ async function verifyRangePress(page) {
   await button('网站设置').click();
   await page.getByLabel('个人项目 Key').fill('local-motion-test');
   await button('在本标签页启用').click();
-  await button('查看待发送整页').click();
+  await button('开始 AI 批阅').click();
   const plain = button('仅当前页');
   assert.equal(await plain.locator('svg').count(),0);
   await plain.click();

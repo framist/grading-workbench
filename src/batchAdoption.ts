@@ -7,7 +7,6 @@ export interface SuggestionDraft {
   score?: boolean;
   scoreSpot?: boolean;
   transcript?: boolean;
-  intake?: boolean;
   ink?: string[];
   humanScore?: string;
   edited?: string;
@@ -44,14 +43,14 @@ export function suggestionChoices(
     score,
     scoreSpot: canPlaceScore && (draft.scoreSpot ?? true),
     transcript: usable && transcriptAvailable && (draft.transcript ?? true),
-    intake: usable && (draft.intake ?? false),
+    intake: false,
     ink: usable ? inkChoices.previewInk.map(({ mark }) => mark.id) : [],
   };
   const humanScore = draft.humanScore ?? String(result?.grade?.score ?? '');
   const edited = draft.edited ?? result?.transcript?.text ?? '';
   const reason = draft.reason ?? '';
   let invalid: 'empty' | 'score' | 'transcript' | null = null;
-  if (!include.score && !include.scoreSpot && !include.transcript && !include.intake && !include.ink.length)
+  if (!include.score && !include.scoreSpot && !include.transcript && !include.ink.length)
     invalid = 'empty';
   else if (include.score && (!humanScore.trim() || !scoreOk(Number(humanScore), batch.maxScore)))
     invalid = 'score';

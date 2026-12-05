@@ -203,7 +203,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
       }),
     });
   });
-  const rerun = () => button(page, '查看待发送整页').click();
+  const rerun = () => button(page, '开始 AI 批阅').click();
   async function send({mask = false} = {}) {
     await rerun();
     const preview = page.getByAltText('将发送的整页 JPEG');
@@ -232,14 +232,11 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await selected(page, '合成演示批次');
   await checkDirectory(page);
   await makeSetup(page);
-  await button(page, 'AI 助手').click();
-  await button(page, '生成本页离线建议').click();
+  await button(page, /^(处理本页|查看本页建议)$/).click();
+  await button(page, '载入样例建议').click();
   await page.getByLabel('建议转写', { exact: true }).waitFor();
   await page.getByText('模型批阅记录 · 0 轮').waitFor();
   assert.equal((await inspectLocal(page)).batches[0].runs?.length ?? 0, 0);
-  await close(page);
-  await button(page, '预设结果与原卷').click();
-  await page.getByText(/预设分数 19/).waitFor();
   await close(page);
   await button(page, '网站设置').click();
   await page.getByRole('slider',{name:'AI 批注复核轮数'}).press('Home');
@@ -336,7 +333,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   const apply = button(page, '采用所选项');
   assert.equal(await suggestedMarks.count(), 1);
   assert.equal(await suggestedMarks.first().isChecked(), true);
-  assert.equal(await page.getByLabel(/采用验页提醒/).isChecked(), false);
+  assert.equal(await page.getByLabel(/采用验页提醒/).count(), 0);
   await suggestedScore.uncheck();
   await suggestedText.uncheck();
   await suggestedMarks.first().uncheck();
@@ -347,7 +344,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(await suggestedText.isChecked(), false);
   assert.equal(await suggestedMarks.first().isChecked(), false);
   await close(page);
-  await button(page, 'AI 助手').click();
+  await button(page, /^(处理本页|查看本页建议)$/).click();
   assert.equal(await apply.isDisabled(), true);
   await suggestedScore.check();
   await suggestedScore.uncheck();
@@ -393,7 +390,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(synthetic.runs[1].result.usage.input, 20);
   assert.equal(synthetic.pages[0].approvedRevision, null);
   assert.ok(!JSON.stringify(local).includes(token));
-  await button(page, 'AI 助手').click();
+  await button(page, /^(处理本页|查看本页建议)$/).click();
   await page.getByText('模型批阅记录 · 2 轮').click();
   await page.getByText('第 2 轮 · mock-vision-b · 已返回').click();
   await page.getByText('未能估算（缺少对应费率或计费明细）', {exact:true}).last().waitFor();
@@ -448,7 +445,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(await button(page, '下载套印').isDisabled(), true);
   assert.equal(await button(page, '下载当前纸型校准页（不含原稿）').count(), 0);
   await close(page);
-  await button(page, 'AI 助手').click();
+  await button(page, /^(处理本页|查看本页建议)$/).click();
   await page.getByLabel('采用分数', { exact: true }).check();
   const marks = page.locator('.annotation-option input');
   assert.equal(await marks.count(),1);
@@ -507,7 +504,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await button(page, '删除标记').click();
   await expectSaved(page);
   assert.equal((await inspectLocal(page)).batches.find(b => b.kind === 'photo').pages[0].marks.length, 0);
-  await button(page, 'AI 助手').click();
+  await button(page, /^(处理本页|查看本页建议)$/).click();
   assert.equal(await button(page, '采用所选项').count(), 0);
   await close(page);
   const reopened = (await inspectLocal(page)).batches.find(b => b.kind === 'photo');
@@ -569,7 +566,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await button(page,'批阅 2 页').click();
   await received;
   await finished(selectedPractice[1].transcript);
-  await page.getByRole('button', {name:'查看待发送整页', exact:true}).last().click({trial:true});
+  await page.getByRole('button',{name:'采用所选项', exact:true}).waitFor();
   assert.equal(requests.length, beforeSelection + 2);
   assert.equal(selectedImages.length, 0);
   await close(page);
@@ -763,16 +760,16 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
     await button(page, '网站设置').click();
     await page.getByLabel('网站语言', {exact:true}).selectOption('en');
     await page.keyboard.press('Escape');
-    await button(page, 'Page checks and orientation').click();
-    await page.getByRole('heading', {name:'Page 1 · Check contrast and page edges', exact:true}).waitFor();
-    await page.getByText('Local check details', {exact:true}).click();
+    assert.equal(await button(page,'Page checks and orientation').count(),0);
+    await button(page,'View page suggestions').click();
+    await page.getByText(/Scan quality ·/).waitFor();
     await page.getByText(/Pale writing, shadows or dense patterns/).waitFor();
     await page.keyboard.press('Escape');
     await button(page, 'Site settings').click();
     await page.getByLabel('Website language', {exact:true}).selectOption('zh');
     await page.keyboard.press('Escape');
   }
-  await button(page, 'AI 助手').click();
+  await button(page, /^(处理本页|查看本页建议)$/).click();
   await page.getByText('模型批阅记录 · 1 轮').click();
   await page.getByText(/第 1 轮 · gpt-6.2-sol.*未能估算/).click();
   await page.getByText('未能估算（缺少对应费率或计费明细）', {exact:true}).waitFor();

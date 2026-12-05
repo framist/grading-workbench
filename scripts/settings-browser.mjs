@@ -47,6 +47,13 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     assert.equal(await parallel.inputValue(),'8');
     await parallel.press('Home');
     for (let i=0;i<3;i++) await parallel.press('ArrowRight');
+    const minimum = page.getByRole('slider',{name:'最小字号'});
+    const maximum = page.getByRole('slider',{name:'最大字号'});
+    assert.equal(await minimum.inputValue(),'8');
+    assert.equal(await maximum.inputValue(),'18');
+    await maximum.fill('24');
+    await minimum.fill('16');
+    assert.equal(await maximum.getAttribute('min'),'16');
     const rounds = page.getByRole('slider',{name:'AI 批注复核轮数'});
     assert.equal(await rounds.inputValue(),'1');
     await rounds.press('End');
@@ -63,6 +70,8 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.reload();
     await button('Site settings').click();
     assert.equal(await field('Default parallel pages').inputValue(),'4');
+    assert.equal(await field('Minimum size').inputValue(),'16');
+    assert.equal(await field('Maximum size').inputValue(),'24');
     assert.equal(await field('AI annotation review rounds').inputValue(),'0');
     assert.equal(await field('Correction layout').inputValue(),'ai');
     assert.equal(await field('Project API key').inputValue(),'');
@@ -149,7 +158,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await button('任务与模板').click();
     if (await field('批次满分').inputValue()==='') await button('使用练习用 25 分细则').click();
     await button('确认任务、细则与模板').click();
-    await button('查看待发送整页').click();
+    await button('开始 AI 批阅').click();
     await page.getByRole('dialog',{name:'配置 AI 助手'}).waitFor();
     assert.equal(await field('网站语言').count(),0);
     assert.equal(await button('在本标签页启用').isDisabled(),true);

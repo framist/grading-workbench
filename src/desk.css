@@ -1,4 +1,4 @@
-.directory { padding: 14px 0; border-bottom: 1px dashed #aebfcc; }
+.directory { padding: 14px 0; border-bottom: 1px dashed var(--line); }
 .directory header, .directory h1, .catalog-open, .catalog-item, .batch-heading, .batch-heading nav, .workflow-next {
   display: flex; align-items: center;
 }
@@ -25,9 +25,9 @@
 }
 .catalog-list { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
 .fixed-catalog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.catalog-item { min-width: 0; border: 1px solid var(--line); background: #f9fbfc; }
+.catalog-item { min-width: 0; border: 1px solid var(--line); background: var(--field); }
 .catalog-list:not(.fixed-catalog) .catalog-item { min-width: min(160px, 75%); max-width: 100%; flex: 1; }
-.catalog-item.chosen { background: #e4eef6; border-color: #7a9ab4; box-shadow: inset 3px 0 var(--accent); }
+.catalog-item.chosen { background: var(--accent-soft); border-color: var(--control-edge); box-shadow: inset 3px 0 var(--accent); }
 .catalog-open { min-width: 0; flex: 1; gap: 9px; padding: 9px 11px; text-align: left; background: transparent; border: 0; }
 .catalog-open > span { min-width: 0; flex: 1; display: grid; gap: 2px; }
 .catalog-open strong, .catalog-open small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -35,9 +35,9 @@
 .catalog-open small { font-size: 12px; color: var(--muted); }
 .catalog-open .catalog-icon { color: var(--accent); flex-shrink: 0; }
 .catalog-open .catalog-check { color: var(--green); stroke-width: 2.5; }
-.catalog-open:hover:not(:disabled), .catalog-manage:hover:not(:disabled) { background: #d4e3ee70; }
-.catalog-manage { background: transparent; border: 0; border-left: 1px dashed #a2b8c9; color: var(--accent); align-self: stretch; width: 32px; flex-shrink: 0; display: grid; place-items: center; }
-.catalog-empty { min-height: 56px; display: flex; align-items: center; padding-inline: 13px; border: 1px dashed #b1c3d0; color: var(--muted); font-size: 13px; }
+.catalog-open:hover:not(:disabled), .catalog-manage:hover:not(:disabled) { background: var(--accent-soft); }
+.catalog-manage { background: transparent; border: 0; border-left: 1px dashed var(--line); color: var(--accent); align-self: stretch; width: 32px; flex-shrink: 0; display: grid; place-items: center; }
+.catalog-empty { min-height: 56px; display: flex; align-items: center; padding-inline: 13px; border: 1px dashed var(--line); color: var(--muted); font-size: 13px; }
 .batch-heading { margin: 15px 0 9px; }
 .batch-heading h2 { overflow-wrap: anywhere; font: 700 clamp(23px, 2vw, 32px)/1.3 var(--serif); color: var(--deep); }
 .batch-heading p { margin-bottom: 2px; }
@@ -51,9 +51,7 @@
 .workflow-next p { margin: 0; }
 .workflow-next .next-step { background: var(--green); border-color: var(--green); min-height: 34px; padding: 6px 11px; }
 .workflow-next .next-step:hover:not(:disabled) { background: #194d3f; border-color: #194d3f; }
-.rerun { display: inline-flex; align-items: center; gap: 5px; padding: 4px 0 6px; background: transparent; border: 0; color: var(--accent); font-weight: 650; font-size: 13px; }
-.rerun:hover:not(:disabled) { text-decoration: underline; text-underline-offset: .2em; }
-.run-history, .reference-links { margin: 9px 0 14px; padding: 8px 10px; border: 1px dashed var(--line); background: var(--panel); }
+.run-history { margin: 9px 0 14px; padding: 8px 10px; border: 1px dashed var(--line); background: var(--panel); }
 .run-history summary { cursor: pointer; font-size: 13px; font-weight: 650; }
 .run-history details { margin-top: 7px; padding: 7px 0 2px; border-top: 1px dashed var(--line); }
 .run-history dl { display: grid; grid-template-columns: 6em minmax(0,1fr); gap: 5px; font-size: 13px; }
@@ -64,7 +62,6 @@
 .run-history pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .primary.danger { background: #893b47; border-color: #893b47; }
 .primary.danger:hover:not(:disabled) { background: #702b36; border-color: #702b36; }
-.reference-links { display: flex; flex-wrap: wrap; gap: 13px; }
 .photo-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 .photo-pair figure { margin: 0; }
 .photo-pair img { display: block; width: 100%; height: auto; }

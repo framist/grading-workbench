@@ -41,6 +41,9 @@ test('a replacement stays above or beside the word and clears both the original 
   const m=mark('replace',word);
   const {stroke,label}=layout(surface,page(m)).get(m.id);
   assert.ok(stroke.length && label);
+  assert.equal(label.scale,1);
+  const larger = {...m,localLabelFontSize:24};
+  assert.equal(layout(surface,page(larger)).get(m.id).label.scale,2.4);
   const bounds=paperToPage(label.bounds, surface);
   assert.equal(surface.coverage(bounds),0);
   assert.ok(!overlap(bounds,word) && !overlap(bounds,next) && bounds.y2<=word.y2);
@@ -277,7 +280,7 @@ test('AI omits missing or malformed positions, blank sources and redactions in t
     [sheet,page(nominated(null))],
     [sheet,page(nominated({...belowWord,x:-.02}))],
     [sheet,page(nominated({...belowWord,fontSize:5.9}))],
-    [sheet,page(nominated({...belowWord,fontSize:18.1}))],
+    [sheet,page(nominated({...belowWord,fontSize:36.1}))],
     [raster(),page(nominated(belowWord))],
     [sheet,{...page(nominated(belowWord)),privacyMasks:[proofWord]}],
     [sheet,{...page(nominated(belowWord)),privacyMasks:[box(.44,.436,.45,.442)]}],

@@ -5,7 +5,7 @@
   --template-page: var(--paper);
   min-width: 0;
   font-size: 13px;
-  color: #293d44;
+  color: var(--deep);
 }
 .template-panel h3, .template-panel h4, .template-panel figure { margin: 0 }
 .template-panel h3, .template-panel h4 { color: var(--deep); line-height: 1.4 }
@@ -14,7 +14,7 @@
 .template-panel label { font-size: 13px; line-height: 1.55; font-weight: 600 }
 .template-panel input:not([type=checkbox],[type=range]), .template-panel textarea, .template-panel select {
   max-width: 100%; width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid var(--template-rule);
-  border-radius: 0; padding: 6px 8px; background: var(--field); color: #263b41; font: inherit; line-height: 1.5;
+  border-radius: 0; padding: 6px 8px; background: var(--field); color: var(--deep); font: inherit; line-height: 1.5;
 }
 .template-panel textarea { display: block; resize: vertical; font-weight: 400 }
 .template-panel input:not([type=checkbox]):focus-visible, .template-panel textarea:focus-visible,
@@ -25,6 +25,8 @@
   display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 0;
   border-top: 1px solid var(--template-rule); border-bottom: 1px dashed var(--template-rule);
 }
+.tpl-intro-tools { margin-inline-start: auto; display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.tpl-caption:empty { display: none; }
 .tpl-intro h3, .tpl-proposal h3 { margin: 5px 0 0; font: 700 20px/1.4 var(--serif); overflow-wrap: anywhere }
 .tpl-tag {
   display: inline-flex; padding: 2px 7px; background: var(--green-soft); color: var(--green);
@@ -40,24 +42,24 @@
 .tpl-section-head, .tpl-footer, .tpl-actions {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
-.tpl-section-head > span, .tpl-section-head label { color: #506456; font-size: 12px }
+.tpl-section-head > span, .tpl-section-head label { color: var(--muted); font-size: 12px }
 .tpl-section-head .number-slider { width: min(100%, 10rem); }
 .template-panel .tpl-caption, .template-panel figcaption, .template-panel .tpl-send-summary {
-  margin: 0; color: #52635e; font-size: 12px; line-height: 1.55;
+  margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55;
 }
 .tpl-proposal details { border-block-start: 1px dashed var(--template-rule); padding-top: 6px }
 .template-panel summary { cursor: pointer; font-size: 12px; color: var(--template-blue); font-weight: 650 }
 .tpl-warning, .tpl-warnings, .tpl-error {
-  border-left: 3px solid #bd7851; background: #f8f0e1; color: #754929; padding: 6px 9px;
+  border-left: 3px solid #bd7851; background: var(--warn-soft); color: var(--warn); padding: 6px 9px;
 }
 .template-panel .tpl-warning, .template-panel .tpl-error, .template-panel .tpl-warnings {
   margin: 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere;
 }
 .tpl-warnings { list-style: none }
 .tpl-warnings li + li { margin-top: 3px }
-.tpl-proposal, .tpl-send { padding: 12px; border: 1px solid #aabac1; border-left: 3px solid #40627b; background: var(--accent-soft) }
+.tpl-proposal, .tpl-send { padding: 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--accent-soft) }
 .tpl-proposal { margin: 12px 0 0 }
-.tpl-proposal .tpl-tag { background: #dbe7ef; color: #2f536a }
+.tpl-proposal .tpl-tag { background: var(--accent-soft); color: var(--accent) }
 .tpl-proposal ul { padding-left: 18px; line-height: 1.65; overflow-wrap: anywhere }
 .tpl-prompt { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto }
 .tpl-proposal .tpl-actions { margin-top: 9px }
@@ -84,7 +86,7 @@
 }
 .template-panel .tpl-live { margin: 0; color: var(--template-green); font-weight: 600; }
 .template-panel .tpl-live:empty { display: none }
-.template-panel .tpl-error { background: #f9e8e2; color: #87372e; border-left-color: #af5549; margin: 6px 0 }
+.template-panel .tpl-error { background: var(--tint); color: var(--rose); border-left-color: #af5549; margin: 6px 0 }
 @media (max-width: 670px) {
   .tpl-layout { grid-template-columns: minmax(0,1fr); gap: 14px; }
   .tpl-intro { flex-wrap: wrap; gap: 6px; align-items: start }

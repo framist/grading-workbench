@@ -15,9 +15,8 @@ import type {
   ReviewOptions,
   Tool,
 } from './types';
-import { batchReviewSummary, jobDisplay } from './assistance.ts';
 import { countAdoptablePages, suggestionChoices, suggestionDraftKey, suggestionInkChoices, type SuggestionDraft, type SuggestionDrafts } from './batchAdoption.ts';
-import { approved, displayAngle, displaySize, MARK_KINDS, scoreOk, toolLabel } from './model.ts';
+import { approved, displaySize, MARK_KINDS, scoreOk, toolLabel } from './model.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
 import { ensureInkFont, hasChineseInk } from './inkFontLoader.ts';
@@ -44,164 +43,6 @@ function EvidenceList({ report }: { report: ScanReport }) {
     </ul>
   );
 }
-function scanIssue(report?: ScanReport) {
-  if (!report || report.quality === 'ok') return '';
-  if (report.quality === 'poor') return localEvidenceText('疑似空白或过暗');
-  if (report.rotationHint === 'check-quarter-turn') return t("方向待核对", "Check orientation");
-  return localEvidenceText(
-    report.evidence.map(evidenceTitle).find((title) =>
-      ['检查对比度与页边', '混合纸面尺寸', '答题框内信号稀少', '实体套印前建议核对'].includes(title),
-    ) ?? "扫描质量待核对"
-  );
-}
-
-export function IntakePanel({
-  onlineQueueActive,
-  batch,
-  index,
-  queue,
-  onRun,
-  onRunOne,
-  onStop,
-  onSelect,
-  onViewPage,
-  onReview,
-  onSetup,
-}: {
-  onlineQueueActive: boolean;
-  batch: Batch;
-  index: number;
-  queue: Progress | null;
-  onRun: () => void;
-  onRunOne: () => void;
-  onStop: () => void;
-  onSelect: (i: number) => void;
-  onViewPage: (i: number) => void;
-  onReview: () => void;
-  onSetup: () => void;
-}) {
-  const stats = batchReviewSummary(batch);
-  const pages = batch.pages.map((p, i) => {
-    const job = jobDisplay(batch, i);
-    const scan = job?.status === 'ready' ? job.result?.scan : undefined;
-    const issue =
-      scanIssue(scan) ||
-      (stats.mixed.includes(i) ? t("与首页尺寸不同", "Different size from page 1") : '') ||
-      (stats.extremes.includes(i) ? t("分数偏离批次中位数", "Score differs from the batch median") : '');
-    return { p, job, scan, issue };
-  });
-  const { job, scan, issue } = pages[index];
-  const ready = pages.filter(({ job }) => job?.status === 'ready').length;
-  const failed = pages.filter(({ job }) => job?.status === 'failed').length;
-  const pending = pages.some(({ job, p }) => job?.status !== 'ready' && !approved(p, batch));
-
-  return (
-    <div className="intake-pane">
-      <div className="assist-actions left">
-        <button
-          type="button"
-          className="primary"
-          onClick={batch.setup.confirmed ? onRun : onSetup}
-          disabled={!!queue || (batch.setup.confirmed && !pending)}
-        >
-          <ScanLine size={16} />
-          {batch.setup.confirmed ? t("检查未完成的页", "Check remaining pages") : t("先确认任务与模板", "Confirm the task and template first")}
-        </button>
-        <button
-          type="button"
-          className="outline"
-          onClick={onRunOne}
-          disabled={!!queue || !batch.setup.confirmed || approved(batch.pages[index], batch)}
-        >
-          {t("重查当前页", "Recheck current page")}
-        </button>
-        {queue && !onlineQueueActive && (
-          <button type="button" className="outline" onClick={onStop}>
-            {t("停止队列", "Stop queue")}
-          </button>
-        )}
-        <span role="status">
-          {queue && !onlineQueueActive
-            ? t(`正在检查 ${queue.done} / ${queue.total} 页`, `Checking ${queue.done} / ${queue.total} pages`)
-            : t(`已检查 ${ready} / ${pages.length} 页${failed ? '，失败 ' + failed + ' 页' : ''}`,
-                `Checked ${ready} / ${pages.length} pages${failed ? ', failed: ' + failed : ''}`)}
-        </span>
-      </div>
-      <div className="intake-grid">
-        <div>
-          <h3>{t("逐页筛查", "Page checks")}</h3>
-          <ol className="intake-list">
-            {pages.map(({ p, job, scan, issue }, i) => (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  className={i === index ? 'selected' : ''}
-                  onClick={() => onSelect(i)}
-                  aria-current={i === index ? 'page' : undefined}
-                >
-                  <strong>{t(`第 ${i + 1} 页`, `Page ${i + 1}`)}</strong>
-                  <small>
-                    {displayAngle(p)}° · {approved(p, batch) ? t("已确认", "Confirmed") : t("待复核", "Awaiting review")}
-                  </small>
-                  <span className={'assist-priority ' + (issue ? 'review' : 'normal')}>
-                    {issue || (scan ? t("已检查", "Checked") : job ? reviewLabel(job.status) : t("未检查", "Not checked"))}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div className="assist-section">
-          <h3>
-            {t(`第 ${index + 1} 页`, `Page ${index + 1}`)} · {issue || (scan ? t("未见明显异常", "No issues detected") : t("待检查", "Not checked yet"))}
-          </h3>
-          {job?.error && (
-            <p className="modal-warn" role="status">
-              {displaySystemMessage(job.error)}
-            </p>
-          )}
-          <div className="assist-actions left">
-            <button type="button" className="outline compact" onClick={() => onViewPage(index)}>
-              {t(`查看第 ${index + 1} 页`, `View page ${index + 1}`)} <ArrowRight size={14} />
-            </button>
-            {scan && (
-              <button type="button" className="outline compact" onClick={onReview}>
-                {t("查看本页建议", "View page suggestions")}
-              </button>
-            )}
-          </div>
-          {scan && (
-            <details>
-              <summary>{t("本地检查详情", "Local check details")}</summary>
-              <EvidenceList report={scan} />
-            </details>
-          )}
-          {pages.some((page, i) => i !== index && page.issue) && (
-            <div className="aside-topic">
-              <h3>{t("其他待核对的页", "Other pages to check")}</h3>
-              <ul className="evidence-list">
-                {pages.map(
-                  ({ p, issue }, i) =>
-                    i !== index &&
-                    issue && (
-                      <li key={p.id}>
-                        {issue} ·{' '}
-                        <button type="button" className="outline compact" onClick={() => onViewPage(i)}>
-                          {t(`查看第 ${i + 1} 页`, `View page ${i + 1}`)}
-                        </button>
-                      </li>
-                    ),
-                )}
-              </ul>
-            </div>
-          )}
-          {stats.median !== null && <p className="assist-hint">{t('批次分数中位数', 'Batch median score')} {stats.median}</p>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 type SuggestionProps = {
   footer: HTMLDivElement | null;
   drafts: SuggestionDrafts;
@@ -255,7 +96,7 @@ function PageSuggestions({
   const result =
     job?.status === 'ready' && batch.setup.revision === job.basis.contextRevision ? job.result : null;
   const online = !!result && result.provider !== 'offline-assistant-v1';
-  const source = online ? t("本轮 AI 建议", "AI suggestions for this run") : batch.kind === 'demo' ? t("合成固定建议", "Preset demo suggestions") : t("本地验页", "Local page check");
+  const source = online ? t("本轮 AI 建议", "AI suggestions for this run") : batch.kind === 'demo' ? t("合成固定建议", "Preset demo suggestions") : t("扫描质量", "Scan quality");
   const decision = p.aid.decision?.contextRevision === batch.setup.revision ? p.aid.decision : null;
   const decidedThisRound = !!decision && (!job || decision.attemptId === job.basis.attemptId);
   const frozen = approved(p, batch);
@@ -304,7 +145,7 @@ function PageSuggestions({
       selections: { ...include, transcriptText: edited, scoreValue: Number(humanScore) },
     });
   }
-  function toggle(field: 'intake' | 'score' | 'scoreSpot' | 'transcript') {
+  function toggle(field: 'score' | 'scoreSpot' | 'transcript') {
     editDraft({ [field]: !include[field] });
   }
   function toggleMark(id: string) {
@@ -362,10 +203,10 @@ function PageSuggestions({
             ? t("先确认本批次任务。", "Confirm the batch task first.")
             : batch.kind === 'demo'
               ? t("查看这页的固定建议，或用自己的 Key 重新批阅。", "View the preset suggestions, or use your API key to review this page again.")
-              : t("使用 AI 助手批阅所选整页，也可以保留人工批阅。", "Review the selected pages with the AI assistant, or keep your own review.")}
+              : t("本页还没有 AI 建议，可以保留人工批阅。", "This page has no AI suggestions yet. You can keep your own review.")}
         </p>
       )}
-      {!frozen && !(hasOnlineQueue && queue) && (
+      {!frozen && !result && !showDecision && batch.kind === 'demo' && !(hasOnlineQueue && queue) && (
         <div className="assist-actions left">
           <button
             type="button"
@@ -376,9 +217,7 @@ function PageSuggestions({
             <ScanLine size={16} />
             {!batch.setup.confirmed
               ? t("打开任务与模板", "Open task and template")
-              : batch.kind === 'demo'
-                ? t("生成本页离线建议", "Generate offline suggestions for this page")
-                : t("本地检查这页", "Check this page locally")}
+              : t("载入样例建议", "Load sample suggestions")}
           </button>
           {queue && !hasOnlineQueue && (
             <button type="button" className="outline" onClick={onStop}>
@@ -523,17 +362,8 @@ function PageSuggestions({
       )}
       {result && (
         <details className="assist-section" open={!hasContent || undefined}>
-          <summary>{t('纸面检查', 'Page check')} · {reviewLabel(result.scan.quality)}</summary>
+          <summary>{t('扫描质量', 'Scan quality')} · {reviewLabel(result.scan.quality)}</summary>
           <EvidenceList report={result.scan} />
-          <label className="assist-check">
-            <input
-              type="checkbox"
-              disabled={!usable}
-              checked={include.intake}
-              onChange={() => toggle('intake')}
-            />
-            {t("采用验页提醒，继续人工核对", "Keep the page-check reminder for manual review")}
-          </label>
         </details>
       )}
       {batch.setup.confirmed && !frozen && !showDecision && (

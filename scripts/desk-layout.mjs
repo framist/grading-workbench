@@ -67,8 +67,12 @@ export async function inspectDesk(page, mobile) {
     assert.match(geometry.deskImage, /url\(/, 'The entire desk shares the linen surface');
     assert.equal(geometry.sideStyles[0].paint,geometry.sideStyles[1].paint,'Side panels must use the same flat wash');
     for (const side of geometry.sideStyles) {
-      assert.match(side.paint,/^rgba\([^)]*,\s*0?\.\d+\)$/,'The flat panel color must show the linen beneath it');
-      assert.equal(side.image,'none','The panel wash must be uniform through both edges');
+      assert.equal(side.paint,'rgb(242, 244, 237)','Sidebar paper must be opaque');
+      if (mobile) {
+        assert.equal(side.image,'none');
+      } else {
+        assert.match(side.image,/paper-edge-(left|right)/,'Each desktop sidebar must have a torn paper edge');
+      }
       assert.equal(side.opacity,'1','The panel color must not fade the controls or text');
       assert.ok(side.left !== 'solid' && side.right !== 'solid','A solid rule splits the desk');
     }
@@ -99,7 +103,7 @@ export async function inspectDesk(page, mobile) {
     assert.ok([library,paperColumn,review].every(r => r.y < height * .08), 'Workspace columns start too low');
     assert.equal(await button(page.locator('.desk-library'), '上传新批次').isVisible(), true);
     assert.equal(await button(page.locator('.desk-library'), '网站设置').isVisible(), true);
-    assert.equal(await button(page.locator('.desk-review'), 'AI 助手').isVisible(), true);
+    assert.equal(await button(page.locator('.desk-review'), /^(处理本页|查看本页建议)$/).isVisible(), true);
     assert.equal(await page.locator('.desk-review').getByLabel('本页得分').isVisible(), true);
   }
   return {width, height, sheet, paperColumn, library, review};

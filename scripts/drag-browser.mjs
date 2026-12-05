@@ -56,7 +56,7 @@ export async function prepareReview(page,transport,root,reviewRounds) {
   await button(page,'使用练习用 25 分细则').click();
   await button(page,'确认任务、细则与模板').click();
   const {setup}=await batchData(page,fileName);
-  await button(page,'查看待发送整页').click();
+  await button(page,'开始 AI 批阅').click();
   const preview=page.getByAltText('将发送的整页 JPEG');
   await preview.evaluate(img=>img.decode());
   const originalJPEG=await preview.getAttribute('src');

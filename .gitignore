@@ -7,7 +7,5 @@ test-results/
 *.local
 *.pdf
 !public/demo/practice.pdf
-!public/demo/graded-example.pdf
-!public/demo/red-example.pdf
 
 public/pdfjs/

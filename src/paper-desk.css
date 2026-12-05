@@ -1,10 +1,10 @@
 /* One linen surface behind the three work areas. The scanned sheet stays opaque. */
 main.app-main.immersive-desk {
-  --cloth-rule: #a6b7bd91;
-  --marker-sage: #b4cbb3b8;
-  --marker-lemon: #e4d889bf;
-  background: radial-gradient(ellipse at 48% 42%, #ffffff77 12%, #ffffff2e 92%),
-    url('./desk-linen.webp') center top / 294px auto repeat, #eaf0f2;
+  --cloth-rule: #acbbadad;
+  --marker-sage: #a8c6acbd;
+  --marker-lemon: #deca8aa8;
+  background: linear-gradient(rgb(231 240 228 / 46%), rgb(231 240 228 / 46%)),
+    url('./desk-linen.webp') center top / 294px auto repeat, var(--desk);
 }
 main.immersive-desk > :is(.desk-library, .desk-paper, .desk-review),
 .immersive-desk .desk-paper :is(.stage-head, .stage-foot, .paper-scroll, .toolbar),
@@ -15,11 +15,21 @@ main.immersive-desk .desk-review .review {
   border-inline: 0;
 }
 main.immersive-desk > :is(.desk-library, .desk-review) {
-  background: rgb(255 253 246 / 72%);
+  background-color: var(--sidebar-paper);
 }
-.immersive-desk .stage-head.batch-heading :is(h2, small) {
-  font-family: "Workbench Kai", Georgia, "Kaiti SC", KaiTi, var(--serif);
+@media (min-width: 781px) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  main.immersive-desk > .desk-library { --paper-edge: url('./paper-edge-right.webp?no-inline'); --edge-side: right; }
+  main.immersive-desk > .desk-review { --paper-edge: url('./paper-edge-left.webp?no-inline'); --edge-side: left; }
+  main.immersive-desk > :is(.desk-library, .desk-review) {
+    /* Tint just the opaque edge strip. Its paper pixels meet the solid panel at #f2f4ed. */
+    background-image: linear-gradient(#e8efeb80, #e8efeb80), var(--paper-edge);
+    background-position: var(--edge-side) top;
+    background-size: 14px 672px;
+    background-repeat: repeat-y;
+  }
 }
+.desk-brand { font-family: var(--serif); }
+.immersive-desk .stage-head.batch-heading small, .catalog-groups h2 { font-family: var(--ui-font); }
 .immersive-desk .desk-paper .toolbar { border: 0; }
 .immersive-desk .desk-paper .toolbar .tools-right { border-inline-start: 1px dashed var(--cloth-rule); }
 .immersive-desk .desk-paper .paper {
@@ -43,12 +53,12 @@ main.immersive-desk > :is(.desk-library, .desk-review) {
 }
 .immersive-desk .directory .catalog-item.chosen::before { content: none; }
 .immersive-desk .page-card.current {
-  background: linear-gradient(100deg, #f8fcf9a8, #fbfefc24 84%, transparent);
+  background: var(--accent-soft);
   box-shadow: none;
 }
-.immersive-desk .page-card.current .thumb { outline: 1px solid #5d7e74; }
-.immersive-desk .desk-review .mark-card.mark-active { background-color: #fbf2eea1; }
-.immersive-desk .desk-review textarea { background-color: #ffffffe6; }
+.immersive-desk .page-card.current .thumb { outline: 1px solid var(--accent); }
+.immersive-desk .desk-review .mark-card.mark-active { background-color: var(--tint); }
+.immersive-desk .desk-review textarea { background-color: var(--field); }
 .immersive-desk .desk-review > .review-queue {
   background: transparent;
   border: 0;
@@ -74,39 +84,36 @@ main.immersive-desk > :is(.desk-library, .desk-review) {
   width: fit-content;
   max-width: 100%;
   padding-inline: 6px;
-  color: #214e43;
+  color: var(--accent);
   border: 1px solid transparent;
   background: transparent;
   font-weight: 750;
 }
 .immersive-desk .desk-review .workflow-next .next-step:hover:not(:disabled),
 .immersive-desk .desk-paper .paper-next:hover:not(:disabled) {
-  color: #163e32;
-  background: #fbfff86e;
-  border-color: #9cafa574;
+  color: var(--accent-hover);
+  background: var(--green-soft);
+  border-color: var(--line);
 }
 :is(.immersive-desk, .modal) .action-hint {
-  --marker-color: #ecd8b4ad;
-  color: #704932;
+  --marker-color: #dfc99aa8;
+  color: var(--warn);
   background: none;
 }
 .immersive-desk .desk-paper .toolbar .tool.active {
-  background: #edf4efcf;
-  box-shadow: inset 0 -2px #628273;
+  background: var(--green-soft);
+  box-shadow: inset 0 -2px var(--accent);
 }
 
 /* Anchor the tape to the paper edge while the dialog content scrolls. */
 .immersive-desk ~ dialog.modal {
-  --desk-board: #fffefa;
-  --panel: #f4f4ee;
-  --field: #fffefa;
-  color: #273c3c;
-  background: linear-gradient(106deg, #fffefb 10%, #f8f7f1 100%);
-  border: 1px solid #a4a89b94;
+  color: var(--deep);
+  background: var(--field);
+  border: 1px solid var(--line);
   border-radius: 0;
   overflow: visible;
 }
-.immersive-desk ~ .modal::backdrop { background: #273d444f; }
+.immersive-desk ~ .modal::backdrop { background: rgb(42 58 49 / 37%); }
 .immersive-desk ~ .modal .modal-inner {
   max-height: calc(min(91dvh, 1000px) - 2px);
   overflow: auto;
@@ -116,8 +123,8 @@ main.immersive-desk > :is(.desk-library, .desk-review) {
   position: absolute;
   left: 50%;
   top: 0;
-  width: 68px;
-  height: 11px;
+  width: clamp(88px, 10vw, 124px);
+  height: 17px;
   transform: translate(-50%, -50%) rotate(-2deg);
   pointer-events: none;
   background: repeating-linear-gradient(96deg, #b6b49536 0 1px, transparent 1px 3px), #d9d5a9a8;
@@ -126,23 +133,23 @@ main.immersive-desk > :is(.desk-library, .desk-review) {
 }
 .immersive-desk ~ .modal .modal-inner > header {
   padding-bottom: 9px;
-  border-bottom: 1px dashed #adbaaf;
+  border-bottom: 1px dashed var(--line);
 }
 .immersive-desk ~ .modal :is(.tpl-proposal, .tpl-send, .rubric-row) {
-  background: #f1f1e57a;
+  background: var(--panel);
   border: 0;
-  border-block-start: 1px dashed #a8b5ad;
+  border-block-start: 1px dashed var(--line);
 }
 .immersive-desk ~ .modal :is(.calibration-note, .assist-callout) {
   padding-inline: 0;
   background: transparent;
   border: 0;
-  border-block-start: 1px dashed #adbaaf;
+  border-block-start: 1px dashed var(--line);
 }
-.immersive-desk ~ .modal .review-queue { border: 0; border-bottom: 1px dashed #a8b5ad; background: transparent; }
+.immersive-desk ~ .modal .review-queue { border: 0; border-bottom: 1px dashed var(--line); background: transparent; }
 
 @media (max-width: 780px) {
-  .immersive-desk .mobile-desk-nav { background: #fbfbf8f7; }
+  .immersive-desk .mobile-desk-nav { background: var(--sidebar-paper); }
   .immersive-desk .desk-paper .stage-head, .immersive-desk .desk-paper .stage-foot { border: 0; }
   .immersive-desk .desk-library .directory { border-bottom: 1px dashed var(--cloth-rule); }
   .immersive-desk .desk-review .review-foot { padding-inline: 12px; }
@@ -163,6 +170,5 @@ main.immersive-desk > :is(.desk-library, .desk-review) {
 
 @media (forced-colors: active) {
   .immersive-desk .toolbar .tool[aria-pressed="true"],
-  .immersive-desk .desk-review .mark-card.mark-active,
-  .modal .intake-list button.selected { border-color: Highlight; }
+  .immersive-desk .desk-review .mark-card.mark-active { border-color: Highlight; }
 }

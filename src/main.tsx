@@ -17,9 +17,11 @@ import {
   ScanLine,
   Sparkles,
 } from 'lucide-react';
+import { DeskFrame } from './DeskFrame';
 import { DeskLibrary } from './DeskLibrary';
 import { Notifications } from './Notifications';
 import { SiteSettings } from './SiteSettings';
+import { readCorrectionFontRange, saveCorrectionFontRange } from './correctionFont';
 import { readProofLayout, writeProofLayout } from './proofLayout';
 import { readReviewRounds, writeReviewRounds } from './reviewRounds';
 import { MobileDeskNav } from './MobileDeskNav';
@@ -30,7 +32,7 @@ import { ConnectionPanel, ReviewRequestPanel } from './ApiPanels';
 import { TemplatePanel } from './TemplatePanel';
 import { TemplateHistory } from './TemplateHistory';
 import { ICONS, Modal, PageRail, Paper, Review, type PaperProof } from './Workspace';
-import { CoordinatesPanel, IntakePanel, SuggestionPanel } from './Assistant';
+import { CoordinatesPanel, SuggestionPanel } from './Assistant';
 import { planBatchAdoption, suggestionDraftKey, type SuggestionDrafts } from './batchAdoption';
 import { RunHistory } from './RunHistory';
 import { queueCaption, QueueAnnouncement, ReviewQueuePanel } from './ReviewQueuePanel';
@@ -65,7 +67,6 @@ type Dialog =
   | 'site-settings'
   | 'connect'
   | 'setup'
-  | 'intake'
   | 'assist'
   | 'review-pages'
   | 'coordinates'
@@ -77,10 +78,11 @@ const millimetres = (points: number) => (points * 25.4 / 72).toLocaleString(getL
 function App() {
   useLocale();
   useEffect(installPressFeedback, []);
+  const [correctionFontRange, setCorrectionFontRange] = useState(readCorrectionFontRange);
   const [proofLayout, setProofLayout] = useState(readProofLayout);
   const [reviewRounds, setReviewRounds] = useState(readReviewRounds);
   const desk = useDesk(),
-    ai = useAssistant(desk, { proofLayout, reviewRounds });
+    ai = useAssistant(desk, { proofLayout, reviewRounds, correctionFontRange });
   const { session, busy, pending, index, notify, commit } = desk,
     batch = session?.batch,
     doc = session?.doc,
@@ -304,19 +306,10 @@ function App() {
     if (job?.status === 'ready' || job?.status === 'failed')
       return {
         status: job.status === 'ready' ? t(`第 ${index + 1} 页建议已就绪`, `Suggestions ready for page ${index + 1}`) : t('本页批阅未完成', 'Grading is incomplete for this page'),
-        label: job.status === 'ready' ? t('复核批阅建议', 'Review suggestions') : t('查看原因并重试', 'View details and retry'),
+        label: job.status === 'ready' ? t('复核批阅建议', 'Review suggestions') : t('查看失败原因', 'View error details'),
         act: () => setModal('assist'),
       };
-    if (batch.kind === 'demo' && !ai.connected)
-      return {
-        status: t('已确认模板 · 合成预设可用', 'Template confirmed · sample suggestions available'),
-        label: t('打开本页预设建议', 'Open sample suggestions'),
-        act: () => {
-          setModal('assist');
-          void ai.run(true);
-        },
-      };
-    return { status: t('任务与模板已确认', 'Task and template confirmed'), label: t('选择批阅页', 'Select pages to grade'), act: beginReview };
+    return { status: t('任务与模板已确认', 'Task and template confirmed'), label: t('开始 AI 批阅', 'Start AI grading'), act: beginReview };
   }
   const step = nextStep();
   const queuePanel = ai.queue && <ReviewQueuePanel queue={ai.queue} parallelism={ai.parallelism}
@@ -338,7 +331,7 @@ function App() {
       onStart={(pages) => {
         if (!pages.some((page) => page.index === index) && pages.length) choose(pages[0].index);
         setModal('assist');
-        void ai.run(false, pages);
+        void ai.run(pages);
       }}
     />
   );
@@ -387,11 +380,7 @@ function App() {
   }
   return (
     <>
-      <main
-        className="app-main immersive-desk"
-        aria-busy={!!busy}
-        data-screen={batch || busy ? screen : 'library'}
-      >
+      <DeskFrame busy={!!busy} screen={batch || busy ? screen : 'library'} resizable={!!batch && !!doc}>
         <DeskLibrary
           current={session?.key ?? null}
           batches={desk.batches}
@@ -405,20 +394,12 @@ function App() {
           saveStatus={desk.blocked ? 'conflict' : pending ? 'saving' : session ? 'saved' : null}
           toolsAvailable={!!batch}
           canEdit={interact}
-          referenceLabel={
-            session && builtin(session.key)
-              ? batch?.kind === 'photo'
-                ? '历史红批对照'
-                : '预设结果与原卷'
-              : undefined
-          }
           onSettings={() => {
             setAfterConnect(null);
             setModal('site-settings');
           }}
-          onReference={() => setModal('reference')}
+          onHistory={session && builtin(session.key) && batch?.kind === 'photo' ? () => setModal('reference') : undefined}
           onSetup={() => settings()}
-          onIntake={() => setModal('intake')}
           onExport={startExport}
         >
           {batch && doc && (
@@ -619,7 +600,7 @@ function App() {
                     <h2>{t('AI 助手', 'AI assistant')}</h2>
                   </div>
                   <span role="status">{step.status}</span>
-                  {step.act !== openReviewForm && (
+                  {step.act !== openReviewForm && (!batch.setup.confirmed || approved(p, batch)) && (
                     <button
                       type="button"
                       className="primary next-step"
@@ -630,6 +611,9 @@ function App() {
                       <ArrowRight size={16} />
                     </button>
                   )}
+                  {batch.setup.confirmed && <button type="button" className="primary next-step" disabled={!interact || !!ai.progress} onClick={beginReview}>
+                    <span className="action-label"><span className="marker-text">{t('开始 AI 批阅', 'Start AI grading')}</span></span><ArrowRight size={16} />
+                  </button>}
                 </div>
               )}
               <Review
@@ -642,7 +626,6 @@ function App() {
                 onSelect={setSelection}
                 change={change}
                 onAssistant={() => setModal('assist')}
-                onRerun={beginReview}
                 job={job}
                 queueActive={!!ai.progress}
                 ready={pageReady}
@@ -667,7 +650,7 @@ function App() {
             />
           </>
         )}
-      </main>
+      </DeskFrame>
       <input
         className="visually-hidden"
         type="file"
@@ -691,7 +674,7 @@ function App() {
         >
           <p>
             {t(`将清除「${builtIn ? displayName : batch.fileName}」在本浏览器的分数、批注和模型记录。`, `This clears the scores, annotations and model runs for “${builtIn ? displayName : batch.fileName}” in this browser.`)}
-            {builtin(session.key) ? t('原稿与固定参考仍可打开。', 'The originals and sample results will remain available.') : t('本机原文件保留。', 'The original file on your device will be kept.')}{t('其他批次的进度保留。', ' Other batches keep their progress.')}
+            {builtin(session.key) ? t('重新打开时将从内置原稿开始。', 'Reopening the batch starts from the built-in original.') : t('本机原文件保留。', 'The original file on your device will be kept.')}{t('其他批次的进度保留。', ' Other batches keep their progress.')}
           </p>
           <footer className="assist-actions">
             <button autoFocus className="outline" onClick={() => setModal(null)}>
@@ -709,46 +692,20 @@ function App() {
           </footer>
         </Modal>
       )}
-      {modal === 'reference' && batch && (
-        <Modal
-          name={batch.kind === 'photo' ? t('早期 AI 批注 · 历史对照', 'Earlier AI annotations') : t('合成演示 · 固定参考', 'Synthetic demo · sample results')}
-          wide={batch.kind === 'photo'}
-          onClose={() => setModal(null)}
-        >
-          {batch.kind === 'photo' ? (
-            <>
-              <p>{t('同一张脱敏原稿的早期红批。历史图片仅在此对照，不参与本次输入或教师记录。', 'Earlier feedback on this anonymized page. These images are for comparison only and are excluded from the AI input and teacher record.')}</p>
-              <div className="photo-pair">
-                {[
-                  ['case-a-source.jpg', t('脱敏原稿', 'Anonymized original')],
-                  ['case-a-sol.jpg', t('早期 AI 批注', 'Earlier AI annotations')],
-                ].map(([src, label]) => (
-                  <figure key={src}>
-                    <figcaption>{label}</figcaption>
-                    <img src={assetUrl(src)} alt={label} width={1536} height={2048} />
-                  </figure>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <p>
-                {t('五页虚构作答和随卷预设结果，可免 Key 查看。', 'Explore five fictional responses and their sample results without an API key.')}
-                {batch?.setup.scoringEnabled !== false && <>{t(`第 ${index + 1} 页预设分数 ${doc?.fixture?.[index]?.score} / 25。`, ` Sample score for page ${index + 1}: ${doc?.fixture?.[index]?.score} / 25.`)}</>}
-              </p>
-              <nav className="reference-links">
-                {[
-                  ['practice.pdf', t('原始扫描件', 'Original scans')],
-                  ['graded-example.pdf', t('预设批阅件', 'Sample annotated PDF')],
-                  ['red-example.pdf', t('预设红色套印层', 'Sample ink overlay')],
-                ].filter(([f]) => batch?.setup.scoringEnabled !== false || f === 'practice.pdf').map(([f, label]) => (
-                  <a key={f} href={assetUrl(f)} target="_blank" rel="noopener noreferrer">
-                    {label} ↗
-                  </a>
-                ))}
-              </nav>
-            </>
-          )}
+      {modal === 'reference' && batch?.kind === 'photo' && (
+        <Modal name={t('早期 AI 批注 · 历史对照', 'Earlier AI annotations')} wide onClose={() => setModal(null)}>
+          <p>{t('同一张脱敏原稿的早期红批。历史图片仅在此对照，不参与本次输入或教师记录。', 'Earlier feedback on this anonymized page. These images are for comparison only and are excluded from the AI input and teacher record.')}</p>
+          <div className="photo-pair">
+            {[
+              ['case-a-source.jpg', t('脱敏原稿', 'Anonymized original')],
+              ['case-a-sol.jpg', t('早期 AI 批注', 'Earlier AI annotations')],
+            ].map(([src, label]) => (
+              <figure key={src}>
+                <figcaption>{label}</figcaption>
+                <img src={assetUrl(src)} alt={label} width={1536} height={2048} />
+              </figure>
+            ))}
+          </div>
         </Modal>
       )}
       {modal === 'site-settings' && (
@@ -757,6 +714,8 @@ function App() {
           queueActive={!!ai.queue?.active}
           parallelism={ai.parallelism}
           onParallelismChange={ai.setParallelism}
+          correctionFontRange={correctionFontRange}
+          onFontRangeChange={value => { setCorrectionFontRange(value); saveCorrectionFontRange(value); }}
           proofLayout={proofLayout}
           reviewRounds={reviewRounds}
           onReviewRoundsChange={value => { setReviewRounds(value); writeReviewRounds(value); }}
@@ -822,42 +781,11 @@ function App() {
           <TemplateHistory batch={batch} />
         </Modal>
       )}
-      {modal === 'intake' && batch && (
-        <Modal name={t('验页与方向', 'Page checks and orientation')} wide onClose={() => setModal(null)}>
-          {ai.queue?.active && queuePanel}
-          <QueueAnnouncement queue={ai.queue?.active ? ai.queue : null} />
-          <IntakePanel
-            onlineQueueActive={!!ai.queue?.active}
-            batch={batch}
-            index={index}
-            queue={ai.progress}
-            onRun={() => void ai.run(false)}
-            onRunOne={() => void ai.run(true)}
-            onStop={ai.stop}
-            onSelect={choose}
-            onViewPage={(i) => {
-              choose(i);
-              setModal(null);
-              setScreen('paper');
-            }}
-            onReview={() => setModal('assist')}
-            onSetup={() => settings()}
-          />
-        </Modal>
-      )}
       {(modal === 'assist' || modal === 'review-pages') && batch && doc && p && (
         <Modal name={t('AI 助手', 'AI assistant')} wide footerRef={modal === 'assist' ? setDecisionFooter : undefined} onClose={() => setModal(null)}>
           {modal === 'review-pages' ? reviewRequest : <>
             <QueueAnnouncement queue={ai.queue} />
             {queuePanel}
-            {!ai.queue?.active && <button
-              className={job?.status === 'ready' ? 'outline' : 'primary'}
-              disabled={!!ai.progress || !interact}
-              onClick={beginReview}
-            >
-              <Sparkles size={15} />
-              {t('查看待发送整页', 'Preview pages to send')}
-            </button>}
             <SuggestionPanel
               footer={decisionFooter}
               drafts={suggestionDrafts}
@@ -867,7 +795,7 @@ function App() {
               p={p}
               job={job}
               queue={ai.progress}
-              onRun={() => void ai.run(true)}
+              onRun={() => void ai.run()}
               onStop={ai.stop}
               onDecide={(status, options) => {
                 const saved = commit((b) => decide(b, index, status, options));

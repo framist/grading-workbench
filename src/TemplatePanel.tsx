@@ -331,31 +331,33 @@ function TemplateEditor({
             {origin === 'manual' && !draft.title ? t('为这批卷子准备任务', 'Set up this batch task') : draft.title || t('审阅本批任务', 'Review batch task')}
           </h3>
         </div>
-        {!aiOpen && !proposal && (
-          <button
-            className={origin === 'manual' ? 'primary' : 'outline'}
-            type="button"
-            onClick={() => {
+        <div className="tpl-intro-tools">
+          {!aiOpen && !proposal && (
+            <button
+              className={origin === 'manual' ? 'primary' : 'outline'}
+              type="button"
+              onClick={() => {
+                invalidate();
+                setAiOpen(true);
+              }}
+            >
+              <Sparkles size={16} /> {t('查看起草材料', 'View source materials')}
+            </button>
+          )}
+          <label className="tpl-check">
+            <input type="checkbox" checked={scoring} onChange={(e) => {
               invalidate();
-              setAiOpen(true);
-            }}
-          >
-            <Sparkles size={16} /> {t('查看起草材料', 'View source materials')}
-          </button>
-        )}
+              beforeProposal.current = null;
+              setAdoptedRequest(undefined);
+              setScoring(e.target.checked);
+            }} />
+            {t('启用评分', 'Enable scoring')}
+          </label>
+        </div>
       </div>
 
-      <label className="tpl-check">
-        <input type="checkbox" checked={scoring} onChange={(e) => {
-          invalidate();
-          beforeProposal.current = null;
-          setAdoptedRequest(undefined);
-          setScoring(e.target.checked);
-        }} />
-        {t('启用评分', 'Enable scoring')}
-      </label>
       <p className="tpl-caption">
-        {scoring ? t('本批次按细则给分。', 'This batch uses the rubric for scoring.') : t('本批次仅转写和批注，已有分数留存本机，导出时隐藏。', 'This batch includes transcription and annotations only. Existing scores stay on this device and are hidden in exports.')}
+        {!scoring && t('本批次仅转写和批注，已有分数留存本机，导出时隐藏。', 'This batch includes transcription and annotations only. Existing scores stay on this device and are hidden in exports.')}
         {batch.setup.confirmed && scoring !== (batch.setup.scoringEnabled !== false) &&
           t(' 确认切换后，已有批注保留，各页需重新复核。', ' After you confirm this change, annotations are kept and each page needs a new review.')}
       </p>

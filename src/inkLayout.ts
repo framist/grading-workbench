@@ -1,6 +1,7 @@
 import type { LabelLocation, Mark, Region } from './provider-contract';
 import type { Page, Point } from './types';
 import type { InkSurface } from './inkSurface';
+import { validCorrectionSize } from './correctionFont.ts';
 import { validLabelLocation } from './labelGeometry.ts';
 
 // Measure once in paper units. Zoom, screen pixel ratio and output dpi only scale the result.
@@ -13,7 +14,8 @@ export function inkFont(size: number, weight: 400 | 700 = 400) {
   return `${weight} ${size}px "${INK_FACE}","${KAI_FACE}","Kaiti SC",STKaiti,KaiTi,"Noto Sans CJK SC",sans-serif`;
 }
 export const PROOF_FONT = inkFont(10);
-type PaperMark = Pick<Mark, 'id' | 'kind' | 'label' | keyof Region> & Partial<Pick<Mark, 'sourceBox' | 'excerpt' | 'labelLocation' | 'teacherLabel' | 'teacherStrokeOffset'>>;
+
+type PaperMark = Pick<Mark, 'id' | 'kind' | 'label' | keyof Region> & Partial<Pick<Mark, 'sourceBox' | 'excerpt' | 'labelLocation' | 'localLabelFontSize' | 'teacherLabel' | 'teacherStrokeOffset'>>;
 export function needsInkLayout(mark: PaperMark) {
   return mark.kind === 'caret' || mark.kind === 'refine' ||
     (mark.kind === 'underline' && Boolean(mark.label || mark.sourceBox || mark.excerpt)) ||
@@ -247,7 +249,8 @@ export function layoutProofInk(
       }
       return null;
     }
-    const glyph = size(label);
+    const scale = (mark.localLabelFontSize ?? 10) / 10;
+    const glyph = size(label, scale);
     if (!(glyph.w > 0 && glyph.h > 0)) continue;
     const lineMiddle = (y+y2)/2;
     // Touching word boxes on adjacent lines do not share a baseline. Requiring a
@@ -320,7 +323,7 @@ export function layoutProofInk(
       if (!placed.label) {
         // In a dense paragraph a margin entry stays level with its word. If two marks share a
         // line, the text is only eligible when matching numbers fit both here and at the mark.
-        const marginText = sharedLine ? size(number + '. ' + label) : glyph;
+        const marginText = sharedLine ? size(number + '. ' + label, scale) : glyph;
         const margin = fitMargin(marginText);
         if (margin && sharedLine) {
           const tag = sourceTag();
@@ -348,7 +351,7 @@ export function layoutProofInk(
         : mark.x > source.x2 ? excerpt+' '+label : null;
       if (!correction) return;
       const text = '['+number+'] '+excerpt+' → '+correction;
-      const writing = size(text);
+      const writing = size(text, scale);
       if (writing.w > PAPER_WIDTH-8 || writing.h > height-8) return;
       // Require clearance for the full note plus a 2 pt border.
       const maxX = PAPER_WIDTH-writing.w-3, maxY = height-writing.h-3;
@@ -411,7 +414,7 @@ export function layoutProofInk(
     }
     const point = mark.teacherLabel;
     if (!point || !mark.label.trim() || ![point.x,point.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1) ||
-        !Number.isFinite(point.fontSize) || point.fontSize < 6 || point.fontSize > 18) continue;
+        !validCorrectionSize(point.fontSize)) continue;
     if (mark.sourceBox && (surface.coverage(mark.sourceBox) < .001 || masks.some(mask => intersects(mask, targets[index])))) continue;
     const glyph = size(placed.label?.text ?? mark.label.trim(), point.fontSize / 10);
     const label = textAt(glyph, {x:point.x*PAPER_WIDTH - glyph.w/2, y:point.y*height - glyph.h/2}, .9);
