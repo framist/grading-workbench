@@ -79,9 +79,9 @@ function locateQuote(line: string, quote: string, context: unknown) {
   return start + inContext;
 }
 
-type PaperEdit = 'replace' | 'delete' | 'insert-before' | 'insert-after' | 'optional';
+type PaperEdit = 'replace' | 'delete' | 'insert-before' | 'insert-after' | 'optional' | 'praise';
 function validEdit(edit: unknown, quote: string, substitution: string): edit is PaperEdit {
-  if (edit === 'delete') return substitution === '';
+  if (edit === 'delete' || edit === 'praise') return substitution === '';
   if (edit === 'optional') return quote !== substitution;
   if (!substitution || quote === substitution) return false;
   if (edit === 'insert-before' || edit === 'insert-after') {
@@ -115,7 +115,7 @@ export function markPosition(edit: PaperEdit, box: Region, gapX: unknown, quote:
   if (gapX !== null) return null;
   const y = edit === 'delete' ? (box.y + box.y2) / 2 : box.y2;
   return {
-    kind: edit === 'delete' ? 'strike' : edit === 'optional' ? 'refine' : 'underline',
+    kind: edit === 'delete' ? 'strike' : edit === 'optional' ? 'refine' : edit === 'praise' ? 'praise' : 'underline',
     x:box.x, x2:box.x2, y, y2:y,
   };
 }
@@ -125,12 +125,13 @@ function editDescription(edit: PaperEdit, quote: string, substitution: string) {
     case 'delete': return t(`删除「${quote}」`, `Delete “${quote}”`);
     case 'insert-before': return t(`在「${quote}」前补「${substitution}」`, `Insert “${substitution}” before “${quote}”`);
     case 'insert-after': return t(`在「${quote}」后补「${substitution}」`, `Insert “${substitution}” after “${quote}”`);
+    case 'praise': return t(`好词好句「${quote}」`, `Effective writing: “${quote}”`);
     case 'optional': return t(`可选润色「${quote}」`, `Optional refinement: “${quote}”`) + (substitution ? ' → ' + substitution : '');
     case 'replace': return quote + ' → ' + substitution;
   }
 }
 
-const optional = (entry: unknown) => object(entry) && entry.edit === 'optional';
+const editPriority = (entry: unknown) => object(entry) && entry.edit === 'praise' ? 2 : Number(object(entry) && entry.edit === 'optional');
 
 // Handle copied printed sentences even when a student continues on the same line.
 // Preserve original student spelling and the model's source-line reference.
@@ -211,7 +212,7 @@ export function interpretReview(
   const proposals = new Map<string, InkSuggestion>();
   const conflicts = new Set<string>();
   // Confirmed corrections take precedence when a refinement covers the same words.
-  const ordered = [...v.corrections].sort((a, b) => Number(optional(a)) - Number(optional(b)));
+  const ordered = [...v.corrections].sort((a, b) => editPriority(a) - editPriority(b));
   if (readable) for (const entry of ordered) {
     const c = object(entry) ? entry : {};
     const index = typeof c.line === 'number' && Number.isInteger(c.line) ? c.line - 1 : -1;
@@ -271,7 +272,7 @@ export function interpretReview(
     if (conflicts.has(id)) continue;
     const previous = proposals.get(id)?.mark;
     if (previous) {
-      if (edit === 'optional' && previous.kind !== 'refine') continue;
+      if (edit === 'praise' || (edit === 'optional' && previous.kind !== 'refine')) continue;
       if (previous.kind === position.kind && previous.label === substitution) continue;
       conflicts.add(id);
       proposals.delete(id);

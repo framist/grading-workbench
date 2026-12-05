@@ -162,6 +162,11 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     requests.push({ model: body.model, imageDigest, method: req.method() });
     const fixture = selection ? selectedPractice[selection.index] : photoReview ? photoQuote : practiceQuote;
     const {transcript, ...correction} = fixture;
+    const praise = photoReview && !selection ? [{
+      source:'student', line:1, edit:'praise', quote:'had no choice but to', context:'I had no choice but to choose',
+      substitution:'', gapX:null, labelLocation:null, left:.245, right:.446, top:.527, bottom:.546,
+      reason:'这组表达写出了叙述者当时的无奈。', certain:true,
+    }] : [];
     const result = {
       taskMatch:'match', taskEvidence:JSON.parse(teacher.text).task.prompt.slice(0,100),
       legible: true,
@@ -178,6 +183,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
           ...correction,
           source:'student', reason:'Mock evidence from the original line.', certain:true,
         },
+        ...praise,
       ],
       uncertainties: [],
     };
@@ -243,6 +249,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   // This fixture supplies source boxes and delegates word placement to the local renderer.
   await page.getByLabel('改词排版',{exact:true}).selectOption('frontend');
   await page.getByLabel('个人项目 Key').fill(token);
+  await page.getByLabel('在此浏览器记住 Key').uncheck();
   const test = button(page, '测试连接'),
     id = page.getByLabel('OpenAI 模型 ID');
   assert.equal(await id.inputValue(), 'gpt-6.2-sol');
@@ -274,7 +281,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await page.getByText(/缺少模型元数据权限/).waitFor();
   assert.equal((await page.getByRole('dialog').innerText()).includes(token), false);
   assert.equal(requests.length, 0);
-  await button(page, '在本标签页启用').click();
+  await button(page, '启用连接').click();
   await rerun();
   const strip = page.getByRole('group', {name:'批阅页码', exact:true});
   const pickPage = number => strip.getByRole('checkbox', {name:'选择第 ' + number + ' 页', exact:true});
@@ -363,7 +370,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal((await inspectLocal(page)).batches.find(b => b.kind === 'demo').pages[0].score, 13.5);
   await button(page, '网站设置').click();
   await id.fill('mock-vision-b');
-  await button(page, '在本标签页启用').click();
+  await button(page, '启用连接').click();
   await send();
   await finished();
   assert.equal(await page.getByRole('checkbox', {name:/^采用分数/}).isDisabled(), true);
@@ -406,7 +413,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await close(page);
   await button(page, '网站设置').click();
   await id.fill('mock-vision-c');
-  await button(page, '在本标签页启用').click();
+  await button(page, '启用连接').click();
   release();
   await expectSaved(page);
   assert.equal(
@@ -448,14 +455,16 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await button(page, /^(处理本页|查看本页建议)$/).click();
   await page.getByLabel('采用分数', { exact: true }).check();
   const marks = page.locator('.annotation-option input');
-  assert.equal(await marks.count(),1);
-  assert.equal(await marks.isChecked(),true);
-  await marks.uncheck();
-  await marks.check();
+  assert.equal(await marks.count(),2);
+  assert.ok(await marks.nth(0).isChecked() && await marks.nth(1).isChecked());
+  await marks.nth(1).uncheck();
+  await marks.nth(1).check();
   await button(page, '采用所选项').click();
   await close(page);
   await expectSaved(page);
-  const mark = (await inspectLocal(page)).batches.find(b => b.kind === 'photo').pages[0].marks[0];
+  const [mark, praiseMark] = (await inspectLocal(page)).batches.find(b => b.kind === 'photo').pages[0].marks;
+  assert.equal(praiseMark.kind,'praise');
+  assert.equal(praiseMark.excerpt,'had no choice but to');
   assert.equal(mark.excerpt,photoQuote.quote);
   assert.equal(mark.kind,'caret');
   assert.equal(mark.label,'to');
@@ -468,6 +477,14 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     return Math.max(...pixels.filter((_,i) => i%4 === 3));
   }, anchor);
   assert.ok(screenAlpha > 100,'Adopted insertion caret is missing at the word gap on screen');
+  const waveInk = await page.locator('canvas.paper-ink').evaluate((canvas,m) => {
+    const left = Math.ceil(m.x*canvas.width), width = Math.floor((m.x2-m.x)*canvas.width)-1;
+    const y = Math.round(m.y*canvas.height), height = 11;
+    const bytes = canvas.getContext('2d').getImageData(left,y-5,width,height).data;
+    return Array.from({length:width},(_,x) => Array.from({length:height},(_,dy) => bytes[(dy*width+x)*4+3])
+      .some(alpha => alpha>80)).filter(Boolean).length / width;
+  },praiseMark);
+  assert.ok(waveInk>.95,'The adopted praise should span the phrase on screen');
   await page.locator('.paper').screenshot({path:resolve(output,'whole-page-adopted-mark.png')});
   assert.equal(await page.getByLabel(/已核对页码与正向/).count(), 0);
   await button(page, '确认本页').click();
@@ -498,17 +515,24 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   const x = Math.round(anchor.x*w), y = Math.round(anchor.y*h);
   const pdfAlpha = Math.max(...Array.from({length:7},(_,i) => alpha[(y-3+i)*w+x]));
   assert.ok(pdfAlpha > 100,'Exported PDF is missing the insertion caret at the same word gap');
+  const from = Math.ceil(praiseMark.x*w), to = Math.floor(praiseMark.x2*w);
+  const baseline = Math.round(praiseMark.y*h);
+  let waveColumns = 0;
+  for (let column=from;column<to;column++) {
+    if (Array.from({length:15},(_,i) => alpha[(baseline-7+i)*w+column]).some(value => value>80)) waveColumns++;
+  }
+  assert.ok(waveColumns/(to-from)>.95,'Both PDF layers should underline the identical phrase');
   // A teacher can remove their adopted mark. Revisiting the completed run never restores it.
   await button(page, '重新打开').click();
   await button(page, '编辑插入号批注').click();
   await button(page, '删除标记').click();
   await expectSaved(page);
-  assert.equal((await inspectLocal(page)).batches.find(b => b.kind === 'photo').pages[0].marks.length, 0);
+  assert.deepEqual((await inspectLocal(page)).batches.find(b => b.kind === 'photo').pages[0].marks.map(m=>m.kind), ['praise']);
   await button(page, /^(处理本页|查看本页建议)$/).click();
   assert.equal(await button(page, '采用所选项').count(), 0);
   await close(page);
   const reopened = (await inspectLocal(page)).batches.find(b => b.kind === 'photo');
-  assert.equal(reopened.pages[0].marks.length, 0);
+  assert.deepEqual(reopened.pages[0].marks.map(m=>m.kind), ['praise']);
   assert.equal(reopened.pages[0].approvedRevision, null);
   assert.equal(reopened.runs.length, 1);
   assert.equal(reopened.runs[0].decision.status, 'adopted');

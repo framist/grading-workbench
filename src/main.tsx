@@ -1,13 +1,12 @@
 import { createRoot } from 'react-dom/client';
 import { installPressFeedback } from './pressFeedback';
 import { displaySystemMessage, getLocale, t, useLocale } from './i18n';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
   ChevronLeft,
   ChevronRight,
-  Crosshair,
   FileText,
   Layers3,
   Minus,
@@ -32,7 +31,7 @@ import { ConnectionPanel, ReviewRequestPanel } from './ApiPanels';
 import { TemplatePanel } from './TemplatePanel';
 import { TemplateHistory } from './TemplateHistory';
 import { ICONS, Modal, PageRail, Paper, Review, type PaperProof } from './Workspace';
-import { CoordinatesPanel, SuggestionPanel } from './Assistant';
+import { SuggestionPanel } from './Assistant';
 import { planBatchAdoption, suggestionDraftKey, type SuggestionDrafts } from './batchAdoption';
 import { RunHistory } from './RunHistory';
 import { queueCaption, QueueAnnouncement, ReviewQueuePanel } from './ReviewQueuePanel';
@@ -42,7 +41,6 @@ import {
   PAGE_COMMENT_ID,
   touchesPrivacyMask,
   toolLabel,
-  correctionBounds,
   displayAngle,
   displaySize,
   exportManifest,
@@ -65,13 +63,15 @@ import './queue.css';
 import './motion.css';
 import './paper-desk.css';
 
+const PhotoImport = lazy(() => import('./PhotoImport').then(module => ({ default: module.PhotoImport })));
 type Dialog =
+  | 'import'
+  | 'scan'
   | 'site-settings'
   | 'connect'
   | 'setup'
   | 'assist'
   | 'review-pages'
-  | 'coordinates'
   | 'export'
   | 'manage'
   | null;
@@ -89,6 +89,7 @@ function App() {
     doc = session?.doc,
     p = batch?.pages[index];
   const builtIn = session && builtin(session.key);
+  const photoSource = batch?.kind === 'photo' || !!doc?.cameraScan;
   const displayName = builtIn ? builtinDisplay(builtIn).title : batch?.displayTitle ?? sourceTitle(batch?.fileName ?? '');
   const [modal, setModal] = useState<Dialog>(null),
     [afterSetup, setAfterSetup] = useState(false),
@@ -408,7 +409,7 @@ function App() {
             desk.select(key);
             if (key === session?.key) setScreen('paper');
           }}
-          onImport={() => file.current?.click()}
+          onImport={() => setModal('import')}
           onManage={() => setModal('manage')}
           saveStatus={desk.blocked ? 'conflict' : pending ? 'saving' : session ? 'saved' : null}
           toolsAvailable={!!batch}
@@ -521,16 +522,6 @@ function App() {
                       );
                     })}
                   </div>
-                  <button
-                    type="button"
-                    className="tool coordinate-tool"
-                    onClick={() => setModal('coordinates')}
-                    disabled={!interact || !pageReady}
-                    title={t('按纸面坐标落笔', 'Place annotation by coordinates')}
-                    aria-label={t('按纸面坐标落笔', 'Place annotation by coordinates')}
-                  >
-                    <Crosshair size={16} />
-                  </button>
                 </div>
                 <div className="tools-right">
                   <button
@@ -589,7 +580,7 @@ function App() {
               />
               <div className="stage-foot">
                 <span>
-                  {batch.kind === 'photo'
+                  {photoSource
                     ? t('照片原始比例', 'Original photo proportions')
                     : `${millimetres(displaySize(p).width)} × ${millimetres(displaySize(p).height)} mm`}
                   {displayAngle(p) !== 0 && ` · ${displayAngle(p)}°`}
@@ -683,6 +674,17 @@ function App() {
         }}
       />
       {!modal && <QueueAnnouncement queue={ai.queue} />}
+      {modal === 'import' && <Modal name={t('上传新批次', 'Upload batch')} onClose={() => setModal(null)}>
+        <footer className="assist-actions">
+          <button className="outline" onClick={() => file.current?.click()}><FileText size={16}/> {t('选择 PDF', 'Choose PDF')}</button>
+          <button className="primary" onClick={() => setModal('scan')}><ScanLine size={16}/> {t('拍照扫描', 'Scan with camera')}</button>
+        </footer>
+      </Modal>}
+      {modal === 'scan' && <Modal name={t('拍照扫描', 'Scan with camera')} wide onClose={() => { if (!desk.busy) setModal(null); }}>
+        <Suspense fallback={<p role="status">{t('正在加载扫描工具…', 'Loading scanner…')}</p>}>
+          <PhotoImport upload={desk.upload}/>
+        </Suspense>
+      </Modal>}
       <Notifications notice={desk.notice} busy={busy} modal={modal}
         dismiss={id => desk.setNotice(current => current?.id === id ? null : current)} />
       {modal === 'manage' && session && batch && (
@@ -859,10 +861,10 @@ function App() {
               {t('下载套印', 'Download overlay')}
             </button>
           </div>
-          {batch.kind === 'photo' && (
+          {photoSource && (
             <p className="modal-warn">{t('原纸尺寸未知，套印前请测量原纸。', 'Measure the original sheet before overprinting this photo.')}</p>
           )}
-          {batch.kind !== 'photo' && nonstandardPage && (
+          {!photoSource && nonstandardPage && (
             <p className="modal-warn">
               {t(`第 ${nonstandardPage.sourceIndex + 1} 页的纸面规格特殊，套印前请核对边距。`, `Page ${nonstandardPage.sourceIndex + 1} has nonstandard page geometry. Check its margins before overprinting.`)}
             </p>
@@ -871,7 +873,7 @@ function App() {
             <p className="modal-warn">{t('本批纸型或方向不一，套印时请分组打印。', 'Group pages by paper size and orientation when overprinting.')}</p>
           )}
           {missingScoreSpot && <p>{t('部分分数尚未指定落分位置，导出的卷面将省略这些分数。', 'Scores without a position on the page will be omitted from the PDF.')}</p>}
-          {batch.kind !== 'photo' && p?.meta.printSafe && (
+          {!photoSource && p?.meta.printSafe && (
             <details className="calibration-note">
               <summary>{t('套印校准', 'Overprint calibration')}</summary>
               <p>{t('用同纸型废纸按 100% 实际大小试印，核对红笔位置。', 'Print the calibration sheet at 100% on scrap paper of the same size to check alignment.')}</p>
@@ -883,42 +885,6 @@ function App() {
         </Modal>
       )}
 
-      {modal === 'coordinates' && p && (
-        <Modal name={t('按纸面坐标落笔', 'Place annotation by coordinates')} onClose={() => setModal(null)}>
-          <CoordinatesPanel
-            kind={tool}
-            scoringEnabled={batch?.setup.scoringEnabled !== false}
-            onPlace={(entry) => {
-              if (entry.kind === 'score') {
-                change({ scoreSpot: correctionBounds('score', entry, entry) });
-                setModal(null);
-                setTool('select');
-                return;
-              }
-              const bounds = correctionBounds(
-                entry.kind,
-                { x: entry.x, y: entry.y },
-                { x: entry.x2, y: entry.y2 },
-              );
-              if (!bounds) {
-                notify(t('起点和终点太近，请拉开纸面坐标。', 'The start and end points are too close. Move them farther apart.'), true);
-                return;
-              }
-              const added = addMark({
-                id: crypto.randomUUID(),
-                kind: entry.kind,
-                ...bounds,
-                label: entry.label,
-                note: '',
-                excerpt: '',
-              });
-              if (!added) return;
-              setModal(null);
-              setTool('select');
-            }}
-          />
-        </Modal>
-      )}
     </>
   );
 }

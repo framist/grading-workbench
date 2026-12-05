@@ -42,13 +42,13 @@ export async function scanPage(
   const p = s.batch.pages[i];
   return analyzeScan(
     await sampleScan(s.doc.pdf, p, signal),
-    { ...displaySize(p), printSafe: p.meta.printSafe, photo: s.batch.kind === 'photo' },
+    { ...displaySize(p), printSafe: p.meta.printSafe, photo: s.batch.kind === 'photo' || s.doc.cameraScan },
     { baselineSize: displaySize(s.batch.pages[0]) },
   );
 }
 export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correctionFontRange }: { proofLayout: ProofLayout; reviewRounds: number; correctionFontRange: CorrectionFontRange }) {
   const config = useRef<ApiConfig>({
-    key: '', model: DEFAULT_MODEL, reasoningEffort: DEFAULT_EFFORT, serviceSpeed: DEFAULT_SPEED,
+    key: '', rememberKey: true, model: DEFAULT_MODEL, reasoningEffort: DEFAULT_EFFORT, serviceSpeed: DEFAULT_SPEED,
   }),
     [model, setModel] = useState(DEFAULT_MODEL),
     [serviceSpeed, setServiceSpeed] = useState(DEFAULT_SPEED),
@@ -95,7 +95,8 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
         const model = typeof saved.model === 'string' && validModel(saved.model) ? saved.model : DEFAULT_MODEL;
         const reasoningEffort = validEffort(saved.effort) ? saved.effort : DEFAULT_EFFORT;
         const speed = validSpeed(saved.speed) ? saved.speed : DEFAULT_SPEED;
-        config.current = { ...initial, model, reasoningEffort, serviceSpeed: speed };
+        config.current = { key: saved.key, rememberKey: saved.rememberKey, model, reasoningEffort, serviceSpeed: speed };
+        setConnected(!!saved.key);
         setServiceSpeed(speed);
         setModel(model);
         setConnectionVersion(v => v + 1);
@@ -139,18 +140,17 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
     });
   }
   desk.cancel.current = stop;
-  function configure(next: ApiConfig) {
+  async function configure(next: ApiConfig) {
     const current = config.current;
     // Active requests own their speed snapshot. Other connection changes invalidate the whole run.
-    if (current.key !== next.key || current.model !== next.model || current.reasoningEffort !== next.reasoningEffort) {
-      stop();
-      setConnectionVersion((v) => v + 1);
-    }
+    const changed = current.key !== next.key || current.model !== next.model || current.reasoningEffort !== next.reasoningEffort;
+    if (changed) stop();
+    await saveModelPreferences(next.model, next.reasoningEffort, next.serviceSpeed, next.rememberKey, next.key);
+    if (changed) setConnectionVersion((v) => v + 1);
     config.current = next;
     setServiceSpeed(next.serviceSpeed);
     setModel(next.model);
     setConnected(!!next.key);
-    return saveModelPreferences(next.model, next.reasoningEffort, next.serviceSpeed);
   }
   async function run(pages?: PageInputSelection[]) {
     const initial = desk.live.current,

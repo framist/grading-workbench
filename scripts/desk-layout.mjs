@@ -26,6 +26,24 @@ export async function switchScreen(page, title, method = 'tap') {
   assert.equal(await nav.locator('[aria-pressed="true"]').count(), 1);
 }
 
+export async function placeInk(page, name, start, end, label) {
+  await page.getByRole('group', {name:'选取批注工具'}).getByRole('button', {name,exact:true}).click();
+  const paper = page.locator('.paper[data-ready="true"]');
+  await paper.evaluate((el, [x,y]) => {
+    const rect = el.getBoundingClientRect(), scroller = el.closest('.paper-scroll');
+    const viewport = scroller.getBoundingClientRect();
+    scroller.scrollBy({top:rect.top+y*rect.height/100-viewport.top-viewport.height/2,
+      left:rect.left+x*rect.width/100-viewport.left-viewport.width/2,behavior:'instant'});
+  }, start);
+  const rect = await paper.boundingBox();
+  const point = ([x,y]) => [rect.x+x*rect.width/100, rect.y+y*rect.height/100];
+  await page.mouse.move(...point(start));
+  await page.mouse.down();
+  if (end) await page.mouse.move(...point(end), {steps:6});
+  await page.mouse.up();
+  if (label) await page.getByLabel('落在纸上的文字', {exact:true}).fill(label);
+}
+
 export async function inspectDesk(page, mobile) {
   const {width,height} = page.viewportSize();
   const geometry = await page.evaluate(() => {

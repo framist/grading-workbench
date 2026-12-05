@@ -4,7 +4,7 @@ import type { RenderTask } from 'pdfjs-dist';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, Check, ScanLine } from 'lucide-react';
-import type { InkSuggestion, Region, ScanReport } from './provider-contract';
+import type { InkSuggestion, ScanReport } from './provider-contract';
 import type {
   Batch,
   DocumentView,
@@ -13,19 +13,14 @@ import type {
   Page,
   Progress,
   ReviewOptions,
-  Tool,
 } from './types';
 import { countAdoptablePages, suggestionChoices, suggestionDraftKey, suggestionInkChoices, type SuggestionDraft, type SuggestionDrafts } from './batchAdoption.ts';
-import { approved, displaySize, MARK_KINDS, scoreOk, toolLabel } from './model.ts';
+import { approved, displaySize, scoreOk, toolLabel } from './model.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
 import { ensureInkFont, hasChineseInk } from './inkFontLoader.ts';
 import { needsInkLayout, PAPER_WIDTH, type InkPlacement } from './inkLayout.ts';
 import { getInkSurface } from './inkSurface.ts';
-
-type Placement = Region & { kind: Exclude<Tool, 'select'>; label: string };
-
-const edges = ['x', 'y', 'x2', 'y2'] as const;
 
 function EvidenceList({ evidence }: { evidence: ScanReport['evidence'] }) {
   return (
@@ -422,86 +417,6 @@ function PageSuggestions({
         </footer>
       )}
     </div>
-  );
-}
-
-export function CoordinatesPanel({ kind, scoringEnabled, onPlace }: { kind: Tool; scoringEnabled: boolean; onPlace: (p: Placement) => void }) {
-  const [mark, setMark] = useState<Placement>({
-    kind: kind === 'select' ? 'underline' : kind,
-    x: 20,
-    y: 30,
-    x2: 50,
-    y2: 31,
-    label: '',
-  });
-  const number = (label: string, k: keyof Region) => (
-    <label key={k}>
-      {label}
-      <input
-        aria-label={label}
-        type="number"
-        min="0"
-        max="100"
-        step=".5"
-        value={mark[k]}
-        onChange={(e) => setMark({ ...mark, [k]: Number(e.target.value) })}
-        required
-      />
-    </label>
-  );
-  return (
-    <form
-      className="coordinates-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const s = { ...mark };
-        for (const k of edges) s[k] = Number(s[k]) / 100;
-        onPlace(s);
-      }}
-    >
-      <p>{t("从纸面左上角起，输入批注的横向和纵向百分比。", "Enter coordinates as percentages from the top-left corner of the page.")}</p>
-      <label>
-        {t("工具", "Tool")}
-        <select
-          aria-label={t("坐标批注工具", "Annotation tool")}
-          value={mark.kind}
-          onChange={(e) => setMark({ ...mark, kind: e.target.value as Placement['kind'] })}
-        >
-          {Object.keys(scoringEnabled ? { ...MARK_KINDS, score: true } : MARK_KINDS).map((k) => (
-            <option key={k} value={k}>
-              {toolLabel(k as Placement['kind'])}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="region-inputs">
-        {number(t("起点横向 %", "Start X (%)"), 'x')}
-        {number(t("起点纵向 %", "Start Y (%)"), 'y')}
-        {mark.kind !== 'score' && mark.kind !== 'caret' && (
-          <>
-            {number(t("终点横向 %", "End X (%)"), 'x2')}
-            {number(t("终点纵向 %", "End Y (%)"), 'y2')}
-          </>
-        )}
-      </div>
-      {['note', 'comment', 'caret', 'refine', 'underline'].includes(mark.kind) && (
-        <label>
-          {mark.kind === 'caret' ? t("插入的文字", "Text to insert") : t("纸面文字", "Text on paper")}
-          <input
-            aria-label={t("坐标批注文字", "Annotation text")}
-            maxLength={mark.kind === 'comment' ? 300 : 120}
-            value={mark.label}
-            onChange={(e) => setMark({ ...mark, label: e.target.value })}
-            required={mark.kind === 'note' || mark.kind === 'comment'}
-          />
-        </label>
-      )}
-      <footer className="assist-actions">
-        <button className="primary" type="submit">
-          <Check size={16} /> {t("添加到当前页", "Add to current page")}
-        </button>
-      </footer>
-    </form>
   );
 }
 

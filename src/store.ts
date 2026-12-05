@@ -89,24 +89,30 @@ export async function setSetting(key: string, value: string | number) {
   tx.objectStore('settings').put(value, key);
   await end;
 }
-// Keep Sol preferences when another model is selected. Credentials never enter this transaction.
-export async function saveModelPreferences(model: string, effort: ReasoningEffort, speed: ServiceSpeed) {
+export async function saveModelPreferences(model: string, effort: ReasoningEffort, speed: ServiceSpeed, rememberKey: boolean, key: string) {
   const tx = (await database()).transaction('settings', 'readwrite');
   const done = complete(tx), settings = tx.objectStore('settings');
   settings.put(model, 'model');
   settings.put(effort, 'solReasoningEffort');
   settings.put(speed, 'solServiceSpeed');
+  settings.put(rememberKey, 'rememberProjectKey');
+  if (rememberKey && key) settings.put(key, 'projectApiKey');
+  else settings.delete('projectApiKey');
   await done;
 }
 
 export async function readModelPreferences() {
   const settings = (await database()).transaction('settings').objectStore('settings');
-  const [model, effort, speed] = await Promise.all([
+  const [model, effort, speed, remember, savedKey] = await Promise.all([
     read<unknown>(settings.get('model')),
     read<unknown>(settings.get('solReasoningEffort')),
     read<unknown>(settings.get('solServiceSpeed')),
+    read<unknown>(settings.get('rememberProjectKey')),
+    read<unknown>(settings.get('projectApiKey')),
   ]);
-  return {model, effort, speed};
+  const rememberKey = remember !== false;
+  const key = rememberKey && typeof savedKey === 'string' && savedKey.length <= 600 && !/\s/.test(savedKey) ? savedKey : '';
+  return {model, effort, speed, rememberKey, key};
 }
 
 export async function getSource(key: string): Promise<Source | null> {

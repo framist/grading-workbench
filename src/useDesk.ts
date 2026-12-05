@@ -148,7 +148,7 @@ export function useDesk() {
     if (key !== live.current?.key || failed.current) void operation(t('正在打开批次…', 'Opening batch…'), () => open(key));
   }
   function upload(file: File) {
-    void operation(t('正在核对上传的 PDF…', 'Checking uploaded PDF…'), async () => {
+    return operation(t('正在核对上传的 PDF…', 'Checking uploaded PDF…'), async () => {
       if (file.size > 140 * 1024 * 1024 || !file.size) throw new Error(t('请选择不超过 140 MB 的 PDF。', 'Choose a PDF of up to 140 MB.'));
       await open(await digest(await file.arrayBuffer()), file);
       notify(t('批次已导入。', 'Batch imported.'));

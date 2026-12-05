@@ -48,7 +48,7 @@ export function moveTargets(page: Page, placements: ReadonlyMap<string,InkPlacem
     const label=ink?.label, r=label?.bounds;
     const labelBounds=r && {x:r.x/PAPER_WIDTH,y:r.y/inkHeight,x2:r.x2/PAPER_WIDTH,y2:r.y2/inkHeight};
     const sourceStroke=(!!m.sourceBox || Object.hasOwn(m,'labelLocation') || !!m.excerpt) &&
-      (m.kind==='underline' || m.kind==='caret' || m.kind==='refine' || m.kind==='strike');
+      (m.kind==='underline' || m.kind==='caret' || m.kind==='refine' || m.kind==='praise' || m.kind==='strike');
     if (ink ? ink.stroke.length > 0 : !needsInkLayout(m) && (m.kind !== 'note' || !!m.label.trim())) {
       const stroke=ink?.stroke;
       const bounds=stroke?.length ? {

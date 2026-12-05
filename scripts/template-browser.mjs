@@ -199,6 +199,10 @@ async function upload(page, title, bytes, method = 'click') {
   if (method === 'keyboard') await activateByKeyboard(page, importer);
   else if (method === 'tap') await importer.tap();
   else await importer.click();
+  const choosePdf = button(page.getByRole('dialog'), '选择 PDF');
+  if (method === 'keyboard') await activateByKeyboard(page, choosePdf);
+  else if (method === 'tap') await choosePdf.tap();
+  else await choosePdf.click();
   await (await chooser).setFiles({name: title + '.pdf', mimeType: 'application/pdf', buffer: bytes});
   await activeBatch(page, title);
   await page.locator('.paper-loading').waitFor({state: 'detached'});
@@ -250,6 +254,7 @@ async function configure(page, model, testConnection = false, entry = page, effo
   const configureButton = button(entry, entry === page ? '网站设置' : '配置 AI 助手');
   await configureButton.click();
   await field(page, '个人项目 Key').fill(mockKey);
+  await field(page,'在此浏览器记住 Key').uncheck();
   await field(page, 'OpenAI 模型 ID').fill(model);
   if (effort) await field(page, '推理强度').selectOption(effort);
   if (speed) await field(page, '服务速度').selectOption(speed);
@@ -263,7 +268,7 @@ async function configure(page, model, testConnection = false, entry = page, effo
     await button(page, '测试连接').click();
     await page.getByText(/已连接，可访问此模型/).waitFor();
   }
-  await button(page, '在本标签页启用').click();
+  await button(page, '启用连接').click();
 }
 
 const draftSend = (page) => button(page, '起草任务模板');
@@ -1001,7 +1006,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.deepEqual(await effort.locator('option').evaluateAll(options => options.map(o => o.value)), ['low','medium','high','xhigh','max']);
     await effort.selectOption('max');
     await field(page,'服务速度').selectOption('ultrafast');
-    await button(page, '在本标签页启用').click();
+    await button(page, '启用连接').click();
     await button(page, '开始 AI 批阅').click();
     await approvePage({format:'essay_feedback',status:400,rejectedParam:'service_tier'});
     await page.getByText(/OpenAI HTTP 400.*超快/).first().waitFor();
@@ -1081,7 +1086,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.equal(await effort.inputValue(), 'max');
     assert.equal(await field(page,'服务速度').inputValue(), 'ultrafast');
     await field(page, '个人项目 Key').fill(mockKey);
-    await button(page, '在本标签页启用').click();
+    await button(page, '启用连接').click();
     await button(page, '任务与模板').click();
     await mode().check();
     await button(page, '使用练习用 25 分细则').click();

@@ -3,7 +3,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { DocumentView, Manifest, Page } from './types';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { PDFDocument, PrintScaling, rgb, StandardFonts } from 'pdf-lib';
+import { PDFBool, PDFDocument, PDFName, PrintScaling, rgb, StandardFonts } from 'pdf-lib';
 import { displayAngle, displaySize, MAX_MB, MAX_PAGES, validatePrivacyMasks } from './model.ts';
 import { drawInk } from './ink.ts';
 import { ensureInkFont, hasChineseInk } from './inkFontLoader.ts';
@@ -15,6 +15,7 @@ const absolute = (p: string) => new URL(import.meta.env.BASE_URL + p, window.loc
 const eq = (a: number, b: number) => Math.abs(a - b) < 0.015;
 const normalized = (n: number) => Math.round(n * 10000) / 10000;
 
+export const CAMERA_SCAN_KEY = PDFName.of('GradingWorkbenchCameraScan');
 export async function inspectPDF(blob: Blob): Promise<DocumentView> {
   if (!(blob?.size > 0) || blob.size > MAX_MB * 1024 * 1024)
     throw new Error(t(`请选择不超过 ${MAX_MB} MB 的 PDF。`, `Choose a PDF of up to ${MAX_MB} MB.`));
@@ -56,6 +57,7 @@ export async function inspectPDF(blob: Blob): Promise<DocumentView> {
       updateMetadata: false,
     }).catch(() => null);
     const raw = geometry?.getPages();
+    const cameraScan = geometry?.catalog.get(CAMERA_SCAN_KEY) === PDFBool.True;
     const infos = [];
     for (let i = 0; i < pdf.numPages; i++) {
       const p = await pdf.getPage(i + 1),
@@ -66,6 +68,7 @@ export async function inspectPDF(blob: Blob): Promise<DocumentView> {
       if (![view.width, view.height].every((n) => Number.isFinite(n) && n >= 60 && n <= 2000))
         throw new Error(t(`第 ${i + 1} 页纸面尺寸异常，无法安全画批注。`, `Page ${i + 1} has invalid dimensions for annotations.`));
       const printSafe =
+        !cameraScan &&
         !!media &&
         !!crop &&
         eq(p.userUnit, 1) &&
@@ -86,7 +89,7 @@ export async function inspectPDF(blob: Blob): Promise<DocumentView> {
         printSafe,
       });
     }
-    return { id, pdf, infos, dispose: () => task.destroy().catch(() => {}) };
+    return { id, pdf, infos, cameraScan, dispose: () => task.destroy().catch(() => {}) };
   } catch (err) {
     task.destroy().catch(() => {});
     throw err;

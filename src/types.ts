@@ -167,6 +167,7 @@ export interface Fixture {
   reasons: string[];
 }
 export interface DocumentView {
+  cameraScan?: boolean;
   id: string;
   pdf: PDFDocumentProxy;
   infos: PageGeometry[];

@@ -561,7 +561,7 @@ test('positions are measured in whole-page coordinates; masked, ungrounded and d
 });
 
 test('the scored and unscored provider requests produce the same grounded inline operations', async () => {
-  const transcript = 'We hope visit the gallery.\nThe the guide arrive early.\nShe gave a nice explanation.';
+  const transcript = 'We hope visit the gallery.\nThe the guide arrive early.\nShe gave a nice explanation.\nA hush fell over the room.';
   const row = (line, edit, quote, substitution, context, left, right, gapX = null) => ({
     source:'student', line, edit, quote, context, substitution, gapX, certain:true, left, right,
     top:line * .1, bottom:line * .1 + .02, reason:'原句有据，可对照原稿。',
@@ -571,21 +571,24 @@ test('the scored and unscored provider requests produce the same grounded inline
     row(2,'delete','the','','the guide',.16,.21),
     row(2,'replace','arrive','arrives','guide arrive early',.37,.47),
     row(3,'optional','nice','clear','a nice explanation',.30,.36),
+    row(4,'praise','A hush fell over the room','','A hush fell over the room.',.12,.56),
   ];
   for (const scoringEnabled of [true,false]) {
     const review = await gradePage('unit-only',{...req,setup:{...req.setup,scoringEnabled}},
       'data:image/jpeg;base64,QQ==', { fetcher: async (_, init) => {
         const body = JSON.parse(init.body);
         const fields = body.text.format.schema.properties.corrections.items;
-        assert.deepEqual(fields.properties.edit.enum,['replace','delete','insert-before','insert-after','optional']);
+        assert.deepEqual(fields.properties.edit.enum,['replace','delete','insert-before','insert-after','optional','praise']);
         for (const field of ['edit','context','gapX']) assert.ok(fields.required.includes(field));
         assert.match(body.instructions,/no target count/i);
         assert.match(body.instructions,/Exclude optional refinements and doubtful readings from deductions|Do not score/);
         return response({...input,transcript,corrections});
       }});
     const marks = review.ink.map(i => i.mark);
-    assert.deepEqual(marks.map(m=>m.kind),['caret','strike','underline','refine']);
-    assert.deepEqual(marks.map(m=>m.label),['to','','arrives','clear']);
+    assert.deepEqual(marks.map(m=>m.kind),['caret','strike','underline','refine','praise']);
+    assert.deepEqual(marks.map(m=>m.label),['to','','arrives','clear','']);
+    assert.equal(marks[4].excerpt, 'A hush fell over the room');
+    assert.match(marks[4].note,/好词好句/);
     assert.deepEqual([marks[0].x,marks[0].x2,marks[0].y,marks[0].y2],[.209,.209,.1+.02,.1+.02]);
     assert.deepEqual(marks[0].sourceBox,{x:.14,x2:.2,y:.1,y2:.1+.02});
     assert.equal(marks[1].y,(.2+.2+.02)/2);

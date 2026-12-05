@@ -426,3 +426,17 @@ test('moving an adopted proofreading stroke leaves the model label and source wo
   const strike={...mark('delete',proofWord,'strike',''),y:.415,y2:.415};
   assertCross(layout(surface,page(strike)).get(strike.id).stroke,strike);
 });
+
+test('praise draws a wave under the quoted ink and respects privacy masks', () => {
+  const source = box(.25,.34,.56,.37), surface = raster([source]);
+  const m = {...mark('praise-1',source,'praise',''), labelLocation:null};
+  const wave = layout(surface,page(m)).get(m.id);
+  const baseline = m.y * PAPER_WIDTH * surface.height / surface.width;
+  assert.equal(wave.label,null);
+  assert.equal(wave.stroke[0].x,m.x*PAPER_WIDTH);
+  assert.equal(wave.stroke.at(-1).x,m.x2*PAPER_WIDTH);
+  assert.ok(wave.stroke.some(p => p.y < baseline-.5) && wave.stroke.some(p => p.y > baseline+.5));
+  const masked = layout(surface,{...page(m),privacyMasks:[source]}).get(m.id);
+  assert.ok(masked.privacyBlocked);
+  assert.deepEqual(masked.stroke,[]);
+});

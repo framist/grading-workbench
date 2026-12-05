@@ -3,6 +3,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {PDFDocument} from 'pdf-lib';
 import {batchData, configure, mockTransport, practicePages, upload} from './template-browser.mjs';
+import {placeInk} from './desk-layout.mjs';
 import {canvasInkOverDark, canvasLabelInk, pdfLabelInk} from './label-pixels.mjs';
 import {practiceScoreField} from './score-pixels.mjs';
 import {expectErrorNotification} from './notifications-browser.mjs';
@@ -210,13 +211,8 @@ export async function verifyDrag({browser,origin,root,output}) {
     assert.deepEqual(changed.runs,initial.runs);
     assert.deepEqual(changed.pages[0].aid,original.aid);
 
-    await button(page,'按纸面坐标落笔').click();
-    const form=page.getByRole('dialog');
-    await field(form,'坐标批注工具').selectOption('note');
-    for (const [name,value] of [['起点横向 %',11],['起点纵向 %',27],['终点横向 %',26],['终点纵向 %',31]])
-      await field(form,name).fill(String(value));
-    await field(form,'坐标批注文字').fill('Check 核对');
-    await button(form,'添加到当前页').click();
+    await placeInk(page,'文字',[11,27],[26,31],'Check 核对');
+    await button(page,'选择').click();
     const note=paper.locator('.ink-move-target[data-kind="mark"]');
     await note.waitFor();
     const beforeNote=(await state()).pages[0].marks.find(m=>m.kind==='note');

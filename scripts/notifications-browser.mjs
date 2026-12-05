@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { PDFDocument } from 'pdf-lib';
-import { activeBatch } from './desk-layout.mjs';
+import { activeBatch, switchScreen } from './desk-layout.mjs';
 
 export async function expectErrorNotification(page, message) {
   await Promise.all([
@@ -68,15 +68,14 @@ export async function verifyNotifications({browser,root}) {
       await notice.waitFor({state:'hidden',timeout:1000});
 
       // An error raised by an open dialog must remain above its backdrop and be dismissible there.
-      await button('按纸面坐标落笔').click();
-      const dialog=page.getByRole('dialog',{name:'按纸面坐标落笔'});
-      await dialog.getByLabel('坐标批注工具').selectOption('underline');
-      await dialog.getByLabel('终点横向 %').fill(await dialog.getByLabel('起点横向 %').inputValue());
-      await dialog.getByLabel('终点纵向 %').fill(await dialog.getByLabel('起点纵向 %').inputValue());
-      const submit=dialog.getByRole('button',{name:'添加到当前页'});
+      if (mobile) await switchScreen(page,'批次目录');
+      await button('上传新批次').click();
+      const dialog=page.getByRole('dialog',{name:'上传新批次'});
       const showError=async () => {
-        await submit.click();
-        await expectErrorNotification(page,'起点和终点太近，请拉开纸面坐标。');
+        await page.locator('input[type=file]').setInputFiles({
+          name:'invalid.pdf',mimeType:'application/pdf',buffer:Buffer.from('invalid')
+        });
+        await expectErrorNotification(page,'这不是有效的 PDF 文件。');
       };
       await showError();
       if (mobile) {

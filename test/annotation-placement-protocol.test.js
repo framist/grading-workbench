@@ -111,7 +111,7 @@ test('the requested review mode controls both actual API schema and instructions
         }
         assert.deepEqual(writing.properties.edit.enum,['replace','insert-before','insert-after','optional']);
         assert.equal(new RegExp(writing.properties.substitution.pattern).test(''),false);
-        assert.deepEqual(symbol.properties.edit.enum,['delete','optional']);
+        assert.deepEqual(symbol.properties.edit.enum,['delete','optional','praise']);
         assert.deepEqual(symbol.properties.substitution.enum,['']);
         assert.equal(symbol.properties.labelLocation.type,'null');
         const location = writing.properties.labelLocation;

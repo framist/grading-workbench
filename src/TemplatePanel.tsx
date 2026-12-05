@@ -179,7 +179,7 @@ function TemplateEditor({
     const p = batch.pages[i];
     return analyzeScan(
       await sampleScan(doc.pdf, p, signal),
-      { ...displaySize(p), printSafe: p.meta.printSafe, photo: batch.kind === 'photo' },
+      { ...displaySize(p), printSafe: p.meta.printSafe, photo: batch.kind === 'photo' || doc.cameraScan },
       { baselineSize: displaySize(batch.pages[0]) },
     );
   }

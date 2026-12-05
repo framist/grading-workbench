@@ -11,6 +11,7 @@ function editKind(mark:Mark) {
   switch (mark.kind) {
     case 'underline': return 'replace';
     case 'refine': return 'optional';
+    case 'praise': return 'praise';
     case 'strike': return 'delete';
     case 'caret': return mark.x < mark.sourceBox!.x ? 'insert-before' : 'insert-after';
     default: throw invalid();

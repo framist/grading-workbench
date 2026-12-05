@@ -20,7 +20,7 @@ export async function verifyRangeGestures({ browser, origin, root, output }) {
     await button('确认任务、细则与模板').click();
     await button('网站设置').click();
     await page.getByLabel('个人项目 Key').fill('local-ui-test');
-    await button('在本标签页启用').click();
+    await button('启用连接').click();
     await button('开始 AI 批阅').click();
     const picker = page.getByRole('group', { name: '批阅页码' });
     const check = n => picker.getByRole('checkbox', { name: '选择第 ' + n + ' 页', exact: true });

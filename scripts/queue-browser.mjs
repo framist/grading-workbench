@@ -192,7 +192,7 @@ async function openConnectedDemo(page,root,settings) {
     await page.getByLabel('推理强度',{exact:true}).selectOption(settings.effort);
     await page.getByLabel('服务速度',{exact:true}).selectOption(settings.speed);
   }
-  await button(page,'在本标签页启用').click();
+  await button(page,'启用连接').click();
 }
 
 export async function verifyStreamQueue({browser, root, origin, output, setStreamRoute}) {
@@ -539,7 +539,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await button(page,'网站设置').click();
     await page.getByRole('combobox',{name:'改词排版',exact:true}).selectOption('frontend');
     await page.getByLabel('服务速度',{exact:true}).selectOption(nextSettings.speed);
-    await button(page,'在本标签页启用').click();
+    await button(page,'启用连接').click();
     await button(page,/^(处理本页|查看本页建议)$/).click();
     assert.deepEqual([...mock.calls].sort(),[0,1]);
     a.res.write(sse('response.output_text.delta',{delta:'A'.repeat(32)}));
@@ -630,7 +630,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await button(page,'关闭').click();
     await button(page,'网站设置').click();
     await page.getByLabel('推理强度',{exact:true}).selectOption('max');
-    await button(page,'在本标签页启用').click();
+    await button(page,'启用连接').click();
     await button(page,/^(处理本页|查看本页建议)$/).click();
     const cancelled = await savedRound(8,['cancelled','cancelled','cancelled']);
     assert.ok(cancelled.every(run => !run.result && !run.usage));
@@ -658,7 +658,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     assert.equal(await page.getByLabel('服务速度',{exact:true}).inputValue(),nextSettings.speed);
     await page.getByRole('slider',{name:'AI 批注复核轮数'}).press('Home');
   await page.getByLabel('个人项目 Key').fill(fakeKey);
-    await button(page,'在本标签页启用').click();
+    await button(page,'启用连接').click();
     await choose(page,[0,1]);
     assert.equal(await limit().inputValue(),'2');
     assert.equal(mock.calls.length,9);

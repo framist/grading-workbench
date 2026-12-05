@@ -94,6 +94,7 @@ interface ReviewProps {
 export const ICONS = {
   select: MousePointer2,
   underline: Underline,
+  praise: createLucideIcon('PraiseWave', [['path', { d: 'M2 15q2.5-6 5 0t5 0t5 0t5 0', key: 'wave' }]]),
   refine: createLucideIcon('DashedUnderline', [
     ['path', { d: 'M6 4v5a6 6 0 0 0 12 0V4M3 20h4m3 0h4m3 0h4', key: 'line' }],
   ]),
@@ -293,7 +294,7 @@ export function Paper({
   const surface = surfacePage?.doc === doc && surfacePage.index === p.sourceIndex && surfacePage.angle === p.angle
     ? surfacePage.surface : null;
   const needsChinese = hasChineseInk(p.marks);
-  const needsSurface = p.marks.some(needsInkLayout) || tool === 'caret' || tool === 'refine';
+  const needsSurface = p.marks.some(needsInkLayout) || tool === 'caret' || tool === 'refine' || tool === 'praise';
   useEffect(() => {
     let active = true,
       task: RenderTask | undefined;
@@ -559,7 +560,7 @@ export function Paper({
                   : t('移动','Move ')+(mark ? toolLabel(mark.kind) : '')+t('批注',' annotation');
             // Leave whitespace inside a large circle or beside a diagonal line available for touch scrolling.
             const outline = target.kind==='mark' && mark && x2-x>.12 && y2-y>.07
-              ? mark.kind==='circle' ? 'circle' : mark.kind==='strike' ? 'cross' : ['underline','refine'].includes(mark.kind) ? 'line' : null : null;
+              ? mark.kind==='circle' ? 'circle' : mark.kind==='strike' ? 'cross' : ['underline','refine','praise'].includes(mark.kind) ? 'line' : null : null;
             return <button type="button" key={target.kind+':'+target.id} className="ink-move-target"
               data-kind={target.kind} data-mark-id={target.id}
               data-outline={outline ?? undefined} data-selected={target.id && target.id===selected ? true : undefined}

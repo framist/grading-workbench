@@ -119,19 +119,28 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     assert.equal(await field('Service speed').inputValue(),'ultrafast');
     await field('OpenAI model ID').fill('school-local-model');
 
-    // The key only takes effect on explicit enable and disappears after reloading.
+    // A saved key survives reload by default. Disconnection removes it from the browser.
+    assert.ok(await field('Remember key in this browser').isChecked());
     await field('Project API key').fill(testKey);
-    await button('Enable in this tab').click();
+    await button('Enable connection').click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
+    await page.reload();
     await button('Site settings').click();
     assert.equal(await field('Project API key').inputValue(),testKey);
     await field('Project API key').fill('');
-    assert.equal(await button('Enable in this tab').isDisabled(),true);
+    assert.equal(await button('Enable connection').isDisabled(),true);
     await button('Disconnect and clear key').click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
+    await page.reload();
     await button('Site settings').click();
     assert.equal(await field('Project API key').inputValue(),'');
     assert.equal(await button('Disconnect and clear key').count(),0);
     await field('Project API key').fill(testKey);
-    await button('Enable in this tab').click();
+    await button('Enable connection').click();
+    await button('Site settings').click();
+    await field('Remember key in this browser').uncheck();
+    await button('Enable connection').click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
     const savedSettings = await page.evaluate(async () => {
       const db = await new Promise((resolve,reject) => {
         const open = indexedDB.open('essay-grader-v1');
@@ -150,6 +159,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.reload();
     await button('Site settings').click();
     assert.equal(await field('Project API key').inputValue(),'');
+    assert.equal(await field('Remember key in this browser').isChecked(),false);
     assert.equal(await field('OpenAI model ID').inputValue(),'school-local-model');
     assert.ok(!await page.evaluate(key=>JSON.stringify(localStorage).includes(key)||JSON.stringify(sessionStorage).includes(key),testKey));
     await field('Website language').selectOption('zh');
@@ -161,7 +171,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await button('开始 AI 批阅').click();
     await page.getByRole('dialog',{name:'配置 AI 助手'}).waitFor();
     assert.equal(await field('网站语言').count(),0);
-    assert.equal(await button('在本标签页启用').isDisabled(),true);
+    assert.equal(await button('启用连接').isDisabled(),true);
     assert.deepEqual(external,[]);
   } finally { await page.close(); }
 }

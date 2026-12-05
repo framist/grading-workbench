@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { activeBatch } from './desk-layout.mjs';
+import { activeBatch, placeInk } from './desk-layout.mjs';
 
 export async function verifyProofreadingTools({ browser, root, output }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
@@ -21,26 +21,11 @@ export async function verifyProofreadingTools({ browser, root, output }) {
     await page.getByLabel('落在纸上的文字').fill('to');
     await button('编辑插入号批注').waitFor();
 
-    // The coordinate dialog is the keyboard alternative to dragging on the paper.
-    async function place(kind, start, end, label) {
-      await button('按纸面坐标落笔').click();
-      const form = page.getByRole('dialog');
-      await form.getByLabel('坐标批注工具').selectOption(kind);
-      await form.getByLabel('起点横向 %').fill(String(start[0]));
-      await form.getByLabel('起点纵向 %').fill(String(start[1]));
-      if (end) {
-        await form.getByLabel('终点横向 %').fill(String(end[0]));
-        await form.getByLabel('终点纵向 %').fill(String(end[1]));
-      } else {
-        assert.equal(await form.getByLabel('终点横向 %').count(), 0);
-      }
-      if (label) await form.getByLabel('坐标批注文字').fill(label);
-      await form.getByRole('button', { name: '添加到当前页' }).click();
-    }
-    await place('underline', [50.5, 57], [58.5, 57], 'finished');
-    await place('refine', [35, 59.5], [42.5, 59.5], 'across');
+    const place = (...args) => placeInk(page, ...args);
+    await place('下划线', [50.5, 57], [58.5, 57], 'finished');
+    await place('润色虚线', [35, 59.5], [42.5, 59.5], 'across');
     // Exercise the deletion gesture in the blank margin without changing a student's word.
-    await place('strike', [70, 95.5], [74, 95.5]);
+    await place('删除号', [70, 95.5], [74, 95.5]);
     const row = button('编辑删除号批注');
     assert.equal(await row.getAttribute('aria-expanded'), 'true');
     await button('删除标记').click();
@@ -49,13 +34,14 @@ export async function verifyProofreadingTools({ browser, root, output }) {
     await row.waitFor();
     await page.keyboard.press('Control+z');
     assert.equal(await row.count(), 0);
-    await place('caret', [70, 95.5], null, 'test');
+    await place('插入号', [70, 95.5], null, 'test');
     await button('删除标记').click();
+    await place('好词好句波浪线', [45, 70], [55, 70]);
     await page.getByText('已保存到本机',{exact:true}).waitFor();
     await page.reload();
     await paper.waitFor();
-    for (const name of ['插入号', '下划线', '润色虚线']) await button('编辑' + name + '批注').waitFor();
-    assert.equal(await page.locator('.mark-card').count(), 3);
+    for (const name of ['插入号', '下划线', '润色虚线', '好词好句波浪线']) await button('编辑' + name + '批注').waitFor();
+    assert.equal(await page.locator('.mark-card').count(), 4);
     await tool('选择').click();
     // These three dense lines place their words in the margin. Click real painted pixels,
     // not a guessed CSS label position, and verify the corresponding edit card opens.

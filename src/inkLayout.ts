@@ -17,7 +17,7 @@ export const PROOF_FONT = inkFont(10);
 
 type PaperMark = Pick<Mark, 'id' | 'kind' | 'label' | keyof Region> & Partial<Pick<Mark, 'sourceBox' | 'excerpt' | 'labelLocation' | 'localLabelFontSize' | 'teacherLabel' | 'teacherStrokeOffset'>>;
 export function needsInkLayout(mark: PaperMark) {
-  return mark.kind === 'caret' || mark.kind === 'refine' ||
+  return mark.kind === 'caret' || mark.kind === 'refine' || mark.kind === 'praise' ||
     (mark.kind === 'underline' && Boolean(mark.label || mark.sourceBox || mark.excerpt)) ||
     (mark.kind === 'strike' && Boolean(mark.sourceBox || mark.excerpt || Object.hasOwn(mark,'labelLocation')));
 }
@@ -72,6 +72,17 @@ export function deletionCross(mark: Region, height: number) {
   const rx = Math.max(2.5, (box.x2 - box.x) / 2);
   const ry = Math.max(Math.min(rx, 3.5), (box.y2 - box.y) / 2);
   return [{x:cx-rx,y:cy-ry},{x:cx+rx,y:cy+ry},{x:cx-rx,y:cy+ry},{x:cx+rx,y:cy-ry}];
+}
+function praiseWave(mark: Region, height: number) {
+  const x = mark.x * PAPER_WIDTH, y = mark.y * height;
+  const dx = mark.x2 * PAPER_WIDTH - x, dy = mark.y2 * height - y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1) return [];
+  const cycles = Math.max(1, Math.round(length / 6));
+  return Array.from({ length: cycles * 8 + 1 }, (_, i) => {
+    const t = i / (cycles * 8), offset = Math.sin(i * Math.PI / 4) * Math.min(1.15, length / 5);
+    return { x: x + t * dx - offset * dy / length, y: y + t * dy + offset * dx / length };
+  });
 }
 // Include portions of a hand-drawn mark which extend beyond its stored endpoints.
 function symbolBounds(mark: PaperMark, height: number) {
@@ -135,6 +146,20 @@ export function layoutProofInk(
   // AI layout is literal. It has first claim on its requested positions; other AI
   // labels may overlap by design. Optical verification concerns the original word only.
   for (const [i,mark] of marks.entries()) {
+    if (mark.kind === 'praise') {
+      const placed: InkPlacement = { stroke: [], dashed: false, label: null };
+      result.set(mark.id, placed);
+      const points = praiseWave(mark, height);
+      if (!points.length || (mark.sourceBox && surface.coverage(mark.sourceBox) < .001)) continue;
+      const bounds = expand(envelope(points), .75);
+      if (masks.some(mask => intersects(mask, targets[i]) || intersects(mask, bounds))) {
+        placed.privacyBlocked = true;
+      } else {
+        placed.stroke = points;
+        reserved.push(bounds);
+      }
+      continue;
+    }
     if (!needsInkLayout(mark) || !Object.hasOwn(mark,'labelLocation')) continue;
     const placed: InkPlacement = {stroke:[], dashed:mark.kind === 'refine', label:null};
     result.set(mark.id,placed);

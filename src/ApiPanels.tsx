@@ -15,6 +15,7 @@ import { messageOf, type Batch, type DocumentView } from './types';
 
 export interface ApiConfig {
   key: string;
+  rememberKey: boolean;
   model: string;
   reasoningEffort: ReasoningEffort;
   serviceSpeed: ServiceSpeed;
@@ -60,6 +61,7 @@ export function ConnectionPanel({config, ...actions}: ConnectionActions & {confi
 
 function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}: ConnectionActions & {config: ApiConfig}) {
   const [key, setKey] = useState(config.key);
+  const [rememberKey, setRememberKey] = useState(config.rememberKey);
   const [model, setModel] = useState(config.model);
   const [effort, setEffort] = useState(config.reasoningEffort);
   const [speed, setSpeed] = useState(config.serviceSpeed);
@@ -122,7 +124,7 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
       aria-busy={saving}
       onSubmit={(e) => {
         e.preventDefault();
-        if (canSave) void save(() => onSave({ key: key.trim(), model: model.trim(), reasoningEffort: effort, serviceSpeed: speed }));
+        if (canSave) void save(() => onSave({ key: key.trim(), rememberKey, model: model.trim(), reasoningEffort: effort, serviceSpeed: speed }));
       }}
     >
       <label className="reason-label">
@@ -147,9 +149,10 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
           {t('Key 中含有空格，请重新粘贴。', 'The key contains spaces. Paste it again.')}
         </p>
       )}
-      <p className="assist-hint" id="key-memory">
-        {t('刷新或关闭此标签页后需重新填写。', 'Enter the key again after refreshing or closing this tab.')}
-      </p>
+      <label className="assist-check" id="key-memory">
+        <input type="checkbox" checked={rememberKey} onChange={e => setRememberKey(e.currentTarget.checked)} />
+        {t('在此浏览器记住 Key', 'Remember key in this browser')}
+      </label>
       <label className="reason-label">
         {t('OpenAI 模型 ID', 'OpenAI model ID')}
         <input
@@ -227,12 +230,12 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
       {missingConfig && <p id="connection-hint" className="assist-hint action-hint"><span className="marker-text">{missingConfig}</span></p>}
       <footer className="assist-actions">
         {config.key && (
-          <button className="outline" type="button" disabled={saving} onClick={() => void save(() => onClear({...config, key:''}))}>
+          <button className="outline" type="button" disabled={saving} onClick={() => void save(() => onClear({...config, rememberKey, key:''}))}>
             {t('断开并清除 Key', 'Disconnect and clear key')}
           </button>
         )}
         <button className="primary" disabled={saving || !canSave} aria-describedby={missingConfig ? 'connection-hint' : undefined}>
-          {saving ? t('保存中…', 'Saving…') : saveWithoutKey ? t('保存模型设置', 'Save model settings') : t('在本标签页启用', 'Enable in this tab')}
+          {saving ? t('保存中…', 'Saving…') : saveWithoutKey ? t('保存模型设置', 'Save model settings') : t('启用连接', 'Enable connection')}
         </button>
       </footer>
     </form>

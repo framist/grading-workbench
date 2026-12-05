@@ -522,6 +522,7 @@ try {
   browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
   const root=origin+prefix;
   const cases = {
+    photo: async () => (await import('./photo-browser.mjs')).verifyPhotoImport({browser,root,output}),
     appearance: () => verifyAppearance(browser,root),
     sidebars: () => verifySidebarWidths(browser,root),
     notifications: () => verifyNotifications({browser,root}),

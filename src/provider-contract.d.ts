@@ -69,7 +69,7 @@ export interface ScanReport {
 }
 export interface Mark extends Region {
   id: string;
-  kind: 'underline' | 'strike' | 'circle' | 'note' | 'comment' | 'caret' | 'refine';
+  kind: 'underline' | 'strike' | 'circle' | 'note' | 'comment' | 'caret' | 'refine' | 'praise';
   /** Verified bounds of the original word(s), in the displayed page orientation. */
   sourceBox?: Region;
   /** Writable box on the oriented page. Null omits the paper label. Absent uses local layout. */
