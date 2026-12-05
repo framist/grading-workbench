@@ -34,6 +34,7 @@
 
 「网站设置」可切换中文或 English，并保存模型、推理强度、服务速度和默认并行页数。题干、学生原文和已有模型意见保留原文。
 
+- **站点额度。** 在接有批阅服务的站点，第一次用 AI 时可输入管理员发放的卡密。网站设置显示美元可用余额和正在处理的预留金额。起草、初评和每轮复核分别预留并按回执结算。无法核实用量时退回预留，该笔可能产生的费用由站点承担。教师也可切换到个人 Key，由自己的 OpenAI 项目计费。手工批阅、离线演示和导出均可直接使用。
 - **整页批注复核。** 「AI 批注复核轮数」默认 1，可选 0–3。在线批阅生成批注后，每轮把当前批注画回整页，再盖上本页的隐私遮挡并发给模型。模型可对齐符号、调整 AI 排版的改词位置或字号、移除重复建议。无修改时提前结束；设为 0 或本页没有批注时跳过复核。每次复核单独计费，可在模型批阅记录中查看回执。复核中途出错时保留最近一次有效建议供教师决定。
 - **模型。** 默认使用 GPT-6.2 Sol（`gpt-6.2-sol`），也可填写自己的 OpenAI 模型 ID。「测试连接」只查询模型是否可见。Sol 提供五档推理强度 `low`、`medium`、`high`、`xhigh`、`max`，以及标准（Standard）、快速（Fast）、超快（Ultrafast）三档服务速度。默认是 `medium` 和标准。模板起草和在线批阅共用这些设置，服务层可用性取决于项目权限。
 - **队列。** 默认一次处理 1 页，最多同时 8 页，可在运行中调整。调低并行数后，已发送的页继续完成。输入计数以 API 提供的数据为准。接收时显示的输出量与速率按已到达的可见文本估算，最终以回执为准。
@@ -44,7 +45,7 @@
 
 原始文件、教师决定和模型记录保存在此浏览器、此站点的 IndexedDB 中。刷新可继续工作，同一份上传文件可按内容恢复。重置内置批次或删除自建批次会清除对应的本机工作副本。清除站点数据会清除全部本机记录。个人项目 Key 默认保存在当前浏览器。取消「在此浏览器记住 Key」并保存后，只在当前标签页使用；「断开并清除 Key」会移除本机保存的 Key。
 
-预览、选页和刷新都在本机进行。主动起草或批阅时，浏览器直连 OpenAI，发送所选材料，使用 `store: false`，不自动重试。整页遮挡只作用于发送副本。模型回包和教师采用的内容分开记录。[OpenAI 数据控制](https://platform.openai.com/docs/guides/your-data)
+预览、选页和刷新都在本机进行。教师主动发送后，个人 Key 模式由浏览器直连 OpenAI，站点额度模式由同源服务将材料转交 OpenAI 计数并起草或批阅。生成请求使用 `store: false`，两种模式均不会自动重试。整页遮挡作用于发送副本，包括复核时发出的批注图。站点服务只保留核账用的编号、用量和金额。模型回包和教师采用的内容分开记录。[OpenAI 数据控制](https://platform.openai.com/docs/guides/your-data)
 
 五页合成演示由项目脚本生成，题文、作答和笔迹均为虚构。另有一张此前公开、已遮盖身份的早期原稿照片，保留 3∶4 比例，原纸尺寸、原始满分与细则待核。[合成样卷生成脚本](scripts/demo.py) · [打开早期案例](https://framist.github.io/grading-workbench/?batch=early)
 
@@ -58,6 +59,42 @@
 npm ci
 npm run dev
 ```
+
+### 站点额度服务
+
+使用 Rust 1.92 或以上版本及对应平台的 C 编译器。服务只监听环回地址，默认使用 `.grading-data/credits.sqlite3`。管理员可以从同一可执行文件发卡、查看余额和流水、停用卡密。发卡命令的第二列是只显示一次的卡密。
+
+```sh
+cargo build --locked --manifest-path server/Cargo.toml
+cargo run --locked --manifest-path server/Cargo.toml -- cards issue --count 1 --usd 1
+cargo run --locked --manifest-path server/Cargo.toml -- cards show <卡号>
+cargo run --locked --manifest-path server/Cargo.toml -- cards history <卡号>
+cargo run --locked --manifest-path server/Cargo.toml -- cards disable <卡号>
+```
+
+本地接入时设置 `GRADING_API_TARGET=http://127.0.0.1:8787`，Vite 将同源 `/api` 转发给 Rust 服务。服务的 `--origin` 应与浏览器使用的完整来源一致，默认是 `http://127.0.0.1:5173`。使用模拟上游时给 `serve` 传入 `--mock-upstream http://127.0.0.1:<端口>`。真实上游使用服务进程环境内的 `OPENAI_API_KEY`。
+
+自动验收会各自启动临时数据库、Rust 服务和模拟上游。构建 Rust 和前端后，将 `GRADING_SERVER_BIN` 设为已构建的可执行文件路径，再运行以下命令。
+
+```sh
+cargo test --locked --manifest-path server/Cargo.toml
+npm run build
+node scripts/managed-api-check.mjs
+node scripts/managed-browser.mjs
+```
+
+### 生产站点与卡密管理
+
+正式站点在 HTTPS 虚拟主机中包含 [Nginx 同源接口配置](server/deploy/nginx-api.conf)，将 `/api/` 转发到本机 `127.0.0.1:8787`，并逐段转发批阅事件。使用 [systemd 服务配置](server/deploy/grading-workbench.service)，以系统用户 `grading-workbench` 运行 `/opt/grading-workbench/current/grading-server`。服务进程从仅 root 可读的 `/etc/grading-workbench/api.env` 读取 `OPENAI_API_KEY`。卡密、会话和余额存放于 `/var/lib/grading-workbench/credits.sqlite3`，应用发布通过更新二进制和网页的版本链接完成。
+
+SSH 登录 ECS 后，运行以下命令可生成 10 张面值各 5 美元的卡密。每行第一列是卡号，第二列是只输出一次的卡密。将第二列交给教师，第一列用于查账或停卡。
+
+```sh
+sudo -u grading-workbench -- /opt/grading-workbench/current/grading-server \
+  --db /var/lib/grading-workbench/credits.sqlite3 cards issue --count 10 --usd 5
+```
+
+用同样的命令前缀运行 `cards show 卡号` 查询余额，`cards history 卡号` 查询流水，或 `cards disable 卡号` 停用卡密。
 
 <details>
 <summary>构建、浏览器回归与 PDF 几何验证</summary>

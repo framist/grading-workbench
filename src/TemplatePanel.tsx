@@ -25,7 +25,8 @@ import {
   type SetupInput,
   type Usage,
 } from './types';
-import { RequestSettingsPreview } from './ApiPanels';
+import { CreditBalanceLabel, RequestSettingsPreview } from './ApiPanels';
+import { SiteCreditError, type CreditBalance } from './siteCredits';
 import type { ReasoningEffort, ServiceSpeed } from './responses';
 import './template.css';
 
@@ -59,6 +60,8 @@ export interface TemplatePanelProps {
   reasoningEffort: ReasoningEffort;
   serviceSpeed: ServiceSpeed;
   connected: boolean;
+  creditBalance?: CreditBalance;
+  siteCredits: boolean;
   connectionVersion: number;
   onChangeMasks(index: number, masks: Region[]): boolean;
   onConnect(): void;
@@ -103,6 +106,8 @@ function TemplateEditor({
   reasoningEffort,
   serviceSpeed,
   connected,
+  creditBalance,
+  siteCredits,
   connectionVersion,
   onChangeMasks,
   onConnect,
@@ -245,7 +250,9 @@ function TemplateEditor({
     : plan.blank ? t('请换一张有内容的参考页，或只用教师资料起草。', 'Choose a reference page with content or draft from teacher materials only.')
     : scanError && !scans[sourceIndex] ? t('参考页检查未完成，请更换来源页，或只用教师资料起草。', 'The reference page could not be checked. Choose another page or use teacher materials only.')
     : !input || choosingPage || !scans[sourceIndex] ? t('请待参考页检查和整页预览完成。', 'Wait for the page check and full-page preview to finish.') : '';
-  const canSend = connected && !sourceHint;
+  const sendHint = sourceHint || (creditBalance?.availableNanoUsd === 0
+    ? new SiteCreditError('insufficient_balance').message : '');
+  const canSend = connected && !sendHint;
   const confirmHint = pending ? t('起草完成后可审阅并确认任务。', 'You can review and confirm the task once drafting finishes.')
     : proposal ? t('请先将 AI 草案放入审阅区，或选择「保留原任务」。', 'Move the AI draft to the editor or choose “Keep original task.”')
     : editingMask ? t('请先应用或取消参考页的遮挡。', 'Apply or cancel the reference-page redaction first.') : '';
@@ -453,6 +460,7 @@ function TemplateEditor({
                 <FileText size={16} /> {t('起草材料', 'Draft materials')}
               </h3>
               {connected && <RequestSettingsPreview model={model} reasoningEffort={reasoningEffort} serviceSpeed={serviceSpeed} />}
+              {creditBalance && <CreditBalanceLabel balance={creditBalance} />}
               <label className="tpl-check">
                 <input
                   type="checkbox"
@@ -483,9 +491,16 @@ function TemplateEditor({
               <p className="tpl-send-summary">
                 {t('发送内容 ·', 'Send ·')} {includePage ? t(`第 ${sourceIndex + 1} 页整图`, `Full image of page ${sourceIndex + 1}`) : t('仅教师资料', 'Teacher materials only')}
                 {includePage && materials.trim() && t('、教师资料', ' and teacher materials')}
-                {connected && t(' · OpenAI 按用量计费', ' · OpenAI charges for usage')}
+                {connected && !creditBalance && t(' · 使用个人 OpenAI 项目额度', ' · Charged to your OpenAI project')}
               </p>
-              {connected && sourceHint && <p id="template-source-hint" className="assist-hint action-hint" role="status"><span className="marker-text">{sourceHint}</span></p>}
+              {creditBalance && <p className="tpl-send-summary">
+                {t('站点将上述发送材料提交给 OpenAI，分别用于输入计数和生成草案，按实际用量从卡密扣费。',
+                  'The site sends these materials to OpenAI for input counting and drafting. Actual usage is charged to your site credits.')}
+              </p>}
+              {!connected && siteCredits && <p className="assist-hint" role="status">
+                {t('请用卡密登录后再起草。', 'Sign in with an access code to draft using site credits.')}
+              </p>}
+              {connected && sendHint && <p id="template-source-hint" className="assist-hint action-hint" role="status"><span className="marker-text">{sendHint}</span></p>}
               {!connected ? (
                 <button
                   className="primary"
@@ -503,7 +518,7 @@ function TemplateEditor({
                     className="primary"
                     type="button"
                     disabled={!canSend || pending}
-                    aria-describedby={sourceHint ? 'template-source-hint' : undefined}
+                    aria-describedby={sendHint ? 'template-source-hint' : undefined}
                     onClick={() => void generate()}
                   >
                     <Sparkles size={15} /> {pending ? t('正在起草…', 'Drafting…') : t('起草任务模板', 'Draft task template')}

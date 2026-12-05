@@ -1,1 +1,2 @@
 *.pdf binary
+scripts/deploy*.sh text eol=lf

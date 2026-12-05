@@ -21,6 +21,7 @@ type Send<R> = () => Promise<R>;
 export class ReviewPool {
   private limit: number;
   private wake: (() => void) | null = null;
+  private haltDispatch: ((reason: string) => void) | null = null;
   constructor(limit: number) {
     if (!validReviewParallelism(limit)) throw new Error(displaySystemMessage('并行页数须为 1 至 8 的整数。'));
     this.limit = limit;
@@ -29,6 +30,9 @@ export class ReviewPool {
     if (!validReviewParallelism(limit)) return;
     this.limit = limit;
     this.wake?.();
+  }
+  halt(reason: string) {
+    this.haltDispatch?.(reason);
   }
   run<T, R>(
     tasks: readonly T[],
@@ -107,6 +111,7 @@ export class ReviewPool {
         pumping = false;
         if (done === tasks.length) {
           this.wake = null;
+          this.haltDispatch = null;
           signal.removeEventListener('abort', abort);
           resolve(results);
         }
@@ -116,6 +121,10 @@ export class ReviewPool {
         pump();
       };
       this.wake = pump;
+      this.haltDispatch = reason => {
+        halted ||= reason;
+        pump();
+      };
       signal.addEventListener('abort', abort, {once:true});
       if (signal.aborted) abort();
       else pump();

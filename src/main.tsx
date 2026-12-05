@@ -334,12 +334,14 @@ function App() {
   const step = nextStep();
   const queuePanel = ai.queue && <ReviewQueuePanel queue={ai.queue} parallelism={ai.parallelism}
     onParallelismChange={ai.setParallelism} onStop={ai.stop} onDismiss={ai.dismissQueue} />;
+  const creditBalance = ai.source === 'managed' ? ai.credit.balance ?? undefined : undefined;
   const reviewRequest = ai.connected && batch && doc && (
     <ReviewRequestPanel
       key={ai.connectionVersion}
       model={ai.model}
       reasoningEffort={ai.config.current.reasoningEffort}
       serviceSpeed={ai.serviceSpeed}
+      creditBalance={creditBalance}
       parallelism={ai.parallelism}
       reviewRounds={reviewRounds}
       onParallelismChange={ai.setParallelism}
@@ -715,6 +717,7 @@ function App() {
       {modal === 'site-settings' && (
         <SiteSettings
           config={ai.preferencesReady ? ai.config.current : undefined}
+          credit={ai.credit}
           queueActive={!!ai.queue?.active}
           parallelism={ai.parallelism}
           onParallelismChange={ai.setParallelism}
@@ -741,6 +744,7 @@ function App() {
         >
           <ConnectionPanel
             config={ai.preferencesReady ? ai.config.current : undefined}
+            credit={ai.credit}
             onSave={async c => {
               await ai.configure(c);
               setModal(open => open !== 'connect' ? open :
@@ -770,6 +774,8 @@ function App() {
             serviceSpeed={ai.serviceSpeed}
             connectionVersion={ai.connectionVersion}
             connected={ai.connected}
+            creditBalance={creditBalance}
+            siteCredits={ai.source === 'managed' && ai.credit.status === 'available'}
             onConnect={() => {
               setAfterConnect('template');
               setModal('connect');
@@ -787,7 +793,12 @@ function App() {
       )}
       {(modal === 'assist' || modal === 'review-pages') && batch && doc && p && (
         <Modal name={t('AI 助手', 'AI assistant')} wide footerRef={modal === 'assist' ? setDecisionFooter : undefined} onClose={() => setModal(null)}>
-          {modal === 'review-pages' ? reviewRequest : <>
+          {modal === 'review-pages' ? reviewRequest || <>
+            {ai.source === 'managed' && ai.credit.status === 'available' && <p role="status">
+              {t('请用卡密登录后再批阅。', 'Sign in with an access code to grade using site credits.')}
+            </p>}
+            <button className="primary" onClick={beginReview}>{t('配置 AI 助手', 'Configure AI assistant')}</button>
+          </> : <>
             <QueueAnnouncement queue={ai.queue} />
             {queuePanel}
             <SuggestionPanel

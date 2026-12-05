@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type UserConfig } from 'vite';
 
 const csp = [
   "default-src 'self'",
@@ -13,7 +13,7 @@ const csp = [
   "form-action 'none'",
 ].join('; ');
 
-export default defineConfig({
+const config: UserConfig = {
   base: './',
   plugins: [
     {
@@ -43,4 +43,10 @@ export default defineConfig({
       },
     },
   },
+};
+
+export default defineConfig(({ mode }) => {
+  const { GRADING_API_TARGET: apiTarget } = loadEnv(mode, '.', 'GRADING_API_TARGET');
+  const proxy = apiTarget ? { '/api': { target: apiTarget } } : undefined;
+  return { ...config, server: { proxy }, preview: { proxy } };
 });

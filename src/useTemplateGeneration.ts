@@ -1,10 +1,9 @@
 import { getLocale, instructionsForLanguage, t } from './i18n.ts';
-import { useRef, type RefObject } from 'react';
-import type { ApiConfig } from './ApiPanels';
+import { useRef } from 'react';
 import type { Desk } from './useDesk';
 import type { Batch, SetupInput, TemplateRun } from './types';
 import type { TemplateSource } from './templateDraft';
-import { draftTemplate, requestEffort, requestSpeed, ReviewResponseError } from './responses';
+import { draftTemplate, requestEffort, requestSpeed, ReviewResponseError, type ModelConnection } from './responses';
 import { templateInstructions, taskOnlyInstructions, TEMPLATE_PROMPT_VERSION } from './protocol';
 import { digest } from './catalog';
 import { FULL_PAGE, pageImageHash, pageInputKey } from './pageInput';
@@ -13,7 +12,7 @@ import { reviseSetup } from './assistance';
 
 const changed = () => new Error(t('批次、模板或 API 配置已改变，请重新预览并起草。', 'The batch, template, or API settings have changed. Preview the inputs and draft again.'));
 const hashText = (s: string) => digest(new TextEncoder().encode(s).buffer);
-export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) {
+export function useTemplateGeneration(desk: Desk, connection: () => ModelConnection | null) {
   const pending = useRef<AbortController | null>(null);
   const adoptable = useRef<{ id: string; batch: Batch } | null>(null);
   function cancel() {
@@ -24,8 +23,8 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
   async function generate(source: TemplateSource, index: number, panelSignal: AbortSignal) {
     cancel();
     const current = desk.live.current;
-    const credentials = config.current;
-    if (!current || !credentials.key || desk.busy || desk.blocked) throw changed();
+    const credentials = connection();
+    if (!current || !credentials || desk.busy || desk.blocked) throw changed();
     const { batch, doc } = current;
     const page = batch.pages[index];
     if (!page || panelSignal.aborted || (source.crop && source.crop.inputKey !== pageInputKey(batch, index)))
@@ -115,7 +114,7 @@ export function useTemplateGeneration(desk: Desk, config: RefObject<ApiConfig>) 
       trackedId = id;
       expectedBatch = desk.live.current!.batch;
       if (!(await desk.flush()) || !live()) throw changed();
-      const result = await draftTemplate(credentials.key, source, {
+      const result = await draftTemplate(credentials.credential, source, {
         signal, language, model: credentials.model, reasoningEffort: credentials.reasoningEffort, serviceSpeed,
       });
       if (!live()) throw new ReviewResponseError(changed().message, result.usage);

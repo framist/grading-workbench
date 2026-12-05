@@ -89,13 +89,14 @@ export async function setSetting(key: string, value: string | number) {
   tx.objectStore('settings').put(value, key);
   await end;
 }
-export async function saveModelPreferences(model: string, effort: ReasoningEffort, speed: ServiceSpeed, rememberKey: boolean, key: string) {
+export async function saveModelPreferences(model: string, effort: ReasoningEffort, speed: ServiceSpeed, rememberKey: boolean, key: string, source: 'personal' | 'managed') {
   const tx = (await database()).transaction('settings', 'readwrite');
   const done = complete(tx), settings = tx.objectStore('settings');
   settings.put(model, 'model');
   settings.put(effort, 'solReasoningEffort');
   settings.put(speed, 'solServiceSpeed');
   settings.put(rememberKey, 'rememberProjectKey');
+  settings.put(source, 'modelConnectionSource');
   if (rememberKey && key) settings.put(key, 'projectApiKey');
   else settings.delete('projectApiKey');
   await done;
@@ -103,16 +104,18 @@ export async function saveModelPreferences(model: string, effort: ReasoningEffor
 
 export async function readModelPreferences() {
   const settings = (await database()).transaction('settings').objectStore('settings');
-  const [model, effort, speed, remember, savedKey] = await Promise.all([
+  const [model, effort, speed, remember, savedKey, savedSource] = await Promise.all([
     read<unknown>(settings.get('model')),
     read<unknown>(settings.get('solReasoningEffort')),
     read<unknown>(settings.get('solServiceSpeed')),
     read<unknown>(settings.get('rememberProjectKey')),
     read<unknown>(settings.get('projectApiKey')),
+    read<unknown>(settings.get('modelConnectionSource')),
   ]);
   const rememberKey = remember !== false;
   const key = rememberKey && typeof savedKey === 'string' && savedKey.length <= 600 && !/\s/.test(savedKey) ? savedKey : '';
-  return {model, effort, speed, rememberKey, key};
+  const source: 'personal' | 'managed' = savedSource === 'personal' || savedSource === 'managed' ? savedSource : key ? 'personal' : 'managed';
+  return {model, effort, speed, rememberKey, key, source};
 }
 
 export async function getSource(key: string): Promise<Source | null> {

@@ -23,7 +23,10 @@ import {
   PROMPT_VERSION,
   ReviewResponseError,
   validModel,
+  type ModelConnection,
 } from './responses.ts';
+import { useSiteCredits } from './useSiteCredits';
+import type { SiteCreditError } from './siteCredits';
 import { reviewInstructions } from './protocol.ts';
 import { getSetting, setSetting, readModelPreferences, saveLateReviewReceipt, saveLateVisualReview, saveModelPreferences } from './store';
 import { renderAnnotatedReviewPage } from './reviewImage';
@@ -47,12 +50,24 @@ export async function scanPage(
   );
 }
 export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correctionFontRange }: { proofLayout: ProofLayout; reviewRounds: number; correctionFontRange: CorrectionFontRange }) {
+  const credit = useSiteCredits();
   const config = useRef<ApiConfig>({
-    key: '', rememberKey: true, model: DEFAULT_MODEL, reasoningEffort: DEFAULT_EFFORT, serviceSpeed: DEFAULT_SPEED,
+    source: 'managed', key: '', rememberKey: true, model: DEFAULT_MODEL, reasoningEffort: DEFAULT_EFFORT, serviceSpeed: DEFAULT_SPEED,
   }),
-    [model, setModel] = useState(DEFAULT_MODEL),
-    [serviceSpeed, setServiceSpeed] = useState(DEFAULT_SPEED),
-    [connected, setConnected] = useState(false);
+    [serviceSpeed, setServiceSpeed] = useState(DEFAULT_SPEED);
+  const source = credit.actions.status === 'unavailable' ? 'personal' : config.current.source;
+  const model = source === 'managed' ? DEFAULT_MODEL : config.current.model;
+  const connected = source === 'managed' ? !!credit.actions.balance : !!config.current.key;
+  const cardId = source === 'managed' ? credit.actions.balance?.cardId : undefined;
+  function connection(onBlocked?: (error: SiteCreditError) => void): ModelConnection | null {
+    const prefs = config.current;
+    const settings = { model, reasoningEffort: prefs.reasoningEffort, serviceSpeed: prefs.serviceSpeed };
+    if (source === 'personal') return prefs.key ? { ...settings, credential: prefs.key } : null;
+    if (!cardId) return null;
+    return { ...settings, credential: {
+      cardId, beforeSend: () => credit.assertCanSend(cardId), trackRequest: credit.trackRequest, onBlocked,
+    } };
+  }
   const work = useRef<AbortController | null>(null),
     [progress, setProgress] = useState<Progress | null>(null);
   const activeTasks = useRef<Basis[]>([]);
@@ -78,9 +93,10 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
       setQueue(null);
     }
   }, [desk.session?.doc, desk.session?.batch.instance]);
-  const templates = useTemplateGeneration(desk, config);
+  const templates = useTemplateGeneration(desk, connection);
   const [connectionVersion, setConnectionVersion] = useState(0);
   const [preferencesReady, setPreferencesReady] = useState(false);
+  useEffect(() => { setConnectionVersion(v => v + 1); }, [source, cardId]);
   useEffect(() => {
     let live = true;
     const initial = config.current;
@@ -95,10 +111,8 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
         const model = typeof saved.model === 'string' && validModel(saved.model) ? saved.model : DEFAULT_MODEL;
         const reasoningEffort = validEffort(saved.effort) ? saved.effort : DEFAULT_EFFORT;
         const speed = validSpeed(saved.speed) ? saved.speed : DEFAULT_SPEED;
-        config.current = { key: saved.key, rememberKey: saved.rememberKey, model, reasoningEffort, serviceSpeed: speed };
-        setConnected(!!saved.key);
+        config.current = { source: saved.source, key: saved.key, rememberKey: saved.rememberKey, model, reasoningEffort, serviceSpeed: speed };
         setServiceSpeed(speed);
-        setModel(model);
         setConnectionVersion(v => v + 1);
       })
       .catch((e) => desk.notify(messageOf(e), true))
@@ -143,26 +157,30 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
   async function configure(next: ApiConfig) {
     const current = config.current;
     // Active requests own their speed snapshot. Other connection changes invalidate the whole run.
-    const changed = current.key !== next.key || current.model !== next.model || current.reasoningEffort !== next.reasoningEffort;
+    const changed = current.source !== next.source || current.key !== next.key || current.model !== next.model ||
+      current.reasoningEffort !== next.reasoningEffort;
     if (changed) stop();
-    await saveModelPreferences(next.model, next.reasoningEffort, next.serviceSpeed, next.rememberKey, next.key);
+    await saveModelPreferences(next.model, next.reasoningEffort, next.serviceSpeed, next.rememberKey, next.key, next.source);
     if (changed) setConnectionVersion((v) => v + 1);
     config.current = next;
     setServiceSpeed(next.serviceSpeed);
-    setModel(next.model);
-    setConnected(!!next.key);
   }
   async function run(pages?: PageInputSelection[]) {
-    const initial = desk.live.current,
-      credentials = config.current;
+    const initial = desk.live.current;
     if (!initial || !initial.batch.setup.confirmed || work.current || desk.blocked || desk.busy) return;
-    if (pages ? !credentials.key : initial.batch.kind !== 'demo') return;
+    const executor = new ReviewPool(pages ? parallelTarget.current : 2);
+    let dispatchBlocked: SiteCreditError | undefined;
+    const online = pages ? connection(error => {
+      dispatchBlocked = error;
+      executor.halt(error.message);
+    }) : null;
+    if (pages ? !online : initial.batch.kind !== 'demo') return;
     templates.cancel();
     const { batch, doc } = initial;
     // Bind the selected pages and their masks at the time the teacher starts the run.
     const selections = pages?.map(page => ({ ...page }));
     const language = getLocale();
-    const speed = requestSpeed(credentials.model, credentials.serviceSpeed);
+    const speed = online ? requestSpeed(online.model, online.serviceSpeed) : DEFAULT_SPEED;
     const requestSetup = { ...batch.setup, region: { ...FULL_PAGE } };
     const indices = selections
       ? selections.map(page => page.index)
@@ -183,20 +201,19 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
     activeTasks.current = tasks;
     // A slow preference read must not raise the limit shown at the moment of authorization.
     if (selections) preferenceEdited.current = true;
-    const executor = new ReviewPool(selections ? parallelTarget.current : 2);
     pool.current = selections ? executor : null;
     queueOwner.current = selections ? { doc, instance: batch.instance } : null;
     setQueue(selections ? createReviewQueue(tasks) : null);
     setProgress({ done: 0, total: tasks.length });
     try {
       const runs: Run[] = [];
-      if (selections) {
+      if (selections && online) {
         for (const basis of tasks) {
           runs.push({
             basis,
-            model: credentials.model,
+            model: online.model,
             promptVersion: PROMPT_VERSION,
-            reasoningEffort: requestEffort(credentials.model, credentials.reasoningEffort),
+            reasoningEffort: requestEffort(online.model, online.reasoningEffort),
             serviceSpeed: speed,
             proofLayout, correctionFontRange,
             reviewRounds,
@@ -261,9 +278,10 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
           return async () => {
             // A lowered limit may leave a prepared scan waiting. Revalidate at the send boundary.
             ensureCurrent();
-            if (image === null) return offline.run(req, { signal });
-            const settings = { signal, language, model:credentials.model, reasoningEffort:credentials.reasoningEffort, serviceSpeed:speed };
-            const result = await gradePage(credentials.key, req, image, {
+            if (image === null || !online) return offline.run(req, { signal });
+            const settings = { signal, language, model:online.model, reasoningEffort:online.reasoningEffort, serviceSpeed:speed };
+            if (dispatchBlocked) throw dispatchBlocked;
+            const result = await gradePage(online.credential, req, image, {
               ...settings,
               onProgress(event) {
                 if (!isLive()) return;
@@ -301,13 +319,16 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
               rounds:reviewRounds, signal, ensureCurrent,
               render:proposal => renderAnnotatedReviewPage(doc,batch,basis.sourceIndex,proposal,signal),
               hash:pageImageHash,
-              revise:(proposal,image,onSend) => revisePageAnnotations(credentials.key,req,proposal,image,{
-                ...settings, onProgress(event) {
-                  if (event.phase === 'sending') onSend();
-                  if (isLive() && event.phase)
-                    setQueue(q => updateQueuePage(q,basis.attemptId,event));
-                },
-              }),
+              revise(proposal,image,onSend) {
+                if (dispatchBlocked) throw dispatchBlocked;
+                return revisePageAnnotations(online.credential,req,proposal,image,{
+                  ...settings, onProgress(event) {
+                    if (event.phase === 'sending') onSend();
+                    if (isLive() && event.phase)
+                      setQueue(q => updateQueuePage(q,basis.attemptId,event));
+                  },
+                });
+              },
               record(pass) {
                 const sameCopy = desk.live.current?.doc === doc && desk.live.current.batch.instance === batch.instance;
                 const saved = sameCopy && desk.commit(b => {
@@ -406,6 +427,8 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
       return run?.visualReviews?.length ? { ...page, reviewRounds:run.reviewRounds, visualReviews:run.visualReviews } : page;
     }) };
   }
-  return { config, model, serviceSpeed, connected, connectionVersion, preferencesReady, configure, stop, progress, parallelism, setParallelism,
+  return { config, model, serviceSpeed, source, credit: credit.actions, connected, connectionVersion,
+    preferencesReady: preferencesReady && (credit.actions.status !== 'checking' || source === 'personal'),
+    configure, stop, progress, parallelism, setParallelism,
     queue: visibleQueue, dismissQueue, run, templates };
 }

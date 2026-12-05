@@ -8,10 +8,12 @@ import { MAX_CORRECTION_PT, MIN_CORRECTION_PT, type CorrectionFontRange } from '
 import { NumberSlider } from './NumberSlider';
 import { Modal } from './Workspace';
 import { normalizeProofLayout, proofLayoutLabel, type ProofLayout } from './proofLayout';
+import type { CreditActions } from './useSiteCredits';
 import './site-settings.css';
 
 interface SiteSettingsProps {
   config?: ApiConfig;
+  credit: CreditActions;
   proofLayout: ProofLayout;
   correctionFontRange: CorrectionFontRange;
   onFontRangeChange(range: CorrectionFontRange): void;
@@ -25,7 +27,7 @@ interface SiteSettingsProps {
   onClose(): void;
 }
 
-export function SiteSettings({ config, correctionFontRange, onFontRangeChange, proofLayout, onProofLayoutChange, parallelism, reviewRounds, onReviewRoundsChange, queueActive, onParallelismChange, onSave, onClose }: SiteSettingsProps) {
+export function SiteSettings({ config, credit, correctionFontRange, onFontRangeChange, proofLayout, onProofLayoutChange, parallelism, reviewRounds, onReviewRoundsChange, queueActive, onParallelismChange, onSave, onClose }: SiteSettingsProps) {
   const locale = useLocale();
   return (
     <Modal name={t('网站设置', 'Site settings')} onClose={onClose}>
@@ -73,10 +75,12 @@ export function SiteSettings({ config, correctionFontRange, onFontRangeChange, p
           </div>
         </div>
         {queueActive && <p id="settings-current-queue" className="assist-hint">
-          {t('并行页数立即生效。服务速度从下一轮起生效。更改模型、推理强度或 Key 会停止当前队列。', 'The page limit applies now. A new service speed applies to the next run. Changing the model, reasoning effort, or API key stops this queue.')}
+          {credit.status === 'available'
+            ? t('并行页数立即生效。服务速度从下一轮起生效。更改费用来源、模型、推理强度或 Key 会停止当前队列。', 'The page limit applies now. A new service speed applies to the next run. Changing the billing source, model, reasoning effort, or API key stops this queue.')
+            : t('并行页数立即生效。服务速度从下一轮起生效。更改模型、推理强度或 Key 会停止当前队列。', 'The page limit applies now. A new service speed applies to the next run. Changing the model, reasoning effort, or API key stops this queue.')}
         </p>}
         <h3>{t('AI 助手', 'AI assistant')}</h3>
-        <ConnectionPanel config={config} allowPreferencesOnly onSave={onSave} onClear={onSave} />
+        <ConnectionPanel config={config} credit={credit} allowPreferencesOnly onSave={onSave} onClear={onSave} />
       </div>
     </Modal>
   );

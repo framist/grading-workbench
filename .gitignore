@@ -5,8 +5,11 @@ test-results/
 .env
 .env.*
 *.local
+/.grading-data/
 *.pdf
 !public/demo/practice.pdf
 
 public/assets/scanic-ml/
 public/pdfjs/
+
+AGENTS.md

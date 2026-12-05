@@ -1180,4 +1180,4 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
   }
 }
 
-export {batchData, configure, mockTransport, practicePages, upload};
+export {batchData, configure, draft, gradeResult, inspectTemplateMask, materials, mockTransport, practicePages, upload};

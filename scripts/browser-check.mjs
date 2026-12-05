@@ -255,7 +255,12 @@ async function verifyDesk(browser, root) {
     await page.route('**/*',route=>{const url=new URL(route.request().url());return url.origin===origin||['blob:','data:'].includes(url.protocol)?route.continue():route.abort();});
     page.on('pageerror',e=>errors.push(String(e)));
     page.on('request',req=>{if(!req.url().startsWith(origin+'/')&&!req.url().startsWith('blob:')&&!req.url().startsWith('data:'))outgoing.push(req.url());});
-    page.on('response',r=>{if(r.status()>=400)failed.push([r.status(),r.url()]);});
+    page.on('response', response => {
+      const status = response.status();
+      const optionalCredits = status === 404 && response.request().method() === 'GET' &&
+        response.url() === origin + '/api/session';
+      if (status >= 400 && !optionalCredits) failed.push([status, response.url()]);
+    });
   }
   const page=await browser.newPage({viewport:{width:1440,height:960}});
   await listen(page);

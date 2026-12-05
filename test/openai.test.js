@@ -7,6 +7,7 @@ import {getLocale, setLocale, instructionsForLanguage} from '../src/i18n.ts';
 import {feedbackInstructions, gradeInstructions} from '../src/protocol.ts';
 import {ReviewPool} from '../src/reviewPool.ts';
 import {interpretReview} from '../src/interpret.ts';
+import {SiteCreditError} from '../src/siteCredits.ts';
 const meta={width:595,height:842,rotate:0,printSafe:true};
 const b=reviseSetup(assistedNew(newBatch('private-pdf-id','private-file.pdf','upload',[meta])),suggestSetup({kind:'upload',title:'Practice',prompt:'Describe an experience.',maxScore:25}));
 const req={version:1,basis:basisFor(b,0,'local-attempt'),kind:'upload',setup:{...b.setup,region:FULL_PAGE},maxScore:25,
@@ -71,6 +72,54 @@ test('Responses API sends only the reviewed full page and teacher-confirmed task
   }});assert.equal(calls,1);assert.equal(r.provider,SOURCE);assert.equal(r.basis.attemptId,'local-attempt');assert.equal(r.ink[0].mark.label,'brings');assert.equal(r.scoreSpot,null);
   assert.equal(r.grade.score,25);assert.equal(r.usage.output,123);assert.ok(Math.abs(r.ink[0].mark.x-.25)<1e-9);
   assert.throws(()=>validateResult({...r,provider:'offline-assistant-v1'},req));
+});
+
+test('site credits use same-origin session credentials and a unique ID for each explicit request', async () => {
+  const image = 'data:image/jpeg;base64,VEVTVA==';
+  const cardId = 'card-fixture';
+  const ids = new Set();
+  const activity = [];
+  const credential = {cardId, trackRequest() {
+    activity.push('start');
+    return () => activity.push('finish');
+  }};
+  for (let index = 0; index < 2; index++) {
+    await gradePage(credential, req, image, {fetcher: async (url, options) => {
+      assert.equal(url, '/api/responses');
+      assert.equal(options.mode, 'same-origin');
+      assert.equal(options.credentials, 'same-origin');
+      const headers = new Headers(options.headers);
+      assert.equal(headers.has('Authorization'), false);
+      assert.equal(headers.get('X-Card-Id'), cardId);
+      const id = headers.get('X-Request-Id');
+      assert.match(id, /^[0-9a-f-]{36}$/);
+      ids.add(id);
+      const body = JSON.parse(options.body);
+      assert.equal(body.store, false);
+      assert.equal(body.stream, true);
+      assert.equal(body.input[0].content[1].image_url, image);
+      assert.ok(!options.body.includes(cardId));
+      return response(input);
+    }});
+  }
+  assert.equal(ids.size, 2);
+  assert.deepEqual(activity, ['start', 'finish', 'start', 'finish']);
+});
+
+test('site credit rejection stops new requests without negotiating a different key or exposing gateway text', async () => {
+  const blocked = [];
+  const image = 'data:image/jpeg;base64,VEVTVA==';
+  const credential = {cardId: 'card-fixture', onBlocked: error => blocked.push(error.code)};
+  let posts = 0;
+  await assert.rejects(gradePage(credential, req, image, {fetcher: async () => {
+    posts++;
+    return Response.json({error: {code: 'insufficient_balance', message: 'private upstream text'}}, {status: 402});
+  }}), error => error instanceof SiteCreditError && !error.message.includes('private upstream text'));
+  await assert.rejects(gradePage({...credential, beforeSend() { throw new SiteCreditError('login_required'); }}, req, image, {
+    fetcher: async () => { posts++; throw new Error('stale session must stay local'); },
+  }), error => error instanceof SiteCreditError && error.code === 'login_required');
+  assert.equal(posts, 1);
+  assert.deepEqual(blocked, ['insufficient_balance', 'login_required']);
 });
 test('ambiguous, ungrounded, out-of-range or uncertain ink withheld; illegible answer not scored',()=>{
   for(const correction of [{line:22},{left:-1},{certain:false},{quote:'soup'}]){

@@ -12,8 +12,12 @@ import {
   speedLabel, testConnection, validEffort, validModel, validSpeed, type ReasoningEffort, type ServiceSpeed,
 } from './responses.ts';
 import { messageOf, type Batch, type DocumentView } from './types';
+import { formatUSD } from './billing.ts';
+import { SiteCreditError, type CreditBalance } from './siteCredits.ts';
+import type { CreditActions } from './useSiteCredits.ts';
 
 export interface ApiConfig {
+  source: 'personal' | 'managed';
   key: string;
   rememberKey: boolean;
   model: string;
@@ -48,7 +52,15 @@ export function RequestSettingsPreview({ model, reasoningEffort, serviceSpeed }:
   </p>;
 }
 
+export function CreditBalanceLabel({ balance }: { balance: CreditBalance }) {
+  return <p className="assist-hint" aria-live="polite">
+    {t('可用余额', 'Available balance')} <strong>{formatUSD(balance.availableNanoUsd)}</strong>
+    {' · '}{t('处理中预留', 'Reserved for active requests')} {formatUSD(balance.reservedNanoUsd)}
+  </p>;
+}
+
 interface ConnectionActions {
+  credit: CreditActions;
   onSave(config: ApiConfig): Promise<void>;
   onClear(config: ApiConfig): Promise<void>;
   allowPreferencesOnly?: boolean;
@@ -59,13 +71,16 @@ export function ConnectionPanel({config, ...actions}: ConnectionActions & {confi
   return <ConnectionForm config={config} {...actions} />;
 }
 
-function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}: ConnectionActions & {config: ApiConfig}) {
+function ConnectionForm({config, credit, onSave, onClear, allowPreferencesOnly = false}: ConnectionActions & {config: ApiConfig}) {
+  const [source, setSource] = useState(config.source);
+  const [code, setCode] = useState('');
   const [key, setKey] = useState(config.key);
   const [rememberKey, setRememberKey] = useState(config.rememberKey);
   const [model, setModel] = useState(config.model);
   const [effort, setEffort] = useState(config.reasoningEffort);
   const [speed, setSpeed] = useState(config.serviceSpeed);
-  const usingSol = model.trim() === DEFAULT_MODEL;
+  const managed = source === 'managed' && credit.status === 'available';
+  const usingSol = managed || model.trim() === DEFAULT_MODEL;
   const [status, setStatus] = useState('');
   const [testing, setTesting] = useState(false);
   const current = useRef<AbortController | null>(null);
@@ -96,11 +111,27 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
   const modelInvalid = !!model.trim() && (!validModel(model.trim()) || model.trim() === key.trim());
   const valid = !!key.trim() && !!model.trim() && !keyInvalid && !modelInvalid;
   const saveWithoutKey = allowPreferencesOnly && !config.key && !key.trim();
-  const canSave = valid || (saveWithoutKey && !!model.trim() && !modelInvalid);
-  const missingConfig = allowPreferencesOnly && config.key && !key.trim()
+  const canSave = managed ? !!credit.balance || !!code.trim()
+    : valid || (saveWithoutKey && !!model.trim() && !modelInvalid);
+  const missingConfig = managed ? '' : allowPreferencesOnly && config.key && !key.trim()
     ? t('要移除现有 Key，请点「断开并清除 Key」。', 'Use “Disconnect and clear key” to remove the saved key.')
     : !key.trim() && !saveWithoutKey ? t('请填写个人项目 Key 后启用。', 'Enter your project API key to enable the connection.')
     : !model.trim() ? t('请填写 OpenAI 模型 ID 后启用。', 'Enter an OpenAI model ID to continue.') : '';
+
+  async function submit() {
+    if (managed) {
+      if (!credit.balance && code.trim()) {
+        await credit.signIn(code.trim());
+        setCode('');
+      }
+      await onSave({ ...config, source: 'managed', reasoningEffort: effort, serviceSpeed: speed });
+    } else {
+      await onSave({
+        source: credit.status === 'available' || key.trim() ? 'personal' : config.source,
+        key: key.trim(), rememberKey, model: model.trim(), reasoningEffort: effort, serviceSpeed: speed,
+      });
+    }
+  }
 
   async function test() {
     invalidate();
@@ -124,9 +155,35 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
       aria-busy={saving}
       onSubmit={(e) => {
         e.preventDefault();
-        if (canSave) void save(() => onSave({ key: key.trim(), rememberKey, model: model.trim(), reasoningEffort: effort, serviceSpeed: speed }));
+        if (canSave) void save(submit);
       }}
     >
+      {credit.status === 'available' && <label className="reason-label">
+        {t('费用来源', 'Billing source')}
+        <select aria-label={t('费用来源', 'Billing source')} value={source} onChange={event => {
+          invalidate();
+          setCode('');
+          setSource(event.currentTarget.value === 'personal' ? 'personal' : 'managed');
+        }}>
+          <option value="managed">{t('站点额度', 'Site credits')}</option>
+          <option value="personal">{t('个人 Key', 'Personal API key')}</option>
+        </select>
+      </label>}
+      {credit.status === 'error' && <div className="connection-test">
+        <p className="assist-hint">{new SiteCreditError('server_error').message}</p>
+        <button type="button" className="outline" onClick={() => void save(credit.refresh)}>
+          {t('重试站点连接', 'Retry site connection')}
+        </button>
+      </div>}
+      {managed ? <>
+        {credit.balance ? <CreditBalanceLabel balance={credit.balance} /> : <label className="reason-label">
+          {t('卡密', 'Access code')}
+          <input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={128}
+            value={code} onChange={event => { invalidate(); setCode(event.currentTarget.value); }} />
+        </label>}
+        <p className="assist-hint">{t(`使用站点额度时由网站转发请求，模型固定为 ${DEFAULT_MODEL}。`,
+          `Site credits use ${DEFAULT_MODEL} through the website's server.`)}</p>
+      </> : <>
       <label className="reason-label">
         {t('个人项目 Key', 'Project API key')}
         <input
@@ -175,6 +232,7 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
           {t('请填写有效的模型 ID。', 'Enter a valid model ID.')}
         </p>
       )}
+      </>}
       <div className="model-options">
         <label className="reason-label">
           {t('推理强度', 'Reasoning effort')}
@@ -212,30 +270,42 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
           {' '}<PricingLink />
         </> : t('此模型使用默认强度和标准速度。', 'This model uses its default effort and standard speed.')}
       </p>
-      <div className="connection-test">
+      {!managed && <div className="connection-test">
         <button type="button" className="outline" disabled={!valid || testing} onClick={test}>
           <KeyRound size={15} aria-hidden="true" />
           {testing ? t('正在测试…', 'Testing…') : t('测试连接', 'Test connection')}
         </button>
-      </div>
+      </div>}
       <p className="assist-hint connection-status" role="status">
         {displaySystemMessage(status)}
       </p>
-      <details className="run-history">
+      {!managed && <details className="run-history">
         <summary>{t('如何选择模型与 Key', 'Choosing a model and API key')}</summary>
         <p>
           {t('选择支持图像输入和结构化输出的模型。若 Key 无权查询模型，可直接启用。', 'Choose a model that supports image input and structured output. You can enable a key without permission to list models.')}
         </p>
-      </details>
+      </details>}
       {missingConfig && <p id="connection-hint" className="assist-hint action-hint"><span className="marker-text">{missingConfig}</span></p>}
       <footer className="assist-actions">
-        {config.key && (
+        {managed && !credit.balance && allowPreferencesOnly && !code.trim() &&
+          <button type="button" className="outline" onClick={() => void save(submit)}>
+            {t('保存模型设置', 'Save model settings')}
+          </button>}
+        {managed && credit.balance && <button type="button" className="outline" disabled={saving}
+          onClick={() => void save(credit.signOut)}>
+          {t('退出卡密', 'Sign out of site credits')}
+        </button>}
+        {!managed && config.key && (
           <button className="outline" type="button" disabled={saving} onClick={() => void save(() => onClear({...config, rememberKey, key:''}))}>
             {t('断开并清除 Key', 'Disconnect and clear key')}
           </button>
         )}
         <button className="primary" disabled={saving || !canSave} aria-describedby={missingConfig ? 'connection-hint' : undefined}>
-          {saving ? t('保存中…', 'Saving…') : saveWithoutKey ? t('保存模型设置', 'Save model settings') : t('启用连接', 'Enable connection')}
+          {saving ? t('保存中…', 'Saving…') : managed
+            ? !credit.balance ? t('登录', 'Sign in')
+              : credit.balance && config.source !== 'managed' ? t('使用站点额度', 'Use site credits')
+              : t('保存模型设置', 'Save model settings')
+            : saveWithoutKey ? t('保存模型设置', 'Save model settings') : t('启用连接', 'Enable connection')}
         </button>
       </footer>
     </form>
@@ -243,6 +313,7 @@ function ConnectionForm({config, onSave, onClear, allowPreferencesOnly = false}:
 }
 
 interface ReviewRequestProps {
+  creditBalance?: CreditBalance;
   reviewRounds: number;
   parallelism: number;
   onParallelismChange(value: number): void;
@@ -273,7 +344,7 @@ export function ReviewRequestPanel(props: ReviewRequestProps) {
   return <AnswerSelection key={JSON.stringify(revision)} {...props} />;
 }
 
-function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, serviceSpeed, parallelism, reviewRounds,
+function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, serviceSpeed, parallelism, reviewRounds, creditBalance,
   onParallelismChange, onSetup, onStart, onChangeMasks }: ReviewRequestProps) {
   const [indices, setIndices] = useState<number[]>([current]);
   const [index, setIndex] = useState(current);
@@ -290,7 +361,8 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, s
   const viewed = indices.filter(i => currentPreview(i));
   const nextUnseen = indices.find(i => i !== index && !viewed.includes(i));
   const sendHint = editingMask ? t('请先应用或取消本页遮挡。', 'Apply or cancel this page’s redaction first.')
-    : !indices.length ? t('请选择至少一页。', 'Select at least one page.') : '';
+    : !indices.length ? t('请选择至少一页。', 'Select at least one page.')
+    : creditBalance?.availableNanoUsd === 0 ? new SiteCreditError('insufficient_balance').message : '';
   const ready = !sendHint;
   function send() {
     if (!ready || sending.current) return;
@@ -340,9 +412,13 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, s
             </ul>
           </details>
           <RequestSettingsPreview model={model} reasoningEffort={reasoningEffort} serviceSpeed={serviceSpeed} />
+          {creditBalance && <CreditBalanceLabel balance={creditBalance} />}
           <ParallelismSlider pages={indices.length} value={parallelism} onChange={onParallelismChange} />
           {viewed.length < indices.length && <p>{t('预览可核对页序和隐私遮挡，可跳过。', 'Preview to check page order and redactions, or skip it.')}</p>}
-          <p>{t(`将任务和所选 ${indices.length} 页卷面发送至 OpenAI，按用量计费。`, `The task and ${indices.length} full ${indices.length === 1 ? 'page' : 'pages'} will be sent to OpenAI. Usage charges apply.`)}</p>
+          <p>{creditBalance
+            ? t(`站点会将任务和所选 ${indices.length} 页的发送副本提交给 OpenAI，分别用于输入计数和生成结果，按实际用量从卡密扣费。`,
+              `The site sends the task and ${indices.length} selected page ${indices.length === 1 ? 'copy' : 'copies'} to OpenAI for input counting and generation. Actual usage is charged to your site credits.`)
+            : t(`将任务和所选 ${indices.length} 页卷面发送至 OpenAI，按个人项目用量计费。`, `The task and ${indices.length} full ${indices.length === 1 ? 'page' : 'pages'} will be sent to OpenAI. Your OpenAI project is charged for usage.`)}</p>
           {reviewRounds > 0 && <p>{t(`每页最多复核 ${reviewRounds} 轮，每轮另发带批注的整页图，保留遮挡并单独计费。`,
             `Up to ${reviewRounds} extra ${reviewRounds === 1 ? 'review' : 'reviews'} per page. Each sends the annotated page with its redactions and is billed separately.`)}</p>}
           {sendHint && <p className="assist-hint action-hint" id="send-page-hint" role="status"><span className="marker-text">{sendHint}</span></p>}

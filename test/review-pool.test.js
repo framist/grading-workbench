@@ -74,6 +74,23 @@ test('one failure retires all unsent work including a prepared scan without canc
   assert.deepEqual([...q.prepared.keys()],[1,2,3]);
 });
 
+test('a billing stop during an active follow-up keeps sent results and cancels only unsent pages', async () => {
+  const q = queue([1, 2, 3, 4], 3);
+  q.prepared.get(1).resolve();
+  q.prepared.get(2).resolve();
+  await turn();
+  q.pool.halt('No available site credits');
+  q.pool.setLimit(8);
+  q.prepared.get(3).resolve();
+  q.responses.get(1).resolve('initial proposal preserved');
+  q.responses.get(2).resolve('independent proposal');
+  const results = await q.finished;
+  assert.deepEqual(q.sends, [1, 2]);
+  assert.deepEqual(results.map(result => result.status), ['ready', 'ready', 'cancelled', 'cancelled']);
+  assert.equal(results[0].result, 'initial proposal preserved');
+  assert.ok(results.slice(2).every(result => result.error === 'No available site credits'));
+});
+
 test('an explicit abort marks every unfinished page cancelled, including a transport which resolves late', async () => {
   const q = queue([1,2,3,4],3);
   for (const [id,scan] of q.prepared) if(id!==3) scan.resolve();

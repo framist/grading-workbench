@@ -17,6 +17,7 @@ import {
   templateInstructions,
 } from './protocol.ts';
 import { parseTemplateDraft, validateTemplateSource, validPageImage, wholePage, type TemplateSource } from './templateDraft.ts';
+import { siteCreditError, siteRequestOptions, SiteCreditError } from './siteCredits.ts';
 import type { AssistanceRequest, AssistanceResult, Task, Criterion } from './provider-contract';
 export { ReviewResponseError, type GradeProgress };
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
@@ -65,6 +66,18 @@ export function effortLabel(effort: string | null | undefined) {
 }
 export const ENDPOINT = 'https://api.openai.com/v1/responses';
 export const SOURCE = 'openai-responses-v2';
+export type ResponseCredential = string | {
+  cardId: string;
+  beforeSend?(): void;
+  trackRequest?(signal?: AbortSignal): () => void;
+  onBlocked?(error: SiteCreditError): void;
+};
+export interface ModelConnection {
+  credential: ResponseCredential;
+  model: string;
+  reasoningEffort: ReasoningEffort;
+  serviceSpeed: ServiceSpeed;
+}
 export interface Options {
   language?: Locale;
   model?: string;
@@ -101,34 +114,40 @@ function timeoutFor(method: 'GET' | 'POST', model: string, effort?: ReasoningEff
 }
 
 async function call(
-  url: string, method: 'GET' | 'POST', key: string, settings: Options,
+  url: string, method: 'GET' | 'POST', credential: ResponseCredential, settings: Options,
   body?: string, onProgress?: GradeOptions['onProgress'],
 ) {
   const model = settings.model ?? DEFAULT_MODEL;
-  checkCredentials(key, model);
-  const timeout = AbortSignal.timeout(timeoutFor(method, model, settings.reasoningEffort));
+  const managed = typeof credential !== 'string';
+  if (!managed) checkCredentials(credential, model);
+  else if (model !== DEFAULT_MODEL) throw new SiteCreditError('invalid_request');
+  const allowance = managed ? 30_000 : 0;
+  const timeout = AbortSignal.timeout(timeoutFor(method, model, settings.reasoningEffort) + allowance);
   const signal = settings.signal ? AbortSignal.any([settings.signal, timeout]) : timeout;
   signal.throwIfAborted();
   function checkWaiting(usage: Usage | null = null) {
     if (settings.signal?.aborted) throw ReviewResponseError.cancelled(t('已取消。', 'Cancelled.'), usage);
-    if (timeout.aborted) throw new ReviewResponseError(method === 'GET' ? t('查询模型信息超时。', 'The model information check timed out.') :
+    if (timeout.aborted) throw new ReviewResponseError(method === 'GET' ? t('查询模型信息超时。', 'The model information check timed out.') : managed
+      ? t('等待响应超时。请先核对站点余额，再决定是否重试。', 'The response timed out. Check your site balance before retrying.') :
       t('等待响应超时。已发送的请求仍可能计费，请先核对 OpenAI 用量，再决定是否重试。', 'The response timed out. The request may still incur charges. Check OpenAI usage before retrying.'), usage);
   }
   let res: Response;
   onProgress?.({phase:'sending'});
   try {
-    res = await (settings.fetcher ?? fetch)(url, {
-      ...options,
+    const headers: Record<string, string> = managed
+      ? { 'X-Card-Id': credential.cardId, 'X-Request-Id': crypto.randomUUID() }
+      : { Authorization: 'Bearer ' + credential.trim() };
+    if (body) headers['Content-Type'] = 'application/json';
+    res = await (settings.fetcher ?? fetch)(managed ? '/api/responses' : url, {
+      ...(managed ? siteRequestOptions : options),
       method,
       signal,
-      headers: {
-        Authorization: 'Bearer ' + key.trim(),
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-      },
+      headers,
       body,
     });
   } catch {
     checkWaiting();
+    if (managed) throw new SiteCreditError('server_error');
     throw new Error(t('网络或浏览器跨域限制导致连接失败。', 'Connection failed because of a network or browser cross-origin restriction.'));
   }
   if (res.ok && !signal.aborted) onProgress?.({phase:'waiting'});
@@ -174,7 +193,31 @@ type Content =
   | { type: 'input_text'; text: string }
   | { type: 'input_image'; image_url: string; detail: 'high' };
 async function request(
-  key: string,
+  credential: ResponseCredential,
+  name: string,
+  schema: ReturnType<typeof reviewSchema>,
+  instructions: string,
+  content: Content[],
+  settings: Options,
+  stream?: Pick<GradeOptions, 'onProgress'>,
+) {
+  if (typeof credential === 'string')
+    return generateResponse(credential, name, schema, instructions, content, settings, stream);
+  let finish: (() => void) | undefined;
+  try {
+    credential.beforeSend?.();
+    finish = credential.trackRequest?.(settings.signal);
+    return await generateResponse(credential, name, schema, instructions, content, settings, stream);
+  } catch (error) {
+    if (error instanceof SiteCreditError && error.blocksDispatch) credential.onBlocked?.(error);
+    throw error;
+  } finally {
+    finish?.();
+  }
+}
+
+async function generateResponse(
+  credential: ResponseCredential,
   name: string,
   schema: ReturnType<typeof reviewSchema>,
   instructions: string,
@@ -196,8 +239,9 @@ async function request(
     input: [{ role: 'user', content }],
     text: { format: { type: 'json_schema', name, strict: true, schema } },
   });
-  const {res, readJSON, signal, checkWaiting} = await call(ENDPOINT, 'POST', key, settings, body, stream?.onProgress);
-  if (res.status === 401 || res.status === 403) throw httpError(res.status, false, serviceSpeed);
+  const {res, readJSON, signal, checkWaiting} = await call(ENDPOINT, 'POST', credential, settings, body, stream?.onProgress);
+  if (typeof credential === 'string' && (res.status === 401 || res.status === 403))
+    throw httpError(res.status, false, serviceSpeed);
   let data: ResponseEnvelope | null;
   if (stream) {
     const mime = res.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
@@ -228,6 +272,10 @@ async function request(
   }
   checkWaiting(usage);
   if (!res.ok) {
+    if (typeof credential !== 'string') {
+      const error = siteCreditError(data);
+      if (error) throw error;
+    }
     const param = data?.error?.param;
     let message = httpError(res.status, false, serviceSpeed).message;
     if (res.status === 400 && param === 'service_tier')
@@ -272,13 +320,13 @@ async function request(
     reasoningEffort,
     serviceSpeed,
     model:
-      typeof data.model === 'string' && validModel(data.model) && data.model !== key.trim()
+      typeof data.model === 'string' && validModel(data.model) && (typeof credential !== 'string' || data.model !== credential.trim())
         ? data.model
         : model,
   };
 }
 export async function gradePage(
-  key: string,
+  key: ResponseCredential,
   req: AssistanceRequest,
   image: string,
   settings: GradeOptions = {},
@@ -321,7 +369,7 @@ export async function gradePage(
   }
 }
 export async function revisePageAnnotations(
-  key:string, req:AssistanceRequest, previous:AssistanceResult, annotatedImage:string, settings:GradeOptions = {},
+  key:ResponseCredential, req:AssistanceRequest, previous:AssistanceResult, annotatedImage:string, settings:GradeOptions = {},
 ) {
   if (!req.setup.confirmed || !wholePage(req.setup.region) || !validPageImage(annotatedImage) ||
       previous.provider !== SOURCE || previous.taskMatch !== 'match') {
@@ -343,7 +391,7 @@ export async function revisePageAnnotations(
   }
 }
 
-export async function draftRubric(key: string, task: Task, max: number, settings: Options = {}) {
+export async function draftRubric(key: ResponseCredential, task: Task, max: number, settings: Options = {}) {
   if (
     !Number.isInteger(max) ||
     max < 1 ||
@@ -382,7 +430,7 @@ export async function draftRubric(key: string, task: Task, max: number, settings
 }
 
 /** Serialize only the previewed page pixels and the explicit teacher materials. */
-export async function draftTemplate(key: string, source: TemplateSource, settings: Options = {}) {
+export async function draftTemplate(key: ResponseCredential, source: TemplateSource, settings: Options = {}) {
   validateTemplateSource(source);
   const confirmedSource: TemplateSource = {
     scoringEnabled: source.scoringEnabled,
