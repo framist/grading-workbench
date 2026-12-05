@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import './page-range.css';
 
 interface RangeProps {
+  children?: ReactNode;
   count: number;
   current: number;
   preview: number;
@@ -21,7 +22,7 @@ function withRange(selected: number[], start: number, end: number, include: bool
   return [...next].sort((a, b) => a - b);
 }
 
-export function PageRangePicker({ count, current, preview, selected, pending, disabled, onPreview, onSelect }: RangeProps) {
+export function PageRangePicker({ children, count, current, preview, selected, pending, disabled, onPreview, onSelect }: RangeProps) {
   const anchor = useRef<{ index: number; include: boolean } | null>({ index: current, include: true });
   const drag = useRef<{ id: number; start: number; last: number; include: boolean; base: number[]; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
@@ -74,12 +75,12 @@ export function PageRangePicker({ count, current, preview, selected, pending, di
     onSelect(withRange(gesture.base, gesture.start, end, gesture.include));
   }
 
-  function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+  function navigate(event: KeyboardEvent<HTMLInputElement>, index: number) {
     const target = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: count - 1 }[event.key];
     if (target === undefined) return;
     event.preventDefault();
     const next = Math.max(0, Math.min(count - 1, target));
-    grid.current?.querySelector<HTMLButtonElement>(`[data-page-index="${next}"] button`)?.focus();
+    grid.current?.querySelector<HTMLInputElement>(`[data-page-index="${next}"] input`)?.focus();
     onPreview(next);
   }
 
@@ -98,7 +99,7 @@ export function PageRangePicker({ count, current, preview, selected, pending, di
           <button type="button" disabled={!selected.length} onClick={() => setRange([])}>清空</button>
         </div>
       </div>
-      <p className="range-instructions">点页码预览，勾选要发送的页。<span>按住 Shift 点勾选框或从勾选框拖动可连续选页。</span></p>
+      <p className="range-instructions">点页码选取或取消。<span>拖动可连续选页，方向键可翻页预览。</span></p>
       <div className="range-pages" ref={grid} onPointerDown={beginDrag} onPointerMove={moveDrag}
         onPointerUp={() => { suppressClick.current = !!drag.current?.moved; drag.current = null; }}
         onPointerCancel={() => { if (drag.current?.moved) onSelect(drag.current.base); drag.current = null; }}
@@ -111,24 +112,29 @@ export function PageRangePicker({ count, current, preview, selected, pending, di
           }
         }}>
         {Array.from({ length: count }, (_, i) => (
-          <div key={i} className="range-page" data-page-index={i} data-selected={selected.includes(i)}>
-            <button type="button" className="range-preview" aria-label={`预览第 ${i + 1} 页`}
-              aria-pressed={preview === i} aria-current={current === i ? 'page' : undefined}
-              onKeyDown={e => navigate(e, i)} onClick={() => onPreview(i)}>
-              {i + 1}{i === current && <small>当前页</small>}
-            </button>
-            <label className="range-select" data-select-index={i} title={`选择第 ${i + 1} 页`}>
-              <input type="checkbox" aria-label={`选择第 ${i + 1} 页`} checked={selected.includes(i)}
-                onChange={e => selectOne(i, e.nativeEvent instanceof MouseEvent && e.nativeEvent.shiftKey)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter' || (e.shiftKey && e.key === ' ')) {
-                    e.preventDefault();
-                    if (!e.repeat) selectOne(i, e.shiftKey);
-                  }
-                }} />
-            </label>
-          </div>
+          <label key={i} className="range-page" data-page-index={i} data-select-index={i}
+            data-selected={selected.includes(i)} data-preview={preview === i} data-current={current === i}
+            title={`第 ${i + 1} 页${current === i ? ' · 当前工作页' : ''}${preview === i ? ' · 正在预览' : ''}`}>
+            <input type="checkbox" aria-label={`选择第 ${i + 1} 页`} aria-current={current === i ? 'page' : undefined}
+              checked={selected.includes(i)}
+              onChange={e => selectOne(i, e.nativeEvent instanceof MouseEvent && e.nativeEvent.shiftKey)}
+              onKeyDown={e => {
+                navigate(e, i);
+                if (e.key === 'Enter' || (e.shiftKey && e.key === ' ')) {
+                  e.preventDefault();
+                  if (!e.repeat) selectOne(i, e.shiftKey);
+                }
+              }} />
+            <span aria-hidden="true">{i + 1}</span>
+          </label>
         ))}
+      </div>
+      <div className="range-viewer">
+        <label>预览页码 <input type="number" min={1} max={count} value={preview + 1}
+          onFocus={e => e.currentTarget.select()}
+          onChange={e => { const n = e.currentTarget.valueAsNumber; if (Number.isInteger(n) && n >= 1 && n <= count) onPreview(n - 1); }} /></label>
+        <span> / {count} · 工作页 {current + 1}</span>
+        {children}
       </div>
     </fieldset>
   );

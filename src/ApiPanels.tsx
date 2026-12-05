@@ -248,16 +248,14 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, p
   return (
     <div className="api-send">
       <PageRangePicker count={batch.pages.length} current={current} preview={index}
-        selected={indices} pending={pending} disabled={editingMask} onSelect={setIndices} onPreview={setIndex} />
-      <div className="range-preview-bar">
-        <p className="send-page-count">正在预览 · 第 {index + 1} 页 / 共 {batch.pages.length} 页</p>
+        selected={indices} pending={pending} disabled={editingMask} onSelect={setIndices} onPreview={setIndex}>
         {nextUnseen !== undefined && (
           <button type="button" className="outline" disabled={editingMask || !currentPreview(index)}
             onClick={() => setIndex(nextUnseen)}>
             下一页预览 <ChevronRight size={15} aria-hidden="true" />
           </button>
         )}
-      </div>
+      </PageRangePicker>
       <div className="send-page-layout">
         <div>
           <PageMaskPreview key={index} doc={doc} batch={batch} index={index} cached={currentPreview(index)}

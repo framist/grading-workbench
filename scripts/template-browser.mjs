@@ -336,7 +336,7 @@ async function verifyWrongTaskOnTwoPages(page, transport, model) {
   const outcomes = ['mismatch','uncertain'];
   const evidence = ['The printed task differs from the confirmed continuation.', 'The page alone contains insufficient task evidence.'];
   for (const [index, status] of outcomes.entries()) {
-    if (index) await button(strip, '预览第 2 页').click();
+    if (index) await strip.getByRole('spinbutton', {name:'预览页码'}).fill('2');
     await preview.evaluate(image => image.decode());
     const src = await preview.getAttribute('src');
     images.push(src);
@@ -546,7 +546,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     const singleStrip = page.getByRole('group', {name:'批阅页码',exact:true});
     assert.equal(await singleStrip.getByRole('checkbox').count(), 1);
     assert.equal(await singleStrip.getByRole('checkbox',{name:'选择第 1 页',exact:true}).isChecked(), true);
-    assert.equal(await button(singleStrip,'预览第 1 页').getAttribute('aria-pressed'), 'true');
+    assert.equal(await singleStrip.getByLabel('预览页码').inputValue(), '1');
     await gradeSend.click({trial:true});
     await page.screenshot({path:resolve(output, 'teacher-send-desktop.png')});
     const review = gradeResult(confirmed);

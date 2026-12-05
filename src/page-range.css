@@ -7,17 +7,36 @@
 .range-shortcuts button { min-height: 32px; padding: 3px 8px; border: 1px solid var(--line); background: var(--field); color: var(--accent); font: inherit; font-size: 13px; }
 .page-range-picker .range-instructions { color: var(--muted); font-size: 12px; margin-block: 4px 7px; }
 .range-pages { display: flex; align-content: start; flex-wrap: wrap; gap: 5px; max-height: min(25dvh, 230px); overflow-y: auto; padding: 3px; }
-.range-page { display: inline-flex; align-items: stretch; min-width: 0; border: 1px solid var(--line); background: var(--field); color: var(--deep); user-select: none; }
-.range-page[data-selected="true"] { border-color: var(--accent); }
-.range-preview { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 34px; min-height: 34px; padding: 2px 6px; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; font-variant-numeric: tabular-nums; }
-.range-preview[aria-pressed="true"] { background: var(--accent); color: white; }
-.range-preview small { font: inherit; font-size: 10px; font-weight: 500; }
-.range-select { display: grid; place-items: center; min-width: 28px; padding-inline: 4px; border-inline-start: 1px solid var(--line); cursor: pointer; }
-.range-select input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.range-page:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.range-page {
+  position: relative; display: grid; place-items: center; box-sizing: border-box;
+  width: 42px; height: 42px; color: var(--deep); background: #f6f5ed;
+  border: 1px solid #c6c9bc; box-shadow: 1px 2px 0 #d6d7cc; cursor: pointer;
+  font: 650 18px/1 Georgia, serif; font-variant-numeric: tabular-nums; user-select: none;
+}
+.range-page input {
+  position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+}
+.range-page[data-selected="true"] { background: #325c55; color: white; border-color: #325c55; }
+.range-page[data-selected="true"]::after {
+  content: ''; position: absolute; top: 4px; right: 4px; width: 5px; height: 3px;
+  border: solid currentColor; border-width: 0 0 1.4px 1.4px; transform: rotate(-45deg); pointer-events: none;
+}
+.range-page[data-current="true"] { border-bottom: 3px solid #b59246; }
+.range-page[data-preview="true"] { outline: 1px dashed #406c76; outline-offset: 1px; }
+.range-page:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.range-viewer { display: flex; align-items: baseline; gap: 5px; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.range-viewer label { display: inline-flex; align-items: baseline; gap: 4px; }
+.range-viewer input { width: 3.6em; padding: 2px 4px; color: var(--deep); font: inherit; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .range-page { transition: background-color 130ms ease-out, box-shadow 150ms ease-out; }
+  .range-page:active span { transform: scale(.94); }
+}
+@media (forced-colors: active) {
+  .range-page[data-selected="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+}
 .range-preview-bar { justify-content: space-between; margin-block: 4px; }
 @media (max-width: 780px), (pointer: coarse) {
-  .range-preview, .range-select, .range-shortcuts button { min-height: 44px; min-width: 44px; }
+  .range-page, .range-shortcuts button { min-height: 44px; min-width: 44px; }
   .range-pages { max-height: min(31dvh, 244px); }
   .range-instructions span { display: none; }
 }

@@ -24,7 +24,7 @@ export async function verifyRangeGestures({ browser, origin, root, output }) {
     await button('查看待发送整页').click();
     const picker = page.getByRole('group', { name: '批阅页码' });
     const check = n => picker.getByRole('checkbox', { name: '选择第 ' + n + ' 页', exact: true });
-    const preview = n => picker.getByRole('button', { name: '预览第 ' + n + ' 页', exact: true });
+    const preview = picker.getByRole('spinbutton', {name:'预览页码'});
     const chosen = () => picker.getByRole('checkbox', { checked: true }).evaluateAll(nodes =>
       nodes.map(node => Number(node.getAttribute('aria-label').match(/\d+/)[0])));
     assert.equal(await picker.getByRole('checkbox').count(), 5);
@@ -44,7 +44,7 @@ export async function verifyRangeGestures({ browser, origin, root, output }) {
     await check(5).focus();
     await page.keyboard.press('Space');
     assert.deepEqual(await chosen(), [4, 5]);
-    await preview(5).click();
+    await preview.fill('5');
     await page.getByAltText('将发送的整页 JPEG').waitFor();
     assert.deepEqual(await chosen(), [4, 5]);
     await picker.screenshot({ path: resolve(output, 'page-range-desktop.png') });

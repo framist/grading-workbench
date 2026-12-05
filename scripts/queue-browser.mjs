@@ -143,9 +143,9 @@ async function choose(page, indices) {
   }
   const images = [];
   for (const index of indices) {
-    const preview = button(selector,`预览第 ${index + 1} 页`);
-    await preview.click();
-    assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+    const preview = selector.getByLabel('预览页码');
+    await preview.fill(String(index + 1));
+    assert.equal(await preview.inputValue(), String(index + 1));
     const image = page.getByAltText('将发送的整页 JPEG');
     await image.evaluate(el => el.decode());
     images.push(await image.getAttribute('src'));
