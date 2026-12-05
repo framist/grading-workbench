@@ -119,7 +119,13 @@ test('a dense single line uses its own margin; crowded shared lines require a ma
   }
   assert.equal(hitInkText(paired,crowded(true),{x:.5,y:.1}),null);
   const blocked = layout(crowded(false), page(first,second));
-  assert.ok([...blocked.values()].every(p => !p.label && !p.tag && p.stroke.length));
+  for (const [i,entry] of [first,second].entries()) {
+    const p = blocked.get(entry.id);
+    assert.equal(p.label,null);
+    assert.equal(p.tag.text,'['+(i+1)+']');
+    assert.equal(p.reference.number,i+1);
+    assert.ok(p.stroke.length);
+  }
 });
 
 test('dark local paper remains available in a shadow while pencil strokes and page borders remain occupied', () => {
@@ -224,51 +230,134 @@ test('the same word follows only the nominated side and exact font size, with ev
   assert.equal(layout(surface,page(nominated(largest))).get('model').label.scale,1.8);
 });
 
-test('unsafe, unrelated, undersized, missing and ambiguous nominations retain the source symbol without choosing a fallback', () => {
-  const occupied = box(.425,.436,.46,.451);
-  const mask = box(.428,.437,.449,.445);
+test('AI writes at its supplied centre and font despite ink, intervening rows, tiny boxes and other marks', () => {
+  const note = {...belowWord,kind:'note',label:'teacher',id:'note',note:'',excerpt:''};
   const other = {...mark('other',box(.39,.46,.50,.49),'strike',''), y:.475,y2:.475};
-  const note = {...box(.41,.438,.47,.453),kind:'note',label:'teacher',id:'note',note:'',excerpt:''};
-  const clear = raster([proofWord]);
-  const cases = [
-    [clear,page(nominated(null))],
-    [clear,page(nominated({...belowWord,side:'above'}))],
-    [clear,page(nominated({...belowWord,y:.64,y2:.66}))],
-    [clear,page(nominated({...belowWord,x:.55,x2:.61}))],
-    [clear,page(nominated({...belowWord,x:.445,x2:.453}))],
-    [clear,page(nominated({...belowWord,fontSize:5.9}))],
-    [clear,page(nominated({...belowWord,fontSize:18.1}))],
-    [clear,page(nominated({...belowWord,fontSize:18}))], // exact type size cannot fit; never shrink it.
-    [raster([proofWord,occupied]),page(nominated(belowWord))],
-    [raster([proofWord,box(.41,.428,.48,.430)]),page(nominated(belowWord))],
-    [clear,{...page(nominated(belowWord)),privacyMasks:[mask]}],
-    [clear,{...page(nominated(belowWord)),score:24.5,scoreSpot:{x:.43,y:.438}}],
-    [clear,page(nominated(belowWord),note)],
-    [clear,page(nominated(belowWord),other)], // another marked word is as close to the label.
-    [raster(),page(nominated(belowWord))], // no local visible source at the nominated word.
-  ];
-  for(const [surface,p] of cases) {
-    const placed=layout(surface,p).get('model');
-    assert.ok(placed.stroke.length);
-    assert.equal(placed.label,null);
-    assert.equal(placed.labelSide,undefined);
+  const cases = [belowWord, {...belowWord,side:'above'}, {...belowWord,y:.64,y2:.66},
+    {...belowWord,x:.445,x2:.446,fontSize:18}, {...belowWord,x:.001,x2:.002}];
+  for (const where of cases) {
+    const queries = [];
+    const surface = {width:600,height:800,coverage(r){queries.push(r);return 1;}};
+    const m = nominated(where);
+    const p = {...page(m,note,other),score:24.5,scoreSpot:{x:.43,y:.438}};
+    const placed = layout(surface,p).get(m.id);
+    assert.deepEqual(queries,[proofWord]); // Never consult the target region for collisions.
+    assert.equal(placed.label.text,'walked');
+    assert.equal(placed.label.scale,where.fontSize/10);
+    assert.equal(placed.labelSide,where.side);
+    const b = paperToPage(placed.label.bounds,surface);
+    assert.ok(Math.abs((b.x+b.x2-where.x-where.x2)/2)<1e-8);
+    assert.ok(Math.abs((b.y+b.y2-where.y-where.y2)/2)<1e-8);
+    assert.deepEqual(placed.stroke,[{x:m.x*PAPER_WIDTH,y:m.y*(PAPER_WIDTH*800/600)},
+      {x:m.x2*PAPER_WIDTH,y:m.y2*(PAPER_WIDTH*800/600)}]);
   }
-  const legacy = mark('previous',proofWord);
-  assert.ok(layout(clear,page(legacy)).get(legacy.id).label);
 });
 
-test('same-line model margin labels carry paired numbers inside the requested boxes; overlapping labels are withheld', () => {
+test('AI omits missing or malformed positions, blank sources and redactions in the source, requested or actual glyph area', () => {
+  const sheet = raster([proofWord]);
+  const tiny = {...belowWord,x:.44,x2:.441,fontSize:18};
+  const unsafe = [
+    [sheet,page(nominated(null))],
+    [sheet,page(nominated({...belowWord,x:-.02}))],
+    [sheet,page(nominated({...belowWord,fontSize:5.9}))],
+    [sheet,page(nominated({...belowWord,fontSize:18.1}))],
+    [raster(),page(nominated(belowWord))],
+    [sheet,{...page(nominated(belowWord)),privacyMasks:[proofWord]}],
+    [sheet,{...page(nominated(belowWord)),privacyMasks:[box(.44,.436,.45,.442)]}],
+    [sheet,{...page(nominated(tiny)),privacyMasks:[box(.40,.438,.402,.449)]}], // only the full-size text reaches this mask
+  ];
+  for (const [surface,p] of unsafe) {
+    const placed=layout(surface,p).get('model');
+    assert.equal(placed.label,null);
+    assert.equal(placed.tag,undefined);
+    assert.deepEqual(placed.stroke,[]);
+  }
+});
+
+test('overlapping AI labels both draw verbatim and AI insertion carets keep their gap even over ink', () => {
   const otherWord=box(.54,.4,.63,.425);
-  const surface=raster([proofWord,otherWord]);
-  const left=nomination('left-margin',box(.025,.4,.16,.425),9);
-  const right=nomination('right-margin',box(.82,.4,.97,.425),11);
-  const one=nominated(left,'first'), two={...mark('second',otherWord),labelLocation:right};
+  const surface=raster([box(0,0,1,1)]);
+  const location=nomination('right-margin',box(.83,.4,.92,.425),9);
+  const one=nominated(location,'first');
+  const two={...mark('second',otherWord,'caret','to'),x:.535,x2:.535,labelLocation:location};
   const result=layout(surface,page(one,two));
-  assert.equal(result.get('first').label.text,'1. walked');
-  assert.equal(result.get('second').label.text,'2. walked');
-  assert.equal(result.get('first').tag.text,'1');
-  assert.equal(result.get('second').tag.text,'2');
-  const collision=layout(surface,page(one,{...two,labelLocation:left}));
-  assert.equal(collision.get('first').labelSide,'left-margin');
-  assert.equal(collision.get('second').label,null);
+  assert.equal(result.get('first').label.text,'walked');
+  assert.equal(result.get('second').label.text,'to');
+  assert.equal(result.get('first').labelSide,'right-margin');
+  assert.equal(result.get('second').labelSide,'right-margin');
+  assert.ok(overlap(result.get('first').label.bounds,result.get('second').label.bounds));
+  assert.equal(result.get('second').stroke[1].x,.535*PAPER_WIDTH);
+  assert.equal(result.get('second').stroke[1].y,two.y*(PAPER_WIDTH*800/600));
+});
+
+test('local labels without space on their own row become numbered paper notes quoting the source', () => {
+  const dense = box(0,.28,1,.72);
+  const sheet = raster([dense]);
+  const word = box(.42,.48,.49,.50);
+  const one = mark('a',word);
+  const two = {...mark('b',box(.58,.48,.64,.50),'caret','to'), x:.575,x2:.575};
+  const masked = box(0,.70,1,1);
+  const placements = layout(sheet,{...page(one,two), privacyMasks:[masked]});
+  for (const [id,expected] of [['a','[1] walk → walked'],['b','[2] walk → to walk']]) {
+    const p = placements.get(id);
+    assert.equal(p.labelSide,'page-note');
+    assert.equal(p.label.text,expected);
+    const b = paperToPage(p.label.bounds,sheet);
+    assert.equal(sheet.coverage(b),0);
+    assert.equal(overlap(b,masked),false);
+    assert.equal(hitInkText(placements,sheet,{x:(b.x+b.x2)/2,y:(b.y+b.y2)/2}),id);
+  }
+  assert.equal(overlap(placements.get('a').label.bounds,placements.get('b').label.bounds),false);
+});
+
+test('adjacent lines touching at their boundaries can each use an unnumbered same-row margin', () => {
+  const first=mark('one',box(.31,.40,.39,.42));
+  const second=mark('two',box(.62,.42,.69,.44));
+  const surface={width:600,height:800,coverage(r){
+    return r.x>.90 || r.x2<.10 || (r.y2-r.y)*800<2 ? 0 : 1;
+  }};
+  const result=layout(surface,page(first,second));
+  for (const id of ['one','two']) {
+    assert.equal(result.get(id).label.text,'walked');
+    assert.equal(result.get(id).inMargin,true);
+  }
+});
+
+test('local placement has bounded total probe cost on a completely crowded 100-mark sheet', () => {
+  let probes = 0;
+  const surface = {width:600,height:800,coverage(){probes++;return 1;}};
+  const marks = Array.from({length:100},(_,i) => {
+    const x = .1 + (i%10)*.08, y = .1 + Math.floor(i/10)*.08;
+    return mark(String(i),box(x,y,x+.055,y+.028));
+  });
+  const placed=layout(surface,page(...marks));
+  assert.equal(placed.size,100);
+  assert.ok([...placed.values()].every(p => !p.label && !p.tag && !p.stroke.length));
+  assert.ok(probes < 15_000, `crowded page took ${probes} optical probes`);
+});
+
+test('symbol-only AI refinement and deletion keep their verified source strokes without requesting or drawing letters', () => {
+  const source = box(.32,.42,.40,.45);
+  const midpoint = (source.y+source.y2)/2;
+  const marks = [
+    {...mark('optional',source,'refine',''), labelLocation:null},
+    {...mark('deleted',source,'strike',''), y:midpoint,y2:midpoint,labelLocation:null},
+  ];
+  const surface=raster([source]);
+  const noLetters=() => assert.fail('A symbol-only correction has no letter metrics');
+  const results=layoutProofInk(surface,marks,page(...marks),noLetters);
+  for (const m of marks) {
+    const placed=results.get(m.id);
+    assert.equal(placed.dashed,m.kind==='refine');
+    assert.deepEqual(placed.stroke,[{x:m.x*PAPER_WIDTH,y:m.y*(PAPER_WIDTH*800/600)},
+      {x:m.x2*PAPER_WIDTH,y:m.y2*(PAPER_WIDTH*800/600)}]);
+    assert.equal(placed.label,null);
+    assert.equal(placed.tag,undefined);
+  }
+  for (const blocked of [
+    layoutProofInk(surface,marks,{...page(...marks),privacyMasks:[source]},noLetters),
+    layoutProofInk(raster(),marks,page(...marks),noLetters),
+  ]) assert.ok([...blocked.values()].every(p => p.stroke.length===0 && p.label===null));
+  const missingLabelBox={...marks[0],label:'walked'};
+  assert.deepEqual(layout(surface,page(missingLabelBox)).get(missingLabelBox.id).stroke,[]);
 });

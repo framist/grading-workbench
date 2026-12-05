@@ -1,7 +1,7 @@
 import type { LabelLocation, Mark, Region } from './provider-contract';
 import type { Page, Point } from './types';
 import type { InkSurface } from './inkSurface';
-import { labelTiedToSource } from './labelGeometry.ts';
+import { validLabelLocation } from './labelGeometry.ts';
 
 // Measure once in paper units. Zoom, screen pixel ratio and output dpi only scale the result.
 import { PAPER_WIDTH, scoreBounds } from './scorePlacement.ts';
@@ -10,7 +10,8 @@ export const PROOF_FONT = 'italic 10px "Bradley Hand","Comic Sans MS","Nimbus Ro
 type PaperMark = Pick<Mark, 'id' | 'kind' | 'label' | keyof Region> & Partial<Pick<Mark, 'sourceBox' | 'excerpt' | 'labelLocation'>>;
 export function needsInkLayout(mark: PaperMark) {
   return mark.kind === 'caret' || mark.kind === 'refine' ||
-    (mark.kind === 'underline' && Boolean(mark.label || mark.sourceBox));
+    (mark.kind === 'underline' && Boolean(mark.label || mark.sourceBox)) ||
+    (mark.kind === 'strike' && Object.hasOwn(mark,'labelLocation'));
 }
 interface InkText extends Point {
   text: string;
@@ -22,8 +23,11 @@ export interface InkPlacement {
   dashed: boolean;
   label: InkText | null;
   tag?: InkText;
+  reference?: { number: number; side: 'left-margin' | 'right-margin' };
+  privacyBlocked?: true;
+  paperNumber?: number;
   inMargin?: boolean;
-  labelSide?: LabelLocation['side'] | 'beside';
+  labelSide?: LabelLocation['side'] | 'beside' | 'page-note';
 }
 /** Hit-test the same painted bounds used by the PDF and preview, including distant margin labels. */
 export function hitInkText(placements: Map<string, InkPlacement> | null, surface: InkSurface | null, point: Point) {
@@ -69,6 +73,7 @@ export function layoutProofInk(
   page: Pick<Page, 'score' | 'scoreSpot' | 'privacyMasks'>,
   measure: (label: string) => TextMetrics,
 ) {
+  const result = new Map<string, InkPlacement>();
   const height = PAPER_WIDTH * surface.height / surface.width;
   const targets = marks.map(mark => {
     const box = paperBox(mark.sourceBox ?? mark, height);
@@ -79,40 +84,92 @@ export function layoutProofInk(
   const masks = (page.privacyMasks ?? []).map(mask => paperBox(mask, height));
   const symbols = marks.map(mark => symbolBounds(mark,height));
   const reserved = targets.map(r => expand(r, 0.7));
+  reserved.push(...masks, ...symbols.filter((_, i) => !needsInkLayout(marks[i])));
   if (page.scoreSpot && page.score !== null) {
     reserved.push(paperBox(scoreBounds(page.scoreSpot, page.score, height), height));
   }
   // Each padded rectangle must be free of visible source strokes and other annotations.
-  function free(box: Region, own = -1) {
+  function free(box: Region, own = -1, text = false) {
     if (box.x < 0.7 || box.y < 0.7 || box.x2 > PAPER_WIDTH-0.7 || box.y2 > height-0.7 ||
         reserved.some((r,i) => i !== own && intersects(r, box))) return false;
-    return surface.coverage({
+    const coverage = surface.coverage({
       x: box.x/PAPER_WIDTH, y: box.y/height, x2: box.x2/PAPER_WIDTH, y2: box.y2/height,
-    }) < 0.001;
+    });
+    if (coverage >= .001) return false;
+    if (!text) return true;
+    const pixels = (box.x2-box.x)*(box.y2-box.y)*(surface.width/PAPER_WIDTH)**2;
+    return coverage*pixels <= .1;
   }
-  const result = new Map<string, InkPlacement>();
+  function size(text: string, scale = 1) {
+    const m = measure(text);
+    const left = m.actualBoundingBoxLeft * scale, ascent = m.actualBoundingBoxAscent * scale;
+    return {text, scale, left, ascent, w:left + m.actualBoundingBoxRight*scale, h:ascent + m.actualBoundingBoxDescent*scale};
+  }
+  function textAt(glyph: ReturnType<typeof size>, origin: Point, padding: number): InkText {
+    return {text:glyph.text, scale:glyph.scale, x:origin.x+glyph.left, y:origin.y+glyph.ascent,
+      bounds:expand({x:origin.x,y:origin.y,x2:origin.x+glyph.w,y2:origin.y+glyph.h},padding)};
+  }
+  const pageNotes: (() => void)[] = [];
+  const references: (() => void)[] = [];
+  // AI layout is literal. It has first claim on its requested positions; other AI
+  // labels may overlap by design. Optical verification concerns the original word only.
+  for (const [i,mark] of marks.entries()) {
+    if (!needsInkLayout(mark) || !Object.hasOwn(mark,'labelLocation')) continue;
+    const placed: InkPlacement = {stroke:[], dashed:mark.kind === 'refine', label:null};
+    result.set(mark.id,placed);
+    const source = mark.sourceBox, location = mark.labelLocation;
+    if (!source || ![source.x,source.y,source.x2,source.y2].every(v=>Number.isFinite(v) && v>=0 && v<=1) ||
+        source.x>=source.x2 || source.y>=source.y2 || surface.coverage(source) < .001) continue;
+    if (masks.some(r => intersects(r,targets[i]))) {
+      placed.privacyBlocked = true;
+      continue;
+    }
+
+    const text = mark.label.trim();
+    if (text) {
+      if (!validLabelLocation(location)) continue;
+      const area = paperBox(location,height);
+      const glyph = size(text,location.fontSize/10);
+      const label = textAt(glyph,{x:(area.x+area.x2-glyph.w)/2,y:(area.y+area.y2-glyph.h)/2},.9);
+      if (masks.some(r => intersects(r,area) || intersects(r,label.bounds))) {
+        placed.privacyBlocked = true;
+        continue;
+      }
+      placed.label = label;
+      placed.labelSide = location.side;
+      if (location.side === 'left-margin' || location.side === 'right-margin') placed.inMargin = true;
+      reserved.push(label.bounds);
+    } else if (location !== null || (mark.kind !== 'refine' && mark.kind !== 'strike')) continue;
+    const x = mark.x*PAPER_WIDTH, y = mark.y*height;
+    const stroke = mark.kind === 'caret' ? [{x:x-1.7,y:y+2.5},{x,y},{x:x+1.7,y:y+2.5}]
+      : [{x,y},{x:mark.x2*PAPER_WIDTH,y:mark.y2*height}];
+    const symbol = expand(envelope(stroke),.75);
+    if (!masks.some(r => intersects(r,symbol))) {
+      placed.stroke = stroke;
+      reserved.push(symbol);
+    }
+  }
   for (const [index, mark] of marks.entries()) {
-    if (!needsInkLayout(mark)) continue;
+    if (!needsInkLayout(mark) || result.has(mark.id)) continue;
     const { x, x2, y, y2 } = targets[index];
     const insertion = mark.kind === 'caret';
     const center = insertion ? mark.x*PAPER_WIDTH : (x+x2)/2;
     const placed: InkPlacement = { stroke: [], dashed: mark.kind === 'refine', label: null };
     result.set(mark.id, placed);
 
-    const modelPositioned = Object.hasOwn(mark, 'labelLocation');
-    if (modelPositioned && (!mark.sourceBox || masks.some(mask => intersects(mask, targets[index])))) continue;
-    function permitted(box: Region, own = -1) {
-      return (!modelPositioned || !masks.some(mask => intersects(mask,box))) && free(box,own);
-    }
+    const source = mark.sourceBox;
+    if (source && ![source.x,source.y,source.x2,source.y2].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) continue;
+    if (source && (source.x >= source.x2 || source.y >= source.y2 || masks.some(mask => intersects(mask,targets[index])))) continue;
+    const grounded = source && surface.coverage(source) >= .001;
     function place(points: Point[]) {
-      if (placed.stroke.length || !permitted(expand(envelope(points), 0.75), index)) return false;
+      if (placed.stroke.length || !free(expand(envelope(points), 0.75), index)) return false;
       placed.stroke = points;
       return true;
     }
     if (insertion) {
       // Do not drift into the next gap. The apex stays at the exact horizontal insertion coordinate.
       const baseline = mark.y*height;
-      for (const dy of [0, -2, -4, -6]) {
+      for (const dy of [0, -2, -4, -6, -1, -3, 1]) {
         const tip = baseline + dy;
         if (place([{x:center-1.7, y:tip+2.5}, {x:center, y:tip}, {x:center+1.7, y:tip+2.5}])) break;
       }
@@ -129,6 +186,15 @@ export function layoutProofInk(
           }
           if (placed.stroke.length) break;
         }
+        // If the centre touches a descender, try a short baseline segment under a
+        // different part of the same word before settling for a tick beside it.
+        const sideSpan = Math.min(6, (x2-x)/3);
+        for (const start of [x+1, x2-sideSpan-1]) {
+          if (placed.stroke.length || sideSpan < 3) break;
+          for (const dy of [0.8, 2, -0.6]) {
+            if (place([{x:start, y:y2+dy}, {x:start+sideSpan, y:y2+dy}])) break;
+          }
+        }
         // Crowded lines get a short tick beside the word; the full explanation stays in the review.
         for (const cx of [x2+2.5, x-2.5, x2+4, x-4]) {
           for (const cy of [(y+y2)/2, y+1, y2-1]) {
@@ -138,28 +204,28 @@ export function layoutProofInk(
         }
       }
     }
-    if (!placed.stroke.length) continue;
-    reserved.push(expand(envelope(placed.stroke), 0.75));
+    if (placed.stroke.length) reserved.push(expand(envelope(placed.stroke), 0.75));
     const label = mark.label.trim();
     if (!label || /[\r\n]/.test(label)) continue;
-    function size(text: string, scale = 1) {
-      const m = measure(text);
-      const left = m.actualBoundingBoxLeft * scale, ascent = m.actualBoundingBoxAscent * scale;
-      return { text, scale, left, ascent, w: left + m.actualBoundingBoxRight * scale,
-        h: ascent + m.actualBoundingBoxDescent * scale };
+    function fitAt(glyph: ReturnType<typeof size>, origin: Point, padding: number): InkText | null {
+      const item = textAt(glyph,origin,padding);
+      return free(item.bounds,-1,true) ? item : null;
     }
-    function fit(glyph: ReturnType<typeof size>, origins: Point[], padding = 0.9, allowBelow = false): InkText | null {
+    function fit(glyph: ReturnType<typeof size>, origins: Point[], padding = 0.9, allowBelow = false) {
       for (const origin of origins) {
-        const bounds = expand({ x: origin.x, y: origin.y, x2: origin.x+glyph.w, y2: origin.y+glyph.h }, padding);
-        if ((!allowBelow && bounds.y2 > y2+1) || !permitted(bounds)) continue;
-        return { text:glyph.text, scale:glyph.scale, x:origin.x+glyph.left, y:origin.y+glyph.ascent, bounds };
+        if (!allowBelow && origin.y+glyph.h+padding > y2+1) continue;
+        const found = fitAt(glyph,origin,padding);
+        if (found) return found;
       }
       return null;
     }
     const glyph = size(label);
     if (!(glyph.w > 0 && glyph.h > 0)) continue;
     const lineMiddle = (y+y2)/2;
-    const sharedLine = targets.some((r,i) => i !== index && r.y < y2+1.5 && r.y2 > y-1.5);
+    // Touching word boxes on adjacent lines do not share a baseline. Requiring a
+    // paired number in that case can needlessly suppress a clear margin correction.
+    const sharedLine = targets.some((r,i) => i !== index &&
+      Math.min(y2,r.y2) - Math.max(y,r.y) > Math.min(y2-y,r.y2-r.y) * .5);
     const number = String(index+1);
     function sourceTag() {
       const digit = size(number,.72), near: Point[] = [];
@@ -169,97 +235,115 @@ export function layoutProofInk(
       return fit(digit,near,.6);
     }
 
-    if (modelPositioned) {
-      const location = mark.labelLocation;
-      if (!location || !mark.sourceBox || !labelTiedToSource(location, mark.sourceBox, insertion ? mark.x : undefined) ||
-          surface.coverage(mark.sourceBox) < .001) continue;
-      const area = paperBox(location,height);
-      // The summed-area map interpolates the edges of its 2px cells. Allow only a
-      // fractional sampling pixel of boundary spill, independent of rectangle size.
-      const sampledPixels = (location.x2-location.x)*surface.width*(location.y2-location.y)*surface.height;
-      if (!permitted(area) || surface.coverage(location)*sampledPixels > .1 ||
-          symbols.some((r,i) => i !== index && intersects(r,area))) continue;
-      const margin = location.side === 'left-margin' || location.side === 'right-margin';
-      const cx = (area.x+area.x2)/2, cy = (area.y+area.y2)/2;
-      if (!margin) {
-        // An intervening line of handwriting can make an otherwise clear rectangle belong
-        // to the next row. Inspect the short vertical corridor, excluding the word's edge.
-        const strip = { x: Math.max(x,area.x), x2: Math.min(x2,area.x2),
-          y: location.side === 'above' ? area.y2 : y2+1.5,
-          y2: location.side === 'above' ? y-1.5 : area.y };
-        if (strip.x2-strip.x > 1 && strip.y2-strip.y > 1 &&
-            surface.coverage({ x:strip.x/PAPER_WIDTH, x2:strip.x2/PAPER_WIDTH,
-              y:strip.y/height, y2:strip.y2/height }) > .025) continue;
-        // For an inline correction the chosen box must read as belonging to this mark.
-        // A different marked word as close to its centre makes that association ambiguous.
-        const distance = (r: Region) => Math.hypot(Math.max(0,r.x-cx,cx-r.x2),Math.max(0,r.y-cy,cy-r.y2));
-        const ours = distance(targets[index]);
-        if (targets.some((r,i) => i !== index && marks[i].sourceBox && distance(r) <= ours+0.5)) continue;
-      }
-      const text = margin && sharedLine ? number+'. '+label : label;
-      const writing = size(text,location.fontSize/10);
-      if (writing.w+1.8 > area.x2-area.x || writing.h+1.8 > area.y2-area.y) continue;
-      // Centre the full measured glyphs inside the model's nominated rectangle. No search
-      // for a different origin, side or margin when the rectangle is occupied or too small.
-      const exact = fit(writing,[{x:cx-writing.w/2,y:cy-writing.h/2}],.9,true);
-      if (!exact) continue;
-      if (margin && sharedLine) {
-        const tag = sourceTag();
-        if (!tag || intersects(tag.bounds,area)) continue;
-        placed.tag = tag;
-        reserved.push(tag.bounds);
-      }
-      placed.label = exact;
-      placed.labelSide = location.side;
-      if (margin) placed.inMargin = true;
-      reserved.push(area);
-      continue;
-    }
-    if (glyph.w > PAPER_WIDTH*.22 || glyph.h > 18) continue;
-    // Preserve the established layout of manual and previously adopted marks.
-    const origins: Point[] = [];
-    for (const horizontal of [center-glyph.w/2, x, x2-glyph.w]) {
-      for (const gap of [1, 2.5, 4, 6]) origins.push({ x: horizontal, y: y-glyph.h-gap });
-    }
-    for (const sideGap of [2.5, 4, 6]) {
-      for (const dy of [0,-1.5]) {
-        const top = Math.min(lineMiddle-glyph.h/2,y2-glyph.h) + dy;
-        origins.push({ x: x2+sideGap, y: top }, { x: x-sideGap-glyph.w, y: top });
-      }
-    }
-    placed.label = fit(glyph, origins);
-    if (!placed.label) {
-      // In a dense paragraph a margin entry stays level with its word. If two marks share a
-      // line, the text is only eligible when matching numbers fit both here and at the mark.
-      const marginText = sharedLine ? size(number + '. ' + label) : glyph;
-      const marginOrigins: Point[] = [];
-      for (const inset of [8, 12, 16, 21, 27, 33]) {
-        const right = PAPER_WIDTH-inset-marginText.w;
-        for (const horizontal of (center > PAPER_WIDTH/2 ? [right, inset] : [inset, right])) {
-          const isLeft = horizontal === inset;
-          if ((isLeft && horizontal+marginText.w > x-3) || (!isLeft && horizontal < x2+3)) continue;
-          // A left/right note must fit inside the page's outer tenth.
-          if (isLeft ? horizontal+marginText.w > PAPER_WIDTH*.10 : horizontal < PAPER_WIDTH*.90) continue;
-          const top = Math.min(lineMiddle-marginText.h/2,y2-marginText.h);
-          marginOrigins.push({ x: horizontal, y: top }, { x: horizontal, y: top-1 });
+    function fitMargin(text: ReturnType<typeof size>) {
+      // Keep every candidate in the page's outer tenth, level with the source word.
+      // Search both margins in paper units; the photographed edge can be dark.
+      const top = Math.min(lineMiddle-text.h/2,y2-text.h);
+      const origins: Point[] = [];
+      for (const inset of [3,7,12,18,27,36,45]) {
+        if (inset+text.w > PAPER_WIDTH*.10) break;
+        const right = PAPER_WIDTH-inset-text.w;
+        for (const left of (center > PAPER_WIDTH/2 ? [right,inset] : [inset,right])) {
+          if (left+text.w > x-3 && left < x2+3) continue;
+          for (const dy of [0, -2, 2]) origins.push({x:left, y:top+dy});
         }
       }
-      const margin = fit(marginText, marginOrigins);
-      if (margin && sharedLine) {
+      return fit(text,origins);
+    }
+
+    function placeLocalLabel() {
+      if (glyph.w > PAPER_WIDTH*.22 || glyph.h > 18 || !placed.stroke.length) return;
+      // Preserve the established layout of manual and previously adopted marks.
+      const origins: Point[] = [];
+      for (const horizontal of [center-glyph.w/2, x, x2-glyph.w]) {
+        for (const gap of [1, 2.5, 4, 6]) origins.push({ x: horizontal, y: y-glyph.h-gap });
+      }
+      for (const sideGap of [2.5, 4, 6]) {
+        for (const dy of [0,-1.5]) {
+          const top = Math.min(lineMiddle-glyph.h/2,y2-glyph.h) + dy;
+          origins.push({ x: x2+sideGap, y: top }, { x: x-sideGap-glyph.w, y: top });
+        }
+      }
+      placed.label = fit(glyph, origins);
+      if (!placed.label) {
+        // In a dense paragraph a margin entry stays level with its word. If two marks share a
+        // line, the text is only eligible when matching numbers fit both here and at the mark.
+        const marginText = sharedLine ? size(number + '. ' + label) : glyph;
+        const margin = fitMargin(marginText);
+        if (margin && sharedLine) {
+          const tag = sourceTag();
+          if (tag && !intersects(tag.bounds,margin.bounds)) {
+            placed.tag = tag;
+            reserved.push(tag.bounds);
+            placed.label = margin;
+          }
+        } else if (margin) placed.label = margin;
+        if (placed.label) placed.inMargin = true;
+      }
+      if (placed.label) {
+        placed.labelSide = placed.inMargin ? (placed.label.x < x ? 'left-margin' : 'right-margin')
+          : placed.label.bounds.y2 <= y ? 'above' : 'beside';
+        reserved.push(placed.label.bounds);
+      }
+    }
+
+    // A detached note quotes the real source word, so paper readers can identify it
+    // even when there is no safe caret or underline. Never infer an insertion gap.
+    function placePageNote() {
+      if (placed.label || !source || !mark.excerpt?.trim()) return;
+      const excerpt = mark.excerpt.trim();
+      const correction = !insertion ? label : mark.x < source.x ? label+' '+excerpt
+        : mark.x > source.x2 ? excerpt+' '+label : null;
+      if (!correction) return;
+      const text = '['+number+'] '+excerpt+' → '+correction;
+      const writing = size(text);
+      if (writing.w > PAPER_WIDTH-8 || writing.h > height-8) return;
+      // Require clearance for the full note plus a 2 pt border.
+      const maxX = PAPER_WIDTH-writing.w-3, maxY = height-writing.h-3;
+      const startY = Math.max(3, Math.min(maxY,lineMiddle-writing.h/2));
+      function accept(x: number,y: number) {
+        const found = fitAt(writing,{x,y},2);
+        if (!found) return false;
+        placed.label = found;
+        placed.labelSide = 'page-note';
+        placed.paperNumber = index+1;
+        reserved.push(found.bounds);
         const tag = sourceTag();
-        if (tag && !intersects(tag.bounds,margin.bounds)) {
+        if (tag) {
           placed.tag = tag;
           reserved.push(tag.bounds);
-          placed.label = margin;
         }
-      } else if (margin) placed.label = margin;
-      if (placed.label) placed.inMargin = true;
+        return true;
+      }
+      // A fixed number of margin and header/footer positions per note avoids a
+      // full-page pixel-grid search on every pointer move, even on a black scan.
+      for (const dy of [0,-12,12,-24,24,-36,36]) {
+        const top = startY+dy;
+        if (top >= 3 && top <= maxY && (accept(3,top) || accept(maxX,top))) return;
+      }
+      for (const top of [maxY-12,15,maxY-28,31,maxY-40,43,maxY,3]) {
+        if (top < 3 || top > maxY) continue;
+        for (const left of [3,maxX,(PAPER_WIDTH-writing.w)/2]) {
+          if (accept(left,top)) return;
+        }
+      }
     }
-    if (placed.label) {
-      placed.labelSide = placed.inMargin ? (placed.label.x < x ? 'left-margin' : 'right-margin')
-        : placed.label.bounds.y2 <= y ? 'above' : 'beside';
-      reserved.push(placed.label.bounds);
+    if (grounded) {
+      pageNotes.push(placePageNote);
+      references.push(() => {
+        if (placed.label) return;
+        const tag = fitMargin(size('['+number+']',.9));
+        if (!tag) return;
+        placed.tag = tag;
+        placed.reference = {number:index+1, side:tag.x<x ? 'left-margin' : 'right-margin'};
+        reserved.push(tag.bounds);
+      });
     }
+    if (!placed.stroke.length) continue;
+
+    placeLocalLabel();
   }
+  for (const placeNote of pageNotes) placeNote();
+  for (const placeReference of references) placeReference();
   return result;
 }

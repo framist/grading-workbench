@@ -53,7 +53,9 @@ export function SiteSettings({ config, proofLayout, onProofLayoutChange, paralle
               <option value="frontend">{proofLayoutLabel('frontend')}</option>
               <option value="ai">{proofLayoutLabel('ai')}</option>
             </select>
-            <small id="proof-layout-hint">{t('从下次批阅起生效。当前队列和已采用的批注沿用原排版。', 'Applies to future reviews. The active queue and previously accepted annotations keep their layout.')}</small>
+            <small id="proof-layout-hint">{proofLayout === 'ai'
+              ? t('下次批阅按 AI 给的位置和字号落笔，即使与原字重叠。', 'Future reviews use the exact position and size supplied by AI, including overlaps with the original writing.')
+              : t('下次批阅由工作台在原词附近或页边寻找留白。', 'For future reviews the workbench looks for open space near the word or in the margin.')}</small>
           </div>
         </div>
         {queueActive && <p id="settings-current-queue" className="assist-hint">

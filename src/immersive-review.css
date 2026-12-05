@@ -180,3 +180,9 @@
     outline-offset: 2px;
   }
 }
+.paper-correction-count {
+  margin: -.2rem 0 .45rem;
+  color: var(--muted);
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}

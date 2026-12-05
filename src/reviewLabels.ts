@@ -78,18 +78,32 @@ export function correctionPlacementHint(
     'left-margin': t('同一行左页边', 'in the left margin on the same line'),
     'right-margin': t('同一行右页边', 'in the right margin on the same line'),
     beside: t('原词旁', 'beside the original word'),
+    'page-note': t('页内空白处', 'in open space on the page'),
   };
   const size = mark.labelLocation?.fontSize;
+  if (placed?.privacyBlocked) return t('改词与隐私遮挡相交，仅在复核中显示。', 'This correction intersects a redaction and appears only in review.');
+  const missingPosition = mark.labelLocationIssue === 'not-proposed' ? t('AI 未提供改词位置。', 'The AI did not propose a label position. ')
+    : mark.labelLocationIssue === 'invalid' ? t('AI 的位置无效。', 'The proposed position was invalid. ')
+    : t('没有可用的 AI 改词位置。', 'No usable AI label position was recorded. ');
   if (placed?.label && placed.labelSide) {
     const side = sides[placed.labelSide];
-    return size ? t(`纸面改词在${side}，参考字号 ${size} 磅。`, `On paper, the correction is ${side} (reference size ${size} pt).`)
+    if (placed.labelSide === 'page-note') {
+      const n = placed.paperNumber;
+      return t(`纸面以页内引注 [${n}] 列出原词和改法。`,
+        `Paper note [${n}] quotes the original wording and the correction.`);
+    }
+    return size ? t(`已按 AI 坐标落字，模型标为「${side}」，参考字号 ${size} 磅。`, `Drawn at the AI coordinates, marked “${side}” by the model (reference size ${size} pt).`)
       : t(`纸面改词在${side}。`, `On paper, the correction is ${side}.`);
+  }
+  if (placed?.reference) {
+    const {number, side} = placed.reference;
+    return t(`改词放不下。在${sides[side]}查找 [${number}]，对应此条复核。`,
+      `There was no room for the correction. Find [${number}] ${sides[side]} to match this review item.`);
   }
   if (placed) {
     const symbolOnly = placed.stroke.length > 0;
-    if (mark.labelLocation === null) return symbolOnly
-      ? t('没有可用的改词位置，纸面仅画记号。', 'No usable label position. Only the proofreading mark appears on paper.')
-      : t('没有可用的改词位置，原词旁也放不下记号。此建议仅在复核中显示。', 'Neither the label nor the mark has a safe position. The suggestion appears only in review.');
+    if (mark.labelLocation === null) return missingPosition+t('此建议仅在复核中显示。', 'The suggestion appears only in review.');
+    if (mark.labelLocation) return t('原词位置或 AI 坐标未能核实，此建议仅在复核中显示。', 'The source word or AI coordinates could not be verified. This suggestion appears only in review.');
     return symbolOnly
       ? t('改词放不下，纸面仅画记号。', 'The correction did not fit safely. Only the proofreading mark appears on paper.')
       : t('原词旁放不下记号，此建议仅在复核中显示。', 'The mark could not fit safely near the word. The suggestion appears only in review.');

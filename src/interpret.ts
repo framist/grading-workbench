@@ -7,7 +7,8 @@ import type {
   Mark,
   Region,
 } from './provider-contract';
-import { labelLocationOk, scoreOk, touchesPrivacyMask } from './model.ts';
+import { scoreOk, touchesPrivacyMask } from './model.ts';
+import { validLabelLocation } from './labelGeometry.ts';
 import { fitScoreLocation } from './scorePlacement.ts';
 import { validateResult } from './assistance.ts';
 
@@ -33,11 +34,16 @@ function pageBox(c: ObjectValue): Region | null {
   return { x: left, x2: right, y: top, y2: bottom };
 }
 
-function readLabelLocation(value: unknown, source: Region, masks?: readonly Region[], gapX?: number) {
-  if (!object(value)) return null;
-  const { side, fontSize, left: x, top: y, right: x2, bottom: y2 } = value;
-  const location = { side, x, y, x2, y2, fontSize };
-  return labelLocationOk(location, source, gapX) && !touchesPrivacyMask(location, masks) ? location : null;
+function readLabelLocation(value: unknown, masks?: readonly Region[]):
+  Pick<Mark, 'labelLocation' | 'labelLocationIssue'> {
+  if (value === null) return { labelLocation: null, labelLocationIssue: 'not-proposed' };
+  if (object(value)) {
+    const { side, fontSize, left: x, top: y, right: x2, bottom: y2 } = value;
+    const location = { side, x, y, x2, y2, fontSize };
+    if (validLabelLocation(location) && !touchesPrivacyMask(location, masks))
+      return { labelLocation: location };
+  }
+  return { labelLocation: null, labelLocationIssue: 'invalid' };
 }
 
 function uniqueOffset(text: string, literal: string): number {
@@ -267,9 +273,9 @@ export function interpretReview(
       reason: explanation,
       mark: {
         id, ...position, sourceBox:box, label:substitution, excerpt:quote, note:explanation,
-        ...(req.proofLayout === 'ai' && { labelLocation: substitution
-          ? readLabelLocation(c.labelLocation, box, req.privacyMasks, position.kind === 'caret' ? position.x : undefined)
-          : null }),
+        ...(req.proofLayout === 'ai' && (substitution
+          ? readLabelLocation(c.labelLocation, req.privacyMasks)
+          : { labelLocation: null })),
       },
     });
   }

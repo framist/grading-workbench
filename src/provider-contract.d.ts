@@ -73,6 +73,8 @@ export interface Mark extends Region {
   sourceBox?: Region;
   /** Writable box on the oriented page. Null omits the paper label. Absent uses local layout. */
   labelLocation?: LabelLocation | null;
+  /** Why a new AI correction has a null labelLocation. Older marks did not record this. */
+  labelLocationIssue?: 'not-proposed' | 'invalid';
   label: string;
   note: string;
   excerpt: string;

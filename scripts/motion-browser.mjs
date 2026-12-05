@@ -185,9 +185,13 @@ export async function verifyMotion({browser, origin, root}) {
         await tool.click();
         assert.equal(await presses(tool),2, 'Turning reduced motion on must stop current and future releases');
         await page.emulateMedia({reducedMotion:'no-preference'});
-        await tool.evaluate(el => { el.click(); el.click(); });
+        const activeReleases = await tool.evaluate(el => {
+          el.click();
+          el.click();
+          return el.getAnimations().filter(a => a.id === 'desk-press-release').length;
+        });
         assert.equal(await presses(tool),4);
-        assert.equal(await tool.evaluate(el => el.getAnimations().filter(a => a.id === 'desk-press-release').length),1,
+        assert.equal(activeReleases,1,
           'Successive activations replace the old release');
         await page.emulateMedia({forcedColors:'none'});
         await verifyRangePress(page);

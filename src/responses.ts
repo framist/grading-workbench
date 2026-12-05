@@ -17,7 +17,7 @@ import { parseTemplateDraft, validateTemplateSource, validPageImage, wholePage, 
 import type { AssistanceRequest, Task, Criterion } from './provider-contract';
 export { ReviewResponseError, type GradeProgress };
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
-export const PROMPT_VERSION = 'essay-review/whole-page-v7';
+export const PROMPT_VERSION = 'essay-review/whole-page-v8';
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningEffort = (typeof EFFORTS)[number];
 export const DEFAULT_EFFORT: ReasoningEffort = 'medium';

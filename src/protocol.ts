@@ -1,7 +1,9 @@
 import type { ProofLayout } from './provider-contract';
 
 type Schema = {
-  type: string | string[];
+  type?: string | string[];
+  anyOf?: Schema[];
+  pattern?: string;
   enum?: (string | null)[];
   minimum?: number;
   maximum?: number;
@@ -36,18 +38,18 @@ const correctionFields = {
   bottom: n,
 };
 const normalizedCoordinate = { type: 'number', minimum: 0, maximum: 1 };
-const aiCorrection = obj({
-  ...correctionFields,
-  labelLocation: {
-    ...obj({
-      side: {type: 'string', enum: ['above', 'below', 'left-margin', 'right-margin']},
-      left: normalizedCoordinate, top: normalizedCoordinate,
-      right: normalizedCoordinate, bottom: normalizedCoordinate,
-      fontSize: {type: 'number', minimum: 6, maximum: 18},
-    }),
-    type: ['object', 'null'],
-  },
+const labelLocation = obj({
+  side: {type: 'string', enum: ['above', 'below', 'left-margin', 'right-margin']},
+  left: normalizedCoordinate, top: normalizedCoordinate,
+  right: normalizedCoordinate, bottom: normalizedCoordinate,
+  fontSize: {type: 'number', minimum: 6, maximum: 18},
 });
+const aiCorrection: Schema = { anyOf: [
+  obj({ ...correctionFields, edit:{type:'string', enum:['replace','insert-before','insert-after','optional']},
+    substitution:{type:'string',pattern:'\\S'}, labelLocation }),
+  obj({ ...correctionFields, edit:{type:'string',enum:['delete','optional']},
+    substitution:{type:'string',enum:['']}, labelLocation:{type:'null'} }),
+] };
 export const gradeSchema = obj({
   taskMatch: { type: 'string', enum: ['match', 'mismatch', 'uncertain'] },
   taskEvidence: s,
@@ -101,16 +103,11 @@ export function reviewSchema(scoring: boolean, layout: ProofLayout = 'frontend')
 export const feedbackInstructions = pageReviewInstructions + ' Do not score or rank the work. Return only task match evidence, transcription, corrections and uncertainties.';
 
 const labelInstructions = [
-  'For each correction inspect the space around that particular occurrence. Separately give labelLocation for the substitution text, in the same normalized coordinates of the entire oriented image.',
-  'Choose a compact writable rectangle that can fit the full substitution clearly without covering student handwriting, printed text, existing ink, masks, a score field, or another correction.',
-  'Prefer a clear gap immediately above or below the original word or insertion point, aligned horizontally with it. If both are crowded, choose a genuinely blank outer left or right margin on the same row so that the association with the source is clear.',
-  'Inspect the actual page before choosing the side; do not reuse a fixed position.',
-  'For this rectangle choose fontSize between 6 and 18 points inclusive on a reference page 595.2756 points wide, proportionally scaled on the actual page.',
-  'The full text is centered in your rectangle at that exact size, with 0.9 reference points of padding on each edge. Use a tight box that fits the actual glyphs.',
-  'Choose a comfortable reading size that fits, or leave the label off the paper.',
-  'Keep the original word box and gapX unchanged.',
-  'For a deletion or empty substitution use labelLocation:null.',
-  'If no suitable space is visible, keep the grounded correction and its original anchor and return labelLocation:null.',
+  'For every replacement, insertion, or optional refinement with substitution text, you must supply labelLocation and fontSize. Choose the final writing position yourself after inspecting the entire oriented page.',
+  'Use left < right and top < bottom within [0,1]. The full substitution is centered in this box and printed at your exact fontSize between 6 and 18 points on a reference page 595.2756 points wide.',
+  'Choose a readable position above or below the source, or in either margin. On crowded lines inspect the surrounding space and page margins, avoid obscuring the original writing as far as possible, and keep the correction clearly associated with its word. Keep the lettering within the page and outside all masked areas.',
+  'Report the original word bounds independently of the label bounds. For an insertion put gapX strictly outside the anchor on the chosen side, in the visible gap beside its edge.',
+  'Use labelLocation:null only for a deletion or other entry with no substitution text. If the source occurrence cannot be verified, report that uncertainty without placing a correction on the page.',
 ].join(' ');
 
 export function reviewInstructions(scoring: boolean, layout: ProofLayout = 'frontend') {

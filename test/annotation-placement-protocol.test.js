@@ -45,11 +45,21 @@ test('the requested review mode controls both actual API schema and instructions
       assert.equal(b.instructions,instructionsForLanguage(reviewInstructions(scoringEnabled,mode),language));
       assert.equal(Object.hasOwn(schema.properties,'scoreLocation'),scoringEnabled);
       const correction = schema.properties.corrections.items;
-      assert.equal(Object.hasOwn(correction.properties,'labelLocation'), mode === 'ai');
-      assert.equal(correction.required.includes('labelLocation'), mode === 'ai');
       if (mode === 'ai') {
-        const location = correction.properties.labelLocation;
-        assert.deepEqual(location.type,['object','null']);
+        assert.equal(correction.anyOf.length,2);
+        const [writing,symbol] = correction.anyOf;
+        for (const branch of correction.anyOf) {
+          assert.equal(branch.additionalProperties,false);
+          assert.ok(branch.required.includes('labelLocation'));
+          assert.equal(Object.hasOwn(branch.properties,'labelLocationIssue'),false);
+        }
+        assert.deepEqual(writing.properties.edit.enum,['replace','insert-before','insert-after','optional']);
+        assert.equal(new RegExp(writing.properties.substitution.pattern).test(''),false);
+        assert.deepEqual(symbol.properties.edit.enum,['delete','optional']);
+        assert.deepEqual(symbol.properties.substitution.enum,['']);
+        assert.equal(symbol.properties.labelLocation.type,'null');
+        const location = writing.properties.labelLocation;
+        assert.equal(location.type,'object');
         assert.equal(location.additionalProperties,false);
         assert.deepEqual(new Set(location.required),new Set(['side','left','top','right','bottom','fontSize']));
         assert.deepEqual(location.properties.fontSize,{type:'number',minimum:6,maximum:18});
@@ -58,7 +68,10 @@ test('the requested review mode controls both actual API schema and instructions
         }
         assert.match(b.instructions,/fontSize between 6 and 18/);
         assert.match(b.instructions,/labelLocation:null/);
+        assert.match(b.instructions,/must supply labelLocation and fontSize/);
+        assert.match(b.instructions,/strictly outside the anchor/);
       } else {
+        assert.equal(Object.hasOwn(correction.properties,'labelLocation'),false);
         assert.doesNotMatch(b.instructions,/labelLocation|fontSize/);
       }
       // The captured request mode must survive a setting change while the answer is in flight.
@@ -67,21 +80,27 @@ test('the requested review mode controls both actual API schema and instructions
     }});
     assert.equal(calls,1);
     assert.equal(Object.hasOwn(answer.ink[0].mark,'labelLocation'),mode === 'ai');
+    assert.equal(Object.hasOwn(answer.ink[0].mark,'labelLocationIssue'),false);
     if (mode === 'ai') assert.deepEqual(answer.ink[0].mark.labelLocation,stored(label));
     assert.equal(answer.grade !== null,scoringEnabled);
   }
 });
 
-test('four writable sides preserve the exact model rectangle, size and separate oriented source coordinates', () => {
+test('AI positions are kept exactly, independent of overlap, word distance, size or named side', () => {
   for (const candidate of [
     label,
     {...label,side:'below',top:.531,bottom:.551,fontSize:6},
     {...label,side:'left-margin',left:.035,right:.16,top:.499,bottom:.524,fontSize:18},
     {...label,side:'right-margin',left:.82,right:.945,top:.499,bottom:.524},
+    {...label,bottom:source.top + 1/2048}, // One physical scan pixel extends into the source box.
+    {...label,side:'above',top:.51,bottom:.53}, {...label,side:'below'},
+    {...label,left:.02,right:.09}, {...label,top:.1,bottom:.11}, {...label,side:'right-margin'},
+    {...label,left:0,right:.8,top:.1,bottom:.23}, {...label,left:.402,right:.4021},
   ]) {
     const [entry] = interpretReview(ai,value({...example,labelLocation:candidate})).ink;
     assert.deepEqual(entry.mark.sourceBox,anchors);
     assert.deepEqual(entry.mark.labelLocation,stored(candidate));
+    assert.equal(Object.hasOwn(entry.mark,'labelLocationIssue'),false);
     assert.equal(entry.mark.y,source.bottom);
     assert.equal(markOk(entry.mark),true);
   }
@@ -92,8 +111,7 @@ test('AI rejects unsuitable locations without dropping the supported correction;
   delete withoutLabel.labelLocation;
   const wrong = [null,undefined,'above',{}, {...label,left:-.1}, {...label,top:NaN},
     {...label,bottom:Infinity}, {...label,top:label.bottom}, {...label,left:label.right},
-    {...label,side:'above',top:.51,bottom:.53}, {...label,side:'below'},
-    {...label,left:.02,right:.09}, {...label,top:.1,bottom:.11}, {...label,side:'right-margin'},
+    {...label,right:1.001}, {...label,bottom:1.001}, {...label,top:-.001},
     {...label,side:'auto'}, {...label,fontSize:5.999}, {...label,fontSize:18.01},
     {...label,fontSize:undefined}, {...label,fontSize:'10'}, {...label,fontSize:Infinity}];
   for (const correction of [withoutLabel,...wrong.map(location=>({...example,labelLocation:location}))]) {
@@ -102,10 +120,12 @@ test('AI rejects unsuitable locations without dropping the supported correction;
     assert.equal(entry.mark.label,'brings');
     assert.equal(Object.hasOwn(entry.mark,'labelLocation'),true);
     assert.equal(entry.mark.labelLocation,null);
+    assert.equal(entry.mark.labelLocationIssue,correction.labelLocation === null ? 'not-proposed' : 'invalid');
   }
   const sensitive = {...ai,privacyMasks:[{x:.45,y:.477,x2:.49,y2:.48}]};
   const safe = interpretReview(sensitive,value());
   assert.equal(safe.ink[0].mark.labelLocation,null);
+  assert.equal(safe.ink[0].mark.labelLocationIssue,'invalid');
   assert.doesNotThrow(()=>validateResult(safe,sensitive));
   assert.throws(()=>validateResult(interpretReview(ai,value()),sensitive));
   assert.equal(interpretReview({...ai,privacyMasks:[anchors]},value()).ink.length,0);
@@ -116,6 +136,7 @@ test('a deletion never carries a paper label; an insertion may nominate a box ov
   const [strike] = interpretReview(ai,value(deletion)).ink;
   assert.equal(strike.mark.kind,'strike');
   assert.equal(strike.mark.labelLocation,null);
+  assert.equal(Object.hasOwn(strike.mark,'labelLocationIssue'),false);
   const atGap = {...label,side:'below',left:.503,right:.536,top:.526,bottom:.542};
   const caret = {...example,edit:'insert-after',quote:'tried',context:'I tried fix this.',substitution:'to',
     gapX:.506,labelLocation:atGap};
@@ -123,6 +144,22 @@ test('a deletion never carries a paper label; an insertion may nominate a box ov
   assert.equal(insertion.mark.x,.506);
   assert.deepEqual(insertion.mark.sourceBox,anchors);
   assert.deepEqual(insertion.mark.labelLocation,stored(atGap));
+  // Accepting absolute writing positions must not make an unsupported source/gap writable.
+  assert.equal(interpretReview(ai,value({...caret,gapX:source.right})).ink.length,0);
+  assert.equal(interpretReview(ai,value({...caret,certain:false})).ink.length,0);
+  assert.equal(interpretReview(ai,value({...caret,source:'printed'})).ink.length,0);
+});
+
+test('local layout ignores unsolicited diagnostic fields and retains no rejected geometry', () => {
+  const offered = {...example,labelLocation:{...label,left:-0.12345},labelLocationIssue:'not-proposed'};
+  const [local] = interpretReview(base,value(offered)).ink;
+  assert.equal(Object.hasOwn(local.mark,'labelLocation'),false);
+  assert.equal(Object.hasOwn(local.mark,'labelLocationIssue'),false);
+  const [checked] = interpretReview(ai,value(offered)).ink;
+  assert.equal(checked.mark.labelLocationIssue,'invalid');
+  assert.equal(checked.mark.labelLocation,null);
+  assert.deepEqual(checked.mark.sourceBox,anchors);
+  assert.ok(!JSON.stringify(checked).includes('-0.12345'));
 });
 
 test('legacy marks continue to validate, while malformed persisted AI geometry cannot pass as legacy', () => {

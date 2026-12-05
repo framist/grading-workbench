@@ -102,34 +102,36 @@ try {
       }
       // Inspect actual painted pixels. Neither the expected anchor nor the expected label
       // uses the layout engine, its surface mask, or its published placement bounds.
-      function measureInk(canvas, original, source, location, blocked, description) {
+      function measureInk(canvas, original, source, location, state, description) {
         const {width:w,height:h} = canvas;
         const ctx = canvas.getContext('2d');
         const bytes = ctx.getImageData(0,0,w,h).data;
         const base = original.getContext('2d').getImageData(0,0,w,h).data;
         const inside = (x,y,r) => x >= r.x && x <= r.x2 && y >= r.y && y <= r.y2;
         const anchorBand = {x:source.x-.004, x2:source.x2+.004, y:source.y2-.003, y2:source.y2+.010};
-        let lettering=0, anchor=0, stray=0, overlaps=0, left=w, right=0, top=h, bottom=0;
+        const expected=glyphSize(location.fontSize,w);
+        const cx=(location.x+location.x2)/2, cy=(location.y+location.y2)/2;
+        const dx=(expected[0]/2+2)/w, dy=(expected[1]/2+2)/h;
+        const labelBand={x:cx-dx,x2:cx+dx,y:cy-dy,y2:cy+dy};
+        let lettering=0, anchor=0, stray=0, overlaps=0, outsideBox=0, left=w, right=0, top=h, bottom=0;
         for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
           const i=(y*w+x)*4, r=bytes[i], g=bytes[i+1], b=bytes[i+2];
           if (bytes[i+3]<100 || r-g<65 || r-b<55 || Math.abs(g-b)>42) continue;
           const nx=(x+.5)/w, ny=(y+.5)/h;
-          if (inside(nx,ny,location)) {
+          if (inside(nx,ny,labelBand)) {
             lettering++;
+            if (!inside(nx,ny,location)) outsideBox++;
+            if (Math.min(base[i],base[i+1],base[i+2])<150) overlaps++;
             left=Math.min(left,x); right=Math.max(right,x);
             top=Math.min(top,y); bottom=Math.max(bottom,y);
           } else if (inside(nx,ny,anchorBand)) anchor++;
           else stray++;
-          if (Math.min(base[i],base[i+1],base[i+2])<150) overlaps++;
         }
         check(anchor >= 8,description+' lost its source underline');
-        check(!stray && !overlaps,description+' has '+stray+' off-target pixels and '+overlaps+' on source strokes');
-        if (blocked) {
-          check(lettering===0,description+' wrote in an occupied box');
-          return null;
-        }
-        check(lettering>=16 && right-left>=5 && bottom-top>=3,description+' has no legible label in the proposed box');
-        const expected=glyphSize(location.fontSize,w);
+        check(!stray,description+' has '+stray+' off-target pixels');
+        check(state==='occupied' ? overlaps>0 : overlaps===0, description+' label overlap with original ink: '+overlaps);
+        if (state==='too narrow at 18pt') check(outsideBox>0, description+' incorrectly clipped the writing to its box');
+        check(lettering>=16 && right-left>=5 && bottom-top>=3,description+' has no legible label at the requested centre');
         check(Math.abs(right-left+1-expected[0])<=2 && Math.abs(bottom-top+1-expected[1])<=2,
           description+' expected glyph dimensions '+expected+' but got '+[right-left+1,bottom-top+1]);
         return [left/w, top/h, (right+1)/w, (bottom+1)/h];
@@ -190,7 +192,6 @@ try {
             {location:{...candidate,x:cx-.014,x2:cx+.014,fontSize:18},state:'too narrow at 18pt'},
           );
           for (const {location,state} of placements) {
-            const blocked=state!=='clear';
             const centrePixel=rgba(original,[(location.x+location.x2)/2,(location.y+location.y2)/2]);
             check((state==='occupied'?black:white)(centrePixel),'Registration fixture does not match '+state);
             const marks=[{id:'mark',kind:'underline',x:source.x,y:source.y2,x2:source.x2,y2:source.y2,
@@ -199,7 +200,7 @@ try {
             const description=(cropped?'CropBox':'MediaBox')+' '+angle+'° '+location.side+' '+state;
             const inspect=(canvas,mode) => {
               check(canvas.width===original.width && canvas.height===original.height,description+' raster dimensions');
-              return measureInk(canvas,original,source,location,blocked,description+' '+mode);
+              return measureInk(canvas,original,source,location,state,description+' '+mode);
             };
             const preview=await checkPreview(approved,canvas=>inspect(canvas,'preview'));
             for (const mode of ['annotated','red']) {
@@ -213,7 +214,7 @@ try {
                 await makeRender(await exported.pdf.getPage(1),canvas,out,2).promise;
                 check((mode==='annotated'?magenta:white)(rgba(canvas,mask)),'Original/export layer changed');
                 const label=inspect(canvas,mode);
-                if (!blocked) check(label.every((n,i)=>Math.abs(n-preview[i])<.003),
+                check(label.every((n,i)=>Math.abs(n-preview[i])<.003),
                   description+' '+mode+' label differs from the preview');
                 canvas.width=canvas.height=0;
               } finally { await exported.dispose(); }

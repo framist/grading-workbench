@@ -82,7 +82,9 @@ async function mockServer(ctx, origin, setStreamRoute) {
         'Cache-Control':'no-store'});
       res.flushHeaders();
       const closed = new Promise(r => res.once('close', r));
-      slot.resolve({res, closed, hasLabelLayout: Object.hasOwn(body.text.format.schema.properties.corrections.items.properties, 'labelLocation'), instructions: body.instructions});
+      const correction = body.text.format.schema.properties.corrections.items;
+      const hasLabelLayout = correction.anyOf?.some(branch => branch.properties.labelLocation?.type === 'object') ?? false;
+      slot.resolve({res, closed, hasLabelLayout, instructions: body.instructions});
     } catch (e) {
       unexpected.push(String(e));
       slot?.reject(e);

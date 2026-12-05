@@ -132,9 +132,13 @@ async function mockTransport(ctx, origin) {
       if (expected.format === 'essay_feedback' || expected.format === gradeFormat) {
         const correction = b.text.format.schema.properties.corrections.items;
         if (expected.layoutMode === 'ai') {
-          assert.ok(correction.required.includes('labelLocation'));
-          const location = correction.properties.labelLocation;
-          assert.deepEqual(new Set(location.type),new Set(['object','null']));
+          const [writing,symbol] = correction.anyOf;
+          assert.ok(writing.required.includes('labelLocation'));
+          assert.ok(symbol.required.includes('labelLocation'));
+          assert.equal(symbol.properties.labelLocation.type,'null');
+          assert.deepEqual(symbol.properties.substitution.enum,['']);
+          const location = writing.properties.labelLocation;
+          assert.equal(location.type,'object');
           assert.deepEqual([location.properties.fontSize.minimum,location.properties.fontSize.maximum],[6,18]);
           assert.ok(location.required.includes('fontSize'));
           assert.deepEqual(new Set(location.properties.side.enum),new Set(['above','below','left-margin','right-margin']));

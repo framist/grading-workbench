@@ -542,6 +542,8 @@ export function Review({
   const scoring = batch.setup.scoringEnabled !== false;
   const scoreInvalid = scoring && scoreText.trim() !== '' && !scoreOk(Number(scoreText), batch.maxScore);
   const markCount = p.marks.length;
+  const corrections = placements && p.marks.filter(mark => mark.label.trim() && placements.has(mark.id));
+  const paperCorrections = corrections?.filter(mark => placements?.get(mark.id)?.label).length;
   const fixedSuggestion = job?.result?.provider === 'offline-assistant-v1' && batch.kind === 'demo';
   const gate = gateMessage(batch, p, queueActive);
   const scoreHint = scoreInvalid ? t(`请输入 0–${batch.maxScore} 分，步长 0.5。`, `Enter a score from 0 to ${batch.maxScore} in steps of 0.5.`)
@@ -665,6 +667,9 @@ export function Review({
             </button>
           )}
         </div>
+        {corrections && corrections.length > 0 && <p className="paper-correction-count">
+          {t(`改词已落纸 ${paperCorrections} / ${corrections.length}`, `Corrections on paper: ${paperCorrections} / ${corrections.length}`)}
+        </p>}
         <div className="mark-stack">
           {p.marks.map((m) => (
             <MarkCard
