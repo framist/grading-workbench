@@ -2,9 +2,11 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { DocumentView, Manifest, Page } from './types';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PrintScaling, rgb, StandardFonts } from 'pdf-lib';
 import { displayAngle, displaySize, MAX_MB, MAX_PAGES, validatePrivacyMasks } from './model.ts';
 import { drawInk } from './ink.ts';
+import { needsInkLayout } from './inkLayout.ts';
+import { getInkSurface } from './inkSurface.ts';
 
 GlobalWorkerOptions.workerSrc = worker;
 const absolute = (p: string) => new URL(import.meta.env.BASE_URL + p, window.location.href).href;
@@ -120,6 +122,7 @@ export async function buildPDF(
   onProgress?: (done: number, total: number) => void,
 ) {
   const dst = await PDFDocument.create();
+  if (manifest.mode === 'red') dst.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
   dst.setTitle(manifest.mode === 'red' ? 'Red-mark overprint' : 'Reviewed writing batch');
   dst.setProducer('Essay Grader / browser-local');
   for (const [i, p] of manifest.pages.entries()) {
@@ -141,7 +144,8 @@ export async function buildPDF(
     const layer = document.createElement('canvas');
     layer.width = pixelsWidth;
     layer.height = pixelsHeight;
-    drawInk(layer.getContext('2d')!, pixelsWidth, pixelsHeight, p, manifest.maxScore);
+    const surface = p.marks.some(needsInkLayout) ? await getInkSurface(pdf, p) : null;
+    drawInk(layer.getContext('2d')!, pixelsWidth, pixelsHeight, p, manifest.maxScore, { surface });
     const overlay = await dst.embedPng(await canvasBytes(layer, 'image/png'));
     dstPage.drawImage(overlay, stretch);
     layer.width = 0;
@@ -185,6 +189,7 @@ export async function sampleScan(pdf: PDFDocumentProxy, p: Page, signal?: AbortS
 export async function calibrationPDF(width: number, height: number) {
   const pdf = await PDFDocument.create(),
     p = pdf.addPage([width, height]);
+  pdf.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
   const ink = rgb(0.63, 0.13, 0.2),
     font = await pdf.embedFont(StandardFonts.Helvetica);
   const mm = 72 / 25.4,

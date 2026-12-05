@@ -81,12 +81,8 @@
 .assist-proposal-preview label { display: block; margin-bottom: 7px; font-size: 13px; }
 .assist-proposal-preview select { max-width: 100%; border: 1px solid #aebfcd; padding: 6px; background: var(--field); color: var(--deep); }
 .assist-proposal-preview canvas { display: block; width: 100%; height: auto; }
-.answer-page-picker { min-width: 0; padding: 7px 9px; border: 1px dashed var(--line); }
-.answer-page-picker legend, .send-page-count { color: var(--muted); font-size: 13px; }
-.answer-page-grid { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; max-height: 12rem; overflow: auto; }
-.answer-page-grid label { display: inline-flex; align-items: center; gap: 5px; margin: 0; min-height: 32px; font-size: 13px; }
-.send-page-nav, .connection-test { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
-.send-page-nav > label { min-width: 0; flex: 1; }
+.send-page-count { color: var(--muted); font-size: 13px; }
+.connection-test { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .connection-test p { color: var(--muted); margin: 0; }
 
 @media (max-width: 780px) {

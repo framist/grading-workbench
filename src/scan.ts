@@ -85,7 +85,7 @@ export function analyzeScan(
   } else tell('未触发质量警报', '阈值未发现明显曝光异常，仍需核对可读性和缺页情况。');
   if (!meta.printSafe) {
     quality = quality === 'poor' ? 'poor' : 'check';
-    tell('套印禁止', meta.photo ? '照片未标定纸张尺寸。' : '存在裁剪、非零纸面原点或非常规尺寸单位。');
+    tell('实体套印前建议核对', meta.photo ? '照片未标定纸张尺寸。' : '存在裁剪、非零纸面原点或非常规尺寸单位。');
   }
   const mixed =
     baselineSize &&

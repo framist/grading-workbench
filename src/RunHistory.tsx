@@ -12,7 +12,10 @@ function regionText(run: Run) {
 }
 function describeUsage(run: Run) {
   const usage = run.usage ?? run.result?.usage;
-  return usage ? '输入 ' + usage.input + ' / 输出 ' + usage.output + ' tokens' : '未获得用量';
+  if (usage) return '输入 ' + usage.input + ' / 输出 ' + usage.output + ' tokens';
+  if (run.sent === true) return '已发送，未获得用量回执，费用未知。';
+  if (run.sent === false) return '未发送。';
+  return '未获得用量';
 }
 export function RunHistory({ batch, index, active }: { batch: Batch; index: number; active: boolean }) {
   const scoring = batch.setup.scoringEnabled !== false;

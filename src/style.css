@@ -147,7 +147,6 @@ progress::-moz-progress-bar { background: var(--green); }
 .score-field input { width: 72px; padding: 0 3px; border: 0; border-bottom: 1px solid #8299ad; color: var(--accent); background: transparent; font: italic 700 31px/1.2 Georgia,var(--serif); text-align: right; appearance: textfield; }
 .score-field input::-webkit-inner-spin-button, .score-field input::-webkit-outer-spin-button { appearance: none; }
 .score-field span { color: var(--muted); font: 13px/1.4 var(--mono); }
-.modal-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 input[type=checkbox] { width: 17px; height: 17px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--green); }
 .marks-head { margin: 14px 0 7px; }
 .marks-head h3 { font-size: 15px; }
@@ -187,14 +186,13 @@ textarea { resize: vertical; }
 .modal header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
 .modal h2 { font: 750 23px/1.35 var(--serif); }
 .modal p { font-size: 14px; line-height: 1.65; margin: 6px 0 9px; }
-.modal .modal-warn, .modal .modal-good, .modal-check { padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); }
+.modal .modal-warn, .modal .modal-good { padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); }
 .modal .modal-good { display: flex; align-items: center; gap: 6px; border-color: var(--green); color: var(--green); background: var(--green-soft); }
 .export-option { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px dashed var(--line); }
 .export-option > svg { color: var(--accent); }
 .export-option strong, .export-option small { display: block; }
 .export-option strong { font-size: 15px; }
 .export-option small { margin-top: 3px; font-size: 12px; line-height: 1.5; color: var(--muted); }
-.modal-check { margin-top: 9px; font-size: 13px; line-height: 1.6; }
 .modal-number, .modal-label { display: block; }
 .modal-label { margin-bottom: 3px; font-size: 13px; }
 .modal-number { width: 100px; padding: 5px 8px; margin-bottom: 12px; border: 1px solid var(--line); background: var(--field); }

@@ -116,7 +116,7 @@ test('scanner flags blank pages, mixed sizes and unsafe print geometry without p
   const row=analyzeScan(typed,meta);assert.equal(row.quality,'ok');assert.equal(row.proposedRegion,null);
   assert.ok(row.evidence.every(e=>!e.title.includes('答题框')));
   const mixed=analyzeScan(typed,{width:meta.height,height:meta.width,printSafe:false},{baselineSize:meta});
-  assert.equal(mixed.rotationHint,'check-quarter-turn');assert.ok(mixed.evidence.find(e=>e.title==='套印禁止'));
+  assert.equal(mixed.rotationHint,'check-quarter-turn');assert.ok(mixed.evidence.find(e=>e.title==='实体套印前建议核对'));
 });
 test('100 job bounded queue continues past four independent errors and can cancel safely',async()=>{
   let active=0,peak=0,completed=0;

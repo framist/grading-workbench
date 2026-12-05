@@ -1,4 +1,5 @@
 import type { Basis } from './provider-contract';
+export { MAX_REVIEW_PARALLELISM, validReviewParallelism } from './reviewPool.ts';
 import type { Batch, ReviewQueue, ReviewQueuePage, Usage } from './types';
 
 export function createReviewQueue(tasks: Basis[]): ReviewQueue {
@@ -18,6 +19,8 @@ export function updateQueuePage(queue: ReviewQueue | null, attemptId: string, up
   if (!queue?.active) return queue;
   const index = queue.pages.findIndex(p => p.attemptId === attemptId);
   if (index < 0) return queue;
+  // A final page is immutable while its siblings are still streaming. Late billing uses recordQueueReceipt.
+  if (['completed','failed','cancelled'].includes(queue.pages[index].phase)) return queue;
   const pages = queue.pages.slice();
   pages[index] = { ...pages[index], ...update };
   // Keep the affected page selected when a failure prevents later pages from being sent.

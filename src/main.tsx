@@ -27,7 +27,7 @@ import { ConnectionPanel, ReviewRequestPanel } from './ApiPanels';
 import { TemplatePanel } from './TemplatePanel';
 import { TemplateHistory } from './TemplateHistory';
 import { ICONS, Modal, PageRail, Paper, Review } from './Workspace';
-import { CoordinatesPanel, IntakePanel, SuggestionPanel } from './Assistant';
+import { CoordinatesPanel, IntakePanel, SuggestionPanel, type SuggestionDrafts } from './Assistant';
 import { RunHistory } from './RunHistory';
 import { queueCaption, QueueAnnouncement, ReviewQueuePanel } from './ReviewQueuePanel';
 import {
@@ -54,6 +54,8 @@ import './desk.css';
 import './immersive.css';
 import './immersive-mobile.css';
 import './queue.css';
+import './motion.css';
+import './paper-desk.css';
 
 type Dialog =
   | 'connect'
@@ -83,14 +85,18 @@ function App() {
   const [paperToolsOpen, setPaperToolsOpen] = useState(false);
   const [selection, setSelection] = useState<string | null>(null),
     [pageReady, setPageReady] = useState(false);
-  const [physical, setPhysical] = useState(false),
-    [testPrint, setTestPrint] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const interact = !busy && !desk.blocked;
+  const [suggestionDrafts] = useState<SuggestionDrafts>(() => new Map());
+  const unavailable = desk.blocked ? '本机保存有冲突，请刷新后重新打开批次。' : busy;
+  const interact = !unavailable;
   const job = batch ? jobDisplay(batch, index) : null,
     n = batch?.pages.filter((v) => approved(v, batch)).length ?? 0;
-  const redIssue = batch?.pages.find((v) => !v.meta.printSafe || (batch.setup.scoringEnabled !== false && !v.scoreSpot)),
-    mixedIssues = batch ? batchReviewSummary(batch).mixed.length : 0;
+  const canExport = !!batch && n === batch.pages.length && !pending && interact;
+  const exportTodo = modal === 'export' && batch
+    ? batch.pages.filter(page => !approved(page, batch) || !!gateMessage(batch, page)) : [];
+  const nonstandardPage = batch?.pages.find((v) => !v.meta.printSafe);
+  const missingScoreSpot = batch?.setup.scoringEnabled !== false && batch?.pages.some((v) => v.score !== null && !v.scoreSpot);
+  const mixedIssues = batch ? batchReviewSummary(batch).mixed.length : 0;
   useEffect(() => {
     setPageReady(false);
     setSelection(null);
@@ -153,7 +159,7 @@ function App() {
     }
     if (commit((b) => changePage(b, index, { marks: [...b.pages[index].marks, m] }))) {
       setSelection(m.id);
-      if (m.kind === 'note') setScreen('review');
+      if (m.kind === 'note' || (m.kind === 'caret' && !m.label)) setScreen('review');
     }
   }
   function settings(thenReview = false) {
@@ -243,12 +249,15 @@ function App() {
     return { status: '任务与模板已确认', label: '选择批阅页', act: beginReview };
   }
   const step = nextStep();
-  const queuePanel = ai.queue && <ReviewQueuePanel queue={ai.queue} onStop={ai.stop} onDismiss={ai.dismissQueue} />;
+  const queuePanel = ai.queue && <ReviewQueuePanel queue={ai.queue} parallelism={ai.parallelism}
+    onParallelismChange={ai.setParallelism} onStop={ai.stop} onDismiss={ai.dismissQueue} />;
   const reviewRequest = ai.connected && batch && doc && (
     <ReviewRequestPanel
       key={ai.connectionVersion}
       model={ai.model}
       reasoningEffort={ai.config.current.reasoningEffort}
+      parallelism={ai.parallelism}
+      onParallelismChange={ai.setParallelism}
       batch={batch}
       doc={doc}
       index={index}
@@ -262,9 +271,20 @@ function App() {
     />
   );
   function startExport() {
-    setPhysical(false);
-    setTestPrint(false);
     setModal('export');
+  }
+  function reviewForExport(page: Page) {
+    if (!batch) return;
+    setModal(null);
+    choose(page.sourceIndex);
+    openReviewForm();
+    requestAnimationFrame(() => {
+      const score = document.getElementById('teacher-score');
+      const confirm = document.getElementById('confirm-teacher-page');
+      if (score instanceof HTMLInputElement && (page.score === null || !score.validity.valid)) score.focus();
+      else if (confirm instanceof HTMLButtonElement && !confirm.disabled) confirm.focus();
+      else document.getElementById('review-panel')?.focus();
+    });
   }
   async function getCalibration() {
     if (!p?.meta.printSafe) return;
@@ -277,7 +297,7 @@ function App() {
     }
   }
   function savePDF(mode: Mode) {
-    if (!session || !interact || (mode === 'red' && (!physical || !testPrint))) return;
+    if (!session || !interact) return;
     setModal(null);
     void desk.operation('正在生成 PDF…', async () => {
       const current = desk.live.current;
@@ -288,8 +308,6 @@ function App() {
         throw new Error('保存版本不一致，请刷新后再导出。');
       const manifest = exportManifest(b, current.doc.id, current.doc.infos, mode);
       if (b.pages.some((page) => gateMessage(b, page))) throw new Error('请先完成每页的人工复核。');
-      if (mode === 'red' && (b.kind === 'photo' || batchReviewSummary(b).mixed.length))
-        throw new Error('本批纸张尺寸不适合套印。');
       download(
         await buildPDF(current.doc.pdf, manifest),
         sourceTitle(b.fileName) + '-' + (mode === 'red' ? '红色套印' : '带批注') + '.pdf',
@@ -515,7 +533,7 @@ function App() {
                   onClick={ai.queue?.active ? () => setModal('assist') : step.act}
                 >
                   <Sparkles size={16} />
-                  {ai.queue?.active ? queueCaption(ai.queue) : step.label}
+                  <span className="action-label">{ai.queue?.active ? queueCaption(ai.queue) : step.label}</span>
                   <ArrowRight size={15} />
                 </button>
               )}
@@ -536,7 +554,7 @@ function App() {
                       disabled={!interact}
                       onClick={step.act}
                     >
-                      {step.label}
+                      <span className="action-label">{step.label}</span>
                       <ArrowRight size={16} />
                     </button>
                   )}
@@ -554,7 +572,13 @@ function App() {
                 job={job}
                 queueActive={!!ai.progress}
                 ready={pageReady}
-                onApprove={() => commit((b) => pageApproval(b, index))}
+                unavailable={unavailable}
+                onSetup={() => settings()}
+                onApprove={() => commit((b) => {
+                  const blocker = gateMessage(b, b.pages[index], !!ai.progress);
+                  if (blocker) throw new Error(blocker);
+                  return pageApproval(b, index);
+                })}
                 onReopen={() => change({ checked: false })}
                 next={nextReview}
                 interact={interact}
@@ -756,6 +780,7 @@ function App() {
               查看待发送整页
             </button>}
             <SuggestionPanel
+              drafts={suggestionDrafts}
               hasOnlineQueue={!!ai.queue}
               doc={doc}
               batch={batch}
@@ -765,7 +790,9 @@ function App() {
               onRun={() => void ai.run(true)}
               onStop={ai.stop}
               onDecide={(status, options) => {
-                if (commit((b) => decide(b, index, status, options))) notify('已登记教师决定。');
+                const saved = commit((b) => decide(b, index, status, options));
+                if (saved) notify('已登记教师决定。');
+                return saved;
               }}
               onPrev={() => choose(index - 1)}
               onNext={() => choose(index + 1)}
@@ -781,13 +808,20 @@ function App() {
       )}
       {modal === 'export' && batch && (
         <Modal name="导出批次" onClose={() => setModal(null)}>
-          {n < batch.pages.length ? (
-            <p className="modal-warn">还有 {batch.pages.length - n} 页未确认。完成复核后才能导出。</p>
+          {exportTodo.length > 0 ? (
+            <div>
+              <p className="modal-warn action-hint" id="export-help">还有 {exportTodo.length} 页未确认。完成复核后才能导出。</p>
+              <button className="outline compact" type="button" onClick={() => reviewForExport(exportTodo[0])}>
+                去复核第 {exportTodo[0].sourceIndex + 1} 页
+              </button>
+            </div>
           ) : (
             <p className="modal-good">
               <Check size={16} /> {n} 页均已确认
             </p>
           )}
+          {exportTodo.length === 0 && (unavailable || pending > 0) &&
+            <p id="export-help" className="action-hint" role="status">{unavailable || '正在保存本批复核记录，保存完成后可下载。'}</p>}
           <div className="export-option">
             <FileText size={22} />
             <div>
@@ -797,7 +831,7 @@ function App() {
             <button
               type="button"
               className="outline"
-              disabled={n < batch.pages.length || !!pending}
+              disabled={!canExport}
               onClick={() => savePDF('annotated')}
             >
               下载 PDF
@@ -807,66 +841,37 @@ function App() {
             <Layers3 size={22} />
             <div>
               <strong>红色套印层</strong>
-              <small>仅含红笔。请先用废纸按实际大小试印。</small>
+              <small>按每页显示尺寸导出透明 PDF，只保留纸面上的红笔。</small>
             </div>
             <button
               type="button"
               className="primary"
-              disabled={
-                n < batch.pages.length ||
-                !physical ||
-                !testPrint ||
-                !!redIssue ||
-                !!pending ||
-                !!mixedIssues
-              }
+              disabled={!canExport}
               onClick={() => savePDF('red')}
             >
               下载套印
             </button>
           </div>
           {batch.kind === 'photo' && (
-            <p className="modal-warn">照片未标定实体纸张尺寸，仅可导出屏幕批注件。</p>
+            <p className="modal-warn">照片按原图比例导出，原纸尺寸未知。实体套印前建议对照原纸测量。</p>
           )}
-          {batch.kind !== 'photo' && redIssue && (
+          {batch.kind !== 'photo' && nonstandardPage && (
             <p className="modal-warn">
-              第 {redIssue.sourceIndex + 1} 页
-              {!redIssue.meta.printSafe
-                ? '存在裁剪、非零原点或特殊尺寸单位，不能安全套印。'
-                : '尚未落分，请用纸面工具指定分数位置。'}
+              第 {nonstandardPage.sourceIndex + 1} 页的裁切范围、原点或尺寸单位与标准纸面不同。红笔按可见区域导出，实体套印前建议核对边距和偏移。
             </p>
           )}
-          {!!mixedIssues && !redIssue && (
-            <p className="modal-warn">
-              批次混用了不同纸型或方向。为防纸堆错位，请按相同纸型、正向分批。
-            </p>
+          {!!mixedIssues && (
+            <p className="modal-warn">本批纸型或方向不一，PDF 保留各页尺寸。实体套印时建议按纸型和进纸方向分组打印。</p>
           )}
-          {batch.kind !== 'photo' && (
-            <>
-              <div className="calibration-note">
-                <strong>套印前试印</strong>
-                <p>用同纸型废纸按实际大小试印。核对标尺、角点与进纸方向后再放入原卷。</p>
-                <button className="outline compact" type="button" onClick={getCalibration}>
-                  下载当前纸型校准页（不含原稿）
-                </button>
-              </div>
-              <label className="modal-check">
-                <input
-                  type="checkbox"
-                  checked={physical}
-                  onChange={(e) => setPhysical(e.target.checked)}
-                />
-                <span>我已核对要套印的原纸身份、顺序、朝向及尺寸。</span>
-              </label>
-              <label className="modal-check">
-                <input
-                  type="checkbox"
-                  checked={testPrint}
-                  onChange={(e) => setTestPrint(e.target.checked)}
-                />
-                <span>我已用废纸按实际大小试印并检查比例与偏移。</span>
-              </label>
-            </>
+          {missingScoreSpot && <p>有些已评分的页尚未指定落分位置，这些页只导出已有的纸面批注。</p>}
+          {batch.kind !== 'photo' && p?.meta.printSafe && (
+            <div className="calibration-note">
+              <strong>首次套印建议</strong>
+              <p>打印时选「实际大小（100%）」。可用同纸型废纸试印校准页，检查缩放、偏移和进纸方向。</p>
+              <button className="outline compact" type="button" onClick={getCalibration}>
+                下载当前纸型校准页（不含原稿）
+              </button>
+            </div>
           )}
         </Modal>
       )}

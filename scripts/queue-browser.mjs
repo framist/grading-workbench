@@ -45,12 +45,12 @@ async function readDemo(page) {
 // Real chunked HTTP locally. Only the test's official endpoint is substituted. The key is dropped
 // before loopback and external DNS is blocked by the Chromium launcher.
 async function mockServer(ctx, origin, setStreamRoute) {
-  const expected = [], calls = [], unexpected = [];
+  const expected = [], calls = [], unexpected = [], activity = [];
+  const openPages = new Map();
   const local = origin + '/test/stream-responses';
   setStreamRoute(async (req, res) => {
-    const slot = expected.shift();
+    let slot;
     try {
-      assert.ok(slot, 'Unexpected POST');
       assert.equal(req.method, 'POST');
       assert.equal(req.url, '/test/stream-responses');
       assert.equal(req.headers.authorization, undefined);
@@ -66,9 +66,17 @@ async function mockServer(ctx, origin, setStreamRoute) {
       assert.equal(body.input.length, 1);
       const [text, image] = body.input[0].content;
       assert.deepEqual(body.input[0].content.map(c => c.type), ['input_text','input_image']);
-      assert.equal(image.image_url === slot.image, true, 'Sent crop differs from preview');
+      // Parallel requests may reach loopback out of order. Bind the attempt to the exact viewed JPEG.
+      const index = expected.findIndex(item => item.image === image.image_url);
+      assert.notEqual(index, -1, 'Unexpected POST or page differs from preview');
+      [slot] = expected.splice(index, 1);
       assert.deepEqual(JSON.parse(text.text), slot.context);
       calls.push(slot.index);
+      openPages.set(res,slot.index + 1);
+      activity.push({started:slot.index + 1, inFlight:[...openPages.values()].sort((a,b)=>a-b)});
+      const released = () => openPages.delete(res);
+      res.once('finish',released);
+      res.once('close',released);
       res.writeHead(200, {'Content-Type':'text/event-stream',
         'Cache-Control':'no-store'});
       res.flushHeaders();
@@ -95,7 +103,7 @@ async function mockServer(ctx, origin, setStreamRoute) {
     return route.abort();
   });
   return {
-    calls,
+    calls, activity,
     expect(index, image, context) {
       const slot = Promise.withResolvers();
       expected.push({...slot, index, image, context});
@@ -113,17 +121,31 @@ async function mockServer(ctx, origin, setStreamRoute) {
   };
 }
 
+async function assertInlineMeter(page) {
+  const meter = queue(page).locator('.queue-meter');
+  assert.equal(await meter.getAttribute('aria-label'), '本页模型 Token 用量');
+  assert.deepEqual(await meter.locator('dt > [aria-hidden]').allTextContents(), ['↑','↓','·']);
+  const lines = await meter.locator('dd').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().top));
+  assert.ok(Math.max(...lines) - Math.min(...lines) < 2, 'Typical token values should fit on a single line');
+  assert.match(await meter.locator('dt').first().textContent(), /输入 token/);
+  assert.match(await meter.locator('dt').last().textContent(), /可见输出采样速率/);
+}
+
 async function choose(page, indices) {
+  await page.getByRole('dialog').waitFor({state:'hidden'});
   const before = await readDemo(page);
-  const scope = page.getByLabel('批阅范围');
   await button(page,'查看待发送整页').click();
-  await scope.selectOption('custom');
-  for (let i=0; i<before.pages.length; i++) {
-    await page.getByLabel('选择第 ' + (i+1) + ' 页', {exact:true}).setChecked(indices.includes(i));
+  const selector = page.getByRole('group', {name:'批阅页码'});
+  await button(page,'清空').click();
+  assert.equal(await button(page,'批阅 0 页').isDisabled(), true);
+  for (const i of indices) {
+    await selector.getByRole('checkbox', {name:`选择第 ${i + 1} 页`, exact:true}).check();
   }
   const images = [];
   for (const index of indices) {
-    if (indices.length > 1) await page.getByLabel('预览待发送页').selectOption(String(index));
+    const preview = button(selector,`预览第 ${index + 1} 页`);
+    await preview.click();
+    assert.equal(await preview.getAttribute('aria-pressed'), 'true');
     const image = page.getByAltText('将发送的整页 JPEG');
     await image.evaluate(el => el.decode());
     images.push(await image.getAttribute('src'));
@@ -149,6 +171,18 @@ async function writeSplit(response, packet, marker) {
   response.write(packet.subarray(offset+1));
 }
 
+async function openConnectedDemo(page,root) {
+  await page.goto(root);
+  await activeBatch(page,'合成演示批次');
+  await button(page,'任务与模板').click();
+  if (await page.getByLabel('批次满分').inputValue() === '')
+    await button(page,'使用练习用 25 分细则').click();
+  await button(page,'确认任务、细则与模板').click();
+  await button(page,'连接 API').click();
+  await page.getByLabel('个人项目 Key').fill(fakeKey);
+  await button(page,'在本标签页启用').click();
+}
+
 export async function verifyStreamQueue({browser, root, origin, output, setStreamRoute}) {
   const ctx = await browser.newContext({viewport:{width:1440,height:960}, serviceWorkers:'block'});
   const mock = await mockServer(ctx, origin, setStreamRoute);
@@ -157,15 +191,7 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   try {
-    await page.goto(root);
-    await activeBatch(page,'合成演示批次');
-    await button(page,'任务与模板').click();
-    if (await page.getByLabel('批次满分').inputValue() === '')
-      await button(page,'使用练习用 25 分细则').click();
-    await button(page,'确认任务、细则与模板').click();
-    await button(page,'连接 API').click();
-    await page.getByLabel('个人项目 Key').fill(fakeKey);
-    await button(page,'在本标签页启用').click();
+    await openConnectedDemo(page,root);
     assert.equal(await queue(page).count(), 0);
 
     // On page 1 and then page 3, compare exact approved pixels before allowing each POST.
@@ -179,13 +205,16 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     await phase(page,'waiting');
     assert.deepEqual(mock.calls,[0]);
     assert.equal(await queue(page).count(), 1);
-    assert.doesNotMatch(await queue(page).locator('[data-metric=input]').innerText(), /\d/);
+    const metric = name => queue(page).locator('[data-metric="' + name + '"]');
+    assert.equal(await metric('input').innerText(), '已发送');
+    assert.equal(await metric('output').innerText(), '待接收');
+    assert.equal(await metric('rate').innerText(), '待采样');
+    await assertInlineMeter(page);
     first.write(sse('response.reasoning_text.delta', {delta:privateReasoning}));
     const cut = text.indexOf(pendingText) + pendingText.length;
     const firstPart = text.slice(0,cut);
     await writeSplit(first, sse('response.output_text.delta',{delta:firstPart}),pendingText);
     await phase(page,'receiving');
-    const metric = name => queue(page).locator('[data-metric="' + name + '"]');
     const est = value => Math.ceil(Buffer.byteLength(value)/4);
     await metric('output').filter({hasText:String(est(firstPart))}).waitFor();
     assert.doesNotMatch(await page.locator('body').innerText(), new RegExp(pendingText+'|'+privateReasoning));
@@ -202,7 +231,9 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     assert.equal(await metric('output').innerText(), firstEstimate, 'Waiting must not generate tokens');
     first.write(sse('response.output_text.delta',{delta:text.slice(cut)}));
     await metric('output').filter({hasText:String(est(text))}).waitFor();
-    assert.match(await metric('rate').innerText(), /[1-9]/);
+    assert.match(await metric('rate').innerText(), /^≈[\d,.]+ tok\/s$/);
+    assert.match(await metric('output').innerText(), /^≈/);
+    await assertInlineMeter(page);
     assert.equal(await announcement.innerText(),firstAnnouncement);
     assert.equal(await announcementChanges.evaluate(changes => changes.count),0);
     await announcementChanges.dispose();
@@ -264,7 +295,13 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
         assert.equal(await metric('output').innerText(),'680');
         assert.equal(await metric('cached').innerText(),'400');
         assert.equal(await metric('cost').innerText(),'$0.01048');
-      } else assert.match(await metric('cost').innerText(), /未能估算|未知|无回执/);
+        assert.match(await queue(page).locator('.queue-meter dt').nth(1).textContent(), /回执的输出 token，含推理/);
+        assert.equal(await metric('rate').count(), 0);
+      } else {
+        assert.equal(await metric('input').innerText(), '无回执');
+        assert.equal(await metric('output').innerText(), '≈' + est(pendingText));
+        assert.match(await metric('cost').innerText(), /费用未知/);
+      }
       await button(page,'关闭').click();
     }
 
@@ -277,7 +314,7 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     await phase(page,'cancelled');
     await queue(page).and(page.locator('[data-active="false"]')).waitFor();
     await queue(page).getByText('逐页记录', {exact:true}).click();
-    assert.match(await queue(page).locator('[data-source-index="4"]').innerText(),/未发送/);
+    await queue(page).locator('[data-source-index="4"]').getByText(/未发送/).waitFor();
     assert.equal(await metric('cost').innerText(),'$0.01048');
     await page.getByText('本机工作台',{exact:true}).waitFor({state:'attached'});
     assert.deepEqual((await readDemo(page)).runs.slice(-2).map(r=>r.status), ['cancelled','cancelled']);
@@ -317,6 +354,7 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     assert.equal(await queue(page).locator('.queue-current').isVisible(),true);
     assert.match(await queue(page).locator('.queue-current').innerText(), /第 1 页/);
     assert.match(await metric('output').innerText(), /[1-9]/);
+    await assertInlineMeter(page);
     await stop.click({trial:true});
     await stop.focus();
     assert.ok(await stop.evaluate(el => el === document.activeElement));
@@ -356,5 +394,143 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
   } finally {
     await ctx.close();
     await mock.close();
+  }
+}
+
+export async function verifyConcurrentQueue({browser, origin, root, output, setStreamRoute}) {
+  const ctx = await browser.newContext({viewport:{width:1280,height:900},serviceWorkers:'block',reducedMotion:'reduce'});
+  const mock = await mockServer(ctx,origin,setStreamRoute);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror',error => errors.push(error.message));
+  const row = i => queue(page).locator(`.queue-page-row[data-source-index="${i}"]`);
+  const log = i => queue(page).locator(`.queue-log li[data-source-index="${i}"]`);
+  const limit = () => page.getByRole('dialog').getByRole('combobox',{name:'并行页数',exact:true});
+  const finish = (response,index,context) => {
+    const completed = envelope('completed',result(context,`I helped the gardener on day ${index + 1}.`));
+    completed.usage = {...usage,input_tokens:2080+25*index,output_tokens:680+5*index,total_tokens:2760+30*index};
+    response.res.end(sse('response.completed',{response:completed}));
+  };
+  async function savedRound(start,statuses) {
+    await queue(page).and(page.locator('[data-active="false"]')).waitFor();
+    await page.getByText('本机工作台',{exact:true}).waitFor({state:'attached'});
+    const runs = (await readDemo(page)).runs.slice(start);
+    assert.deepEqual(runs.map(r=>r.status), statuses);
+    return runs;
+  }
+  try {
+    await openConnectedDemo(page,root);
+    const first = await choose(page,[0,1,2,3,4]);
+    assert.equal(await limit().inputValue(),'1');
+    await limit().focus();
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await limit().inputValue(),'2');
+    const request = first.images.map((image,i) => mock.expect(i,image,first.context));
+    await first.send.click();
+    const [a,b] = await Promise.all([request[0](),request[1]()]);
+    await row(0).and(page.locator('[data-phase="waiting"]')).waitFor();
+    await row(1).and(page.locator('[data-phase="waiting"]')).waitFor();
+    assert.deepEqual([...mock.calls].sort(),[0,1]);
+    a.res.write(sse('response.output_text.delta',{delta:'A'.repeat(32)}));
+    b.res.write(sse('response.output_text.delta',{delta:'B'.repeat(68)}));
+    await row(0).locator('[data-metric="output"]').filter({hasText:'≈8'}).waitFor();
+    await row(1).locator('[data-metric="output"]').filter({hasText:'≈17'}).waitFor();
+    await limit().selectOption('3');
+    const c = await request[2]();
+    assert.deepEqual([...mock.calls].sort(),[0,1,2]);
+    await row(2).and(page.locator('[data-phase="waiting"]')).waitFor();
+    await page.screenshot({path:resolve(output,'parallel-three-pages.png')});
+    await page.setViewportSize({width:390,height:844});
+    await queue(page).locator('.queue-page-row').last().scrollIntoViewIfNeeded();
+    assert.equal(await queue(page).locator('.queue-page-row:visible').count(),3);
+    await page.screenshot({path:resolve(output,'parallel-three-pages-mobile.png')});
+    await page.setViewportSize({width:320,height:720});
+    assert.ok(await limit().isVisible());
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
+    await limit().focus();
+    await page.keyboard.press('Home');
+    assert.equal(await limit().inputValue(),'1');
+    await page.setViewportSize({width:1280,height:900});
+    assert.ok(![a,b,c].some(x=>x.res.destroyed));
+    // Release the last two requests first. Both remain billable and the lower limit holds back page 4.
+    finish(c,2,first.context);
+    await log(2).and(page.locator('[data-phase="completed"]')).waitFor({state:'attached'});
+    finish(b,1,first.context);
+    await log(1).and(page.locator('[data-phase="completed"]')).waitFor({state:'attached'});
+    assert.deepEqual([...mock.calls].sort(),[0,1,2]);
+    finish(a,0,first.context);
+    const d = await request[3]();
+    assert.deepEqual([...mock.calls].sort(),[0,1,2,3]);
+    finish(d,3,first.context);
+    const e = await request[4]();
+    finish(e,4,first.context);
+    const runs = await savedRound(0,Array(5).fill('ready'));
+    runs.forEach((run,i) => {
+      assert.equal(run.basis.sourceIndex,i);
+      assert.equal(run.sent,true);
+      assert.equal(run.usage.input,2080+25*i);
+      assert.equal(run.usage.output,680+5*i);
+      assert.equal(run.usage.estimate.nanoUSD,10480000+100000*i);
+      assert.equal(run.result.transcript.text,`I helped the gardener on day ${i + 1}.`);
+    });
+
+    // A disconnected in-flight page does not dispatch subsequent pages, or discard its peer's billable reply.
+    await button(page,'关闭').click();
+    const second = await choose(page,[0,1,2]);
+    await limit().selectOption('2');
+    const x = mock.expect(0,second.images[0],second.context);
+    const y = mock.expect(1,second.images[1],second.context);
+    await second.send.click();
+    const [good,bad] = await Promise.all([x(),y()]);
+    bad.res.end(); // missing terminal receipt
+    await log(1).and(page.locator('[data-phase="failed"]')).waitFor({state:'attached'});
+    assert.ok(!good.res.destroyed);
+    finish(good,0,second.context);
+    const failed = await savedRound(5,['ready','failed','cancelled']);
+    assert.equal(failed[0].usage.estimate.nanoUSD,10480000);
+    assert.deepEqual(failed.map(r=>r.sent),[true,true,false]);
+    assert.ok(!failed[1].usage && !failed[2].usage);
+    await queue(page).locator('.queue-log summary').click();
+    await log(1).getByText(/费用未知/).waitFor();
+    await log(2).getByText(/未发送/).waitFor();
+    assert.deepEqual(mock.calls.slice(5).sort(),[0,1]);
+
+    // Stop two open streams, skip the third selection and never replay a cancelled request.
+    await button(page,'关闭').click();
+    const third = await choose(page,[0,2,4]);
+    assert.equal(await limit().inputValue(),'2');
+    const m = mock.expect(0,third.images[0],third.context);
+    const n = mock.expect(2,third.images[1],third.context);
+    await third.send.click();
+    const open = await Promise.all([m(),n()]);
+    await button(queue(page),'停止队列').click();
+    await Promise.all(open.map(r=>r.closed));
+    const cancelled = await savedRound(8,['cancelled','cancelled','cancelled']);
+    assert.ok(cancelled.every(run => !run.result && !run.usage));
+    assert.deepEqual(cancelled.map(r=>r.sent),[true,true,false]);
+    await queue(page).locator('.queue-log summary').click();
+    await log(4).getByText(/未发送/).waitFor();
+    assert.deepEqual(mock.calls.slice(7).sort(),[0,2]);
+    await page.reload();
+    await activeBatch(page,'合成演示批次');
+    const restored = (await readDemo(page)).runs;
+    assert.deepEqual(restored.map(r=>r.sent),[true,true,true,true,true,true,true,false,true,true,false]);
+    await button(page,'连接 API').click();
+    await page.getByLabel('个人项目 Key').fill(fakeKey);
+    await button(page,'在本标签页启用').click();
+    await choose(page,[0,1]);
+    assert.equal(await limit().inputValue(),'2');
+    assert.equal(mock.calls.length,9);
+    mock.assertClean();
+    assert.deepEqual(errors,[]);
+    await writeFile(resolve(output,'parallel-queue-receipt.json'),JSON.stringify({
+      observedOpenRequests:mock.activity, firstRoundReleaseOrder:[3,2,1,4,5],selectedLimits:[2,3,1],
+      storedStatuses:restored.map(r=>r.status), sent:restored.map(r=>r.sent),
+      externalProviderCalls:0,loopbackCalls:mock.calls.length,
+    },null,2));
+  } finally {
+    await ctx.close();
+    mock.close();
   }
 }

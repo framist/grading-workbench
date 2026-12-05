@@ -5,7 +5,8 @@ import { displaySize } from './model.ts';
 import { FULL_PAGE, pageImageHash, pageInputCurrent, type PageInputPreview } from './pageInput';
 import { sampleScan } from './pdf.ts';
 import { analyzeScan } from './scan.ts';
-import { offlineProvider, runQueue } from './provider.ts';
+import { offlineProvider } from './provider.ts';
+import { ReviewPool, validReviewParallelism } from './reviewPool.ts';
 import {
   gradePage,
   DEFAULT_MODEL,
@@ -17,7 +18,7 @@ import {
   validModel,
 } from './responses.ts';
 import { gradeInstructions, feedbackInstructions } from './protocol.ts';
-import { readModelPreferences, saveLateReviewReceipt, saveModelPreferences } from './store';
+import { getSetting, setSetting, readModelPreferences, saveLateReviewReceipt, saveModelPreferences } from './store';
 import type { ApiConfig } from './ApiPanels';
 import type { Desk, Session } from './useDesk';
 import type { Basis } from './provider-contract';
@@ -43,6 +44,17 @@ export function useAssistant(desk: Desk) {
   const work = useRef<AbortController | null>(null),
     [progress, setProgress] = useState<Progress | null>(null);
   const activeTasks = useRef<Basis[]>([]);
+  const pool = useRef<ReviewPool | null>(null);
+  const parallelTarget = useRef(1), preferenceEdited = useRef(false);
+  const [parallelism, showParallelism] = useState(1);
+  function setParallelism(value: number) {
+    if (!validReviewParallelism(value)) return;
+    preferenceEdited.current = true;
+    parallelTarget.current = value;
+    showParallelism(value);
+    pool.current?.setLimit(value);
+    void setSetting('reviewParallelism', value).catch(e => desk.notify(messageOf(e), true));
+  }
   const [queue, setQueue] = useState<ReviewQueue | null>(null);
   const queueOwner = useRef<Pick<Session, 'doc'> & { instance?: string } | null>(null);
   const queueVisible = queueOwner.current?.doc === desk.session?.doc &&
@@ -59,6 +71,11 @@ export function useAssistant(desk: Desk) {
   useEffect(() => {
     let live = true;
     const initial = config.current;
+    void getSetting<unknown>('reviewParallelism').then(saved => {
+      if (!live || preferenceEdited.current || !validReviewParallelism(saved)) return;
+      parallelTarget.current = saved;
+      showParallelism(saved);
+    }).catch(e => desk.notify(messageOf(e), true));
     readModelPreferences()
       .then((saved) => {
         if (!live || config.current !== initial) return;
@@ -81,6 +98,7 @@ export function useAssistant(desk: Desk) {
     if (!work.current) return;
     work.current.abort();
     work.current = null;
+    pool.current = null;
     setProgress(null);
     setQueue(finishReviewQueue);
     const tasks = activeTasks.current;
@@ -120,6 +138,8 @@ export function useAssistant(desk: Desk) {
     if (previews && !credentials.key) return;
     templates.cancel();
     const { batch, doc } = initial;
+    // The authorization binds independent, immutable JPEG strings and snapshot fields.
+    previews = previews?.map(preview => ({ ...preview }));
     const requestSetup = { ...batch.setup, region: { ...FULL_PAGE } };
     const indices = previews
       ? previews.map((c) => c.index)
@@ -137,9 +157,14 @@ export function useAssistant(desk: Desk) {
       !ctl.signal.aborted &&
       work.current === ctl &&
       desk.live.current?.doc === doc &&
+      desk.live.current?.batch.instance === batch.instance &&
       config.current === credentials;
     work.current = ctl;
     activeTasks.current = tasks;
+    // A slow preference read must not raise the limit shown at the moment of authorization.
+    if (previews) preferenceEdited.current = true;
+    const executor = new ReviewPool(previews ? parallelTarget.current : 2);
+    pool.current = previews ? executor : null;
     queueOwner.current = previews ? { doc, instance: batch.instance } : null;
     setQueue(previews ? createReviewQueue(tasks) : null);
     setProgress({ done: 0, total: tasks.length });
@@ -162,6 +187,8 @@ export function useAssistant(desk: Desk) {
             cropHash: await pageImageHash(preview.image),
             startedAt: new Date().toISOString(),
             status: 'queued',
+            sent: false,
+            usage: null,
             result: null,
             error: '',
           });
@@ -178,16 +205,10 @@ export function useAssistant(desk: Desk) {
       if (!(await desk.flush()) || !isLive()) return;
       const offline = offlineProvider(doc.fixture),
         byIndex = new Map(previews?.map((c) => [c.index, c]));
-      let stopReason = '';
       const receipts = new Map<string, Usage>();
-      const skipped = new Set<string>();
-      await runQueue(
+      await executor.run(
         tasks,
         async (basis, signal) => {
-          if (stopReason) {
-            skipped.add(basis.attemptId);
-            throw new DOMException(stopReason, 'AbortError');
-          }
           const preview = byIndex.get(basis.sourceIndex);
           const ensureCurrent = () => {
             const active = desk.live.current?.batch;
@@ -204,27 +225,39 @@ export function useAssistant(desk: Desk) {
             privacyMasks: batch.pages[basis.sourceIndex].privacyMasks,
             scan: await scanPage(initial, basis.sourceIndex, signal),
           };
-          ensureCurrent();
-          if (!preview) return offline.run(req, { signal });
-          try {
-            const result = await gradePage(credentials.key, req, preview.image, {
-              signal,
-              model: credentials.model,
-              reasoningEffort: credentials.reasoningEffort,
-              onProgress(event) {
-                if (isLive()) setQueue(q => updateQueuePage(q, basis.attemptId, { ...event, sent: true }));
-              },
-            });
-            if (result.usage) receipts.set(basis.attemptId, result.usage);
-            return result;
-          } catch (e) {
-            if (e instanceof ReviewResponseError && e.usage) receipts.set(basis.attemptId, e.usage);
-            throw e;
-          }
+          return async () => {
+            // A lowered limit may leave a prepared scan waiting. Revalidate at the send boundary.
+            ensureCurrent();
+            if (!preview) return offline.run(req, { signal });
+            try {
+              const result = await gradePage(credentials.key, req, preview.image, {
+                signal, model: credentials.model, reasoningEffort: credentials.reasoningEffort,
+                onProgress(event) {
+                  if (!isLive()) return;
+                  if (event.phase === 'sending') {
+                    const saved = desk.commit(b => {
+                      if (!basisCurrent(b, basis) || b.pages[basis.sourceIndex].aid.job?.basis.attemptId !== basis.attemptId)
+                        throw new Error('本页批阅已变更，请重新预览。');
+                      const next = setJob(b, basis.sourceIndex, basis, 'running');
+                      return { ...next, runs: next.runs?.map(run => run.basis.attemptId === basis.attemptId
+                        ? { ...run, status:'running', sent:true } : run) };
+                    });
+                    if (!saved) throw new Error('未能登记本页发送，本页未发送。');
+                  }
+                  setQueue(q => updateQueuePage(q, basis.attemptId, { ...event, sent: true }));
+                },
+              });
+              if (result.usage) receipts.set(basis.attemptId, result.usage);
+              return result;
+            } catch (e) {
+              if (e instanceof ReviewResponseError && e.usage) receipts.set(basis.attemptId, e.usage);
+              throw e;
+            }
+          };
         },
         {
           signal: ctl.signal,
-          concurrency: previews ? 1 : 2,
+          stopOnError: !!previews,
           onEvent: ({ task, status, done, total, result, error }) => {
             const usage = receipts.get(task.attemptId) ?? null;
             if (!isLive()) {
@@ -239,40 +272,35 @@ export function useAssistant(desk: Desk) {
                 .catch(e => desk.notify(messageOf(e), true));
               return;
             }
-            if (stopReason && status === 'running') return;
-            if (skipped.has(task.attemptId)) error = stopReason;
-            else if (previews) {
-              if (status === 'failed') stopReason = '前一页请求失败，本页未发送。';
-              if (status === 'cancelled') {
-                error = '本次批阅已取消。';
-                stopReason = '前一页批阅已取消，本页未发送。';
-              }
-              if (status === 'running')
-                setQueue(q => updateQueuePage(q, task.attemptId, { phase:'queued' }));
-            }
+            // An online scan remains queued until gradePage reaches its synchronous fetch boundary.
+            if (previews && status === 'running') return;
+            let phase: 'completed' | 'cancelled' | 'failed' =
+              status === 'ready' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed';
             desk.commit((b) => {
-              const next = setJob(b, task.sourceIndex, task, status, { result, error });
+              const currentBasis = basisCurrent(b, task);
+              const next = setJob(b, task.sourceIndex, task, currentBasis ? status : 'stale', {
+                result: currentBasis ? result : null,
+                error: currentBasis ? error : '教师已更新本页，本轮结果已过期。',
+              });
               if (!previews) return next;
-              const j = next.pages[task.sourceIndex].aid.job!;
+              const job = next.pages[task.sourceIndex]?.aid.job;
+              const matching = job?.basis.attemptId === task.attemptId;
+              const recorded = matching ? job.status : 'stale';
+              if (recorded === 'stale') phase = 'cancelled';
               return {
                 ...next,
-                runs: next.runs?.map((r) =>
-                  r.basis.attemptId === task.attemptId
-                    ? {
-                        ...r,
-                        status: j.status,
-                        error: j.error,
-                        usage: result?.usage ?? usage,
-                        result: result ?? r.result,
-                      }
-                    : r,
-                ),
+                revision: next === b ? b.revision + 1 : next.revision,
+                runs: next.runs?.map(r => r.basis.attemptId !== task.attemptId ? r : {
+                  ...r,
+                  status: recorded,
+                  error: matching ? job.error : '教师已更新本页，本轮结果已过期。',
+                  usage: result?.usage ?? usage ?? r.usage ?? null,
+                  result: recorded === 'ready' ? result ?? null : null,
+                }),
               };
             });
-            if (previews && status !== 'running') {
-              const phase = status === 'ready' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed';
+            if (previews && status !== 'running')
               setQueue(q => updateQueuePage(q, task.attemptId, { phase, usage }));
-            }
             setProgress({ done, total });
           },
         },
@@ -285,6 +313,7 @@ export function useAssistant(desk: Desk) {
     } finally {
       if (work.current === ctl) {
         work.current = null;
+        pool.current = null;
         activeTasks.current = [];
         setProgress(null);
         if (previews) setQueue(finishReviewQueue);
@@ -294,6 +323,6 @@ export function useAssistant(desk: Desk) {
   function dismissQueue() {
     setQueue(q => q?.active ? q : null);
   }
-  return { config, model, connected, connectionVersion, configure, stop, progress,
+  return { config, model, connected, connectionVersion, configure, stop, progress, parallelism, setParallelism,
     queue: queueVisible ? queue : null, dismissQueue, run, templates };
 }

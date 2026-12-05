@@ -219,9 +219,15 @@ function TemplateEditor({
   function changeCriterion(i: number, patch: Partial<Criterion>) {
     changeDraft({ criteria: draft.criteria.map((c, j) => (i === j ? { ...c, ...patch } : c)) });
   }
-  const canSend = connected && (includePage
-    ? Boolean(input) && !editingMask && !choosingPage && Boolean(scans[sourceIndex]) && !plan.blank
-    : Boolean(materials.trim()));
+  const sourceHint = !includePage ? (materials.trim() ? '' : '请填入教师资料，或附上参考页整图。')
+    : editingMask ? '请先应用或取消参考页的遮挡。'
+    : plan.blank ? '请换一张有内容的参考页，或只用教师资料起草。'
+    : scanError && !scans[sourceIndex] ? '参考页检查未完成，请更换来源页，或只用教师资料起草。'
+    : !input || choosingPage || !scans[sourceIndex] ? '请待参考页检查和整页预览完成。' : '';
+  const canSend = connected && !sourceHint;
+  const confirmHint = pending ? '起草完成后可审阅并确认任务。'
+    : proposal ? '请先将 AI 草案放入审阅区，或选择「保留原任务」。'
+    : editingMask ? '请先应用或取消参考页的遮挡。' : '';
   async function generate() {
     if (!canSend || requested.current) return;
     sourceTouched.current = true;
@@ -476,6 +482,7 @@ function TemplateEditor({
                 发送范围 · {includePage ? '1 张整页 JPEG' : '仅教师资料'}
                 {includePage && materials.trim() && '、教师资料'}
               </p>
+              {connected && sourceHint && <p id="template-source-hint" className="assist-hint action-hint" role="status">{sourceHint}</p>}
               {!connected ? (
                 <button
                   className="primary"
@@ -493,6 +500,7 @@ function TemplateEditor({
                     className="primary"
                     type="button"
                     disabled={!canSend || pending}
+                    aria-describedby={sourceHint ? 'template-source-hint' : undefined}
                     onClick={() => void generate()}
                   >
                     <Sparkles size={15} /> {pending ? '正在起草…' : '起草任务模板'}
@@ -689,11 +697,12 @@ function TemplateEditor({
       <p className="tpl-live" role="status" aria-live="polite">
         {status || (pending ? 'AI 助手正在起草任务。' : '')}
       </p>
+      {confirmHint && <p id="template-confirm-hint" className="assist-hint action-hint">{confirmHint}</p>}
       <footer className="tpl-footer">
         <button type="button" className="outline" onClick={onClose}>
           关闭草案
         </button>
-        <button type="submit" className="primary" disabled={pending || Boolean(proposal) || editingMask}>
+        <button type="submit" className="primary" disabled={!!confirmHint} aria-describedby={confirmHint ? 'template-confirm-hint' : undefined}>
           <Check size={16} />
           {scoring ? '确认任务、细则与模板' : '确认任务与模板'}
         </button>

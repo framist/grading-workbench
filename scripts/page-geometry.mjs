@@ -77,7 +77,7 @@ try {
       try {
         let batch = assistedNew(newBatch(doc.id,'geometry.pdf','upload',doc.infos));
         batch.setup.scoringEnabled=false;
-        check(doc.infos[0].printSafe === !cropped,'CropBox print eligibility');
+        check(doc.infos[0].printSafe === !cropped,'Detect cropped sheets for physical alignment advice');
         const rotation = doc.infos[0].rotate;
         const [mx,my] = orient(.17,.68,rotation);
         batch = setPrivacyMasks(batch,0,[{x:mx-.042,y:my-.042,x2:mx+.042,y2:my+.042}]);
@@ -97,12 +97,6 @@ try {
             x2:reference[0]+.03,y2:reference[1], label:'',note:'',excerpt:''}];
           const approved=pageApproval(changePage(batch,0,{marks}),0);
           for (const mode of ['annotated','red']) {
-            if (cropped && mode==='red') {
-              let denied=false;
-              try { exportManifest(approved,doc.id,doc.infos,mode); } catch(e) {denied=e.message.includes('完整标准纸面');}
-              check(denied,'Offset CropBox cannot be physically overprinted');
-              continue;
-            }
             const manifest=exportManifest(approved,doc.id,doc.infos,mode);
             const exported=await inspectPDF(await buildPDF(doc.pdf,manifest));
             try {

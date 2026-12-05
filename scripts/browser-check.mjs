@@ -1,11 +1,16 @@
 import {activateByKeyboard,activeBatch,switchScreen} from './desk-layout.mjs';
 import {verifyAssistant,verifyMigration} from './v2-browser.mjs';
-import {verifyStreamQueue} from './queue-browser.mjs';
+import {verifyConcurrentQueue,verifyStreamQueue} from './queue-browser.mjs';
+import {verifyBlockerHints} from './blockers-browser.mjs';
+import {verifyProofreadingTools} from './proofreading-browser.mjs';
+import {verifyRangeGestures} from './range-browser.mjs';
+import {verifyMotion} from './motion-browser.mjs';
 import {verifyTemplateFlow,verifyFeedbackFlow} from './template-browser.mjs';
 
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
+import {inflateSync} from 'node:zlib';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve,extname} from 'node:path';
@@ -140,10 +145,15 @@ async function verifyDesk(browser, root) {
   }
   const annotated=await download('下载 PDF','annotated.pdf');
   await exporter.click();
-  assert.equal(await page.getByRole('button',{name:'下载套印'}).isEnabled(),false);
-  await page.getByLabel(/我已核对要套印/).check();
-  await page.getByLabel(/我已用废纸/).check();
+  assert.equal(await page.getByRole('dialog').getByRole('checkbox').count(),0);
+  assert.equal(await page.getByRole('button',{name:'下载套印'}).isEnabled(),true);
   const red=await download('下载套印','red.pdf');
+  await exporter.click();
+  const calibration=await download('下载当前纸型校准页（不含原稿）','calibration.pdf');
+  assert.equal(calibration.getPageCount(),1);
+  assert.deepEqual(calibration.getPage(0).getSize(),red.getPage(0).getSize());
+  for(const pdf of [red,calibration]) assert.equal(pdf.catalog.getViewerPreferences()?.getPrintScaling(),'None');
+  await btn('关闭').click();
   await exporter.waitFor();
   assert.equal(annotated.getPages().length,5);assert.equal(red.getPages().length,5);
   function xobjects(doc,p){
@@ -182,12 +192,15 @@ async function verifyDesk(browser, root) {
   await page.getByLabel('题名',{exact:true}).fill('Test');await page.getByLabel('完整题干').fill('Write an essay about studying.');
   if (await page.getByLabel('批次满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
   await btn('确认任务、细则与模板').click();
-  const manual=async()=>{await btn('AI 助手').click();await page.getByLabel('备注或处理理由').fill('Manual verification.');await btn('保留人工批阅').click();await btn('关闭').click();};
+  const manual=async()=>{
+    await btn('AI 助手').click();
+    await page.getByLabel('备注或处理理由').fill('Manual verification.');
+    await btn('保留人工批阅').click();
+    await btn('关闭').click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
+  };
   await manual();
   await score.fill('9');
-  await page.getByRole('button',{name:'落分',exact:true}).click();
-  const sheet=await page.locator('.paper').boundingBox();
-  await page.mouse.click(sheet.x+sheet.width*.79,sheet.y+sheet.height*.12);
   await confirm();
   await select(2);
   await manual();await score.fill('17');
@@ -196,11 +209,18 @@ async function verifyDesk(browser, root) {
   await page.mouse.click(other.x+other.width*.64,other.y+other.height*.18);
   await confirm();
   await exporter.click();
-  await text(page.getByRole('dialog'),'第 2 页存在裁剪');
-  await page.getByLabel(/我已核对要套印/).check();
-  assert.equal(await page.getByRole('button',{name:'下载套印'}).isEnabled(),false);
+  for (const note of ['第 2 页的裁切范围','本批纸型或方向不一','尚未指定落分位置'])
+    await text(page.getByRole('dialog'),note);
+  const mixedRed=await download('下载套印','mixed-red.pdf');
+  await exporter.click();
   const mixed=await download('下载 PDF','mixed.pdf');
   assert.deepEqual(mixed.getPages().map(r=>r.getSize()),[{width:500,height:700},{width:400,height:600}]);
+  assert.deepEqual(mixedRed.getPages().map(r=>r.getSize()),mixed.getPages().map(r=>r.getSize()));
+  for (let i=0;i<2;i++) {
+    const [ink]=xobjects(mixedRed,mixedRed.getPage(i));
+    const alpha=ink.dict.lookup(PDFName.of('SMask'));
+    assert.equal(inflateSync(alpha.contents).some(pixel=>pixel>0),i===1,'Only the placed score should leave ink');
+  }
   // Reimporting identical bytes under another filename preserves the same reviews.
   await exporter.waitFor();
   await page.locator('input[type=file]').setInputFiles({name:'duplicate-different-name.pdf',mimeType:'application/pdf',buffer:Buffer.from(synthetic)});
@@ -291,9 +311,14 @@ try {
   browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
   const root=origin+prefix;
   const cases = {
+    blockers: () => verifyBlockerHints({browser,origin,root,output}),
+    motion: () => verifyMotion({browser,origin,root}),
     desk: () => verifyDesk(browser,root),
     directory: () => verifyDirectoryDisclosure(browser,root),
     grading: () => verifyAssistant({browser,origin,root,output}),
+    proofreading: () => verifyProofreadingTools({browser,root,output}),
+    range: () => verifyRangeGestures({browser,origin,root,output}),
+    parallel: () => verifyConcurrentQueue({browser,origin,root,output,setStreamRoute(handler) { streamRoute = handler; }}),
     queue: () => verifyStreamQueue({browser,origin,root,output, setStreamRoute(handler) { streamRoute = handler; }}),
     migration: async () => {
       for(const activeDemo of [false,true]) await verifyMigration({browser,root,activeDemo});
@@ -309,7 +334,7 @@ try {
   if (!names.length) {
     const files=['home-desktop.png','home-320.png','home-390.png','batch-directory-390.png','assistant-390.png',
       'approved-whole-page-390.png','whole-page-adopted-mark.png','teacher-review-390.png','layout-geometry.json',
-      'annotated.pdf','red.pdf','mixed.pdf','mock-audit.json','template-mock-audit.json',
+      'annotated.pdf','red.pdf','calibration.pdf','mixed.pdf','mixed-red.pdf','mock-audit.json','template-mock-audit.json',
       'queue-stream-desktop.png','queue-stream-mobile.png','queue-paper-mobile.png','queue-wire-check.json'];
     const artifacts=Object.fromEntries(await Promise.all(files.map(async name => [
       name, createHash('sha256').update(await readFile(resolve(output,name))).digest('hex'),

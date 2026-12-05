@@ -1,13 +1,7 @@
 import type { AssistanceProvider, AssistanceResult } from './provider-contract';
-import type { Fixture, JobStatus } from './types';
-export interface QueueEvent<T, R> {
-  task: T;
-  status: JobStatus;
-  done: number;
-  total: number;
-  result?: R;
-  error?: string;
-}
+import type { Fixture } from './types';
+import { ReviewPool, type QueueEvent } from './reviewPool.ts';
+export type { QueueEvent } from './reviewPool.ts';
 import { CRITERIA, DEMO_TASK, validateResult } from './assistance.ts';
 const normalize = (s: string) =>
   String(s ?? '')
@@ -111,46 +105,5 @@ export function runQueue<T, R>(
     onEvent = () => {},
   }: { concurrency?: number; signal?: AbortSignal; onEvent?: (e: QueueEvent<T, R>) => void } = {},
 ) {
-  if (
-    !Array.isArray(tasks) ||
-    tasks.length > 120 ||
-    !Number.isInteger(concurrency) ||
-    concurrency < 1 ||
-    concurrency > 4
-  )
-    throw new Error('助手队列参数无效。');
-  let next = 0,
-    complete = 0;
-  const results = new Array<QueueEvent<T, R>>(tasks.length);
-  function put(task: T, i: number, status: JobStatus, extra: { result?: R; error?: string } = {}) {
-    complete++;
-    results[i] = { task, status, done: complete, total: tasks.length, ...extra };
-    onEvent({ task, status, done: complete, total: tasks.length, ...extra });
-  }
-  async function drain() {
-    while (next < tasks.length) {
-      const i = next++,
-        task = tasks[i];
-      if (signal?.aborted) {
-        put(task, i, 'cancelled');
-        continue;
-      }
-      onEvent({ task, status: 'running', done: complete, total: tasks.length });
-      try {
-        const result = await worker(task, signal);
-        if (signal?.aborted) put(task, i, 'cancelled');
-        else put(task, i, 'ready', { result });
-      } catch (error) {
-        if (signal?.aborted || (error instanceof Error && error.name === 'AbortError'))
-          put(task, i, 'cancelled');
-        else
-          put(task, i, 'failed', {
-            error: String(error instanceof Error ? error.message : error).slice(0, 220),
-          });
-      }
-    }
-  }
-  return Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, drain)).then(
-    () => results,
-  );
+  return new ReviewPool(concurrency).run(tasks, (task) => () => worker(task, signal), { signal, onEvent });
 }

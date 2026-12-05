@@ -3,6 +3,7 @@ import type {
   AssistanceResult,
   CriterionSuggestion,
   InkSuggestion,
+  Mark,
   Region,
 } from './provider-contract';
 import { scoreOk } from './model.ts';
@@ -33,13 +34,82 @@ function pageBox(c: ObjectValue): Region | null {
 const overlaps = (a: Region, b: Region) =>
   a.x <= b.x2 && a.x2 >= b.x && a.y <= b.y2 && a.y2 >= b.y;
 
-function uniqueQuote(line: string, quote: string): boolean {
-  const offset = line.indexOf(quote);
-  if (offset < 0 || line.indexOf(quote, offset + 1) >= 0) return false;
+function uniqueOffset(text: string, literal: string): number {
   const letter = /[\p{L}\p{N}]/u;
-  return !(letter.test(quote[0]) && letter.test(line[offset - 1] ?? '')) &&
-    !(letter.test(quote[quote.length - 1]) && letter.test(line[offset + quote.length] ?? ''));
+  let found = -1;
+  for (let i = text.indexOf(literal); i !== -1; i = text.indexOf(literal, i + 1)) {
+    if ((letter.test(literal[0]) && letter.test(text[i - 1] ?? '')) ||
+        (letter.test(literal[literal.length - 1]) && letter.test(text[i + literal.length] ?? ''))) continue;
+    if (found !== -1) return -1;
+    found = i;
+  }
+  return found;
 }
+
+function locateQuote(line: string, quote: string, context: unknown) {
+  if (!str(context, 450) || !context.trim() || context.includes('[?]')) return -1;
+  const start = uniqueOffset(line, context);
+  if (start < 0) return -1;
+  const inContext = uniqueOffset(context, quote);
+  if (inContext < 0) return -1;
+  // A lone word is evidence only on a line with no other words to quote.
+  if (!/[\p{L}\p{N}]/u.test(context.replace(quote, '')) &&
+      /[\p{L}\p{N}]/u.test(line.replace(context, ''))) return -1;
+  return start + inContext;
+}
+
+type PaperEdit = 'replace' | 'delete' | 'insert-before' | 'insert-after' | 'optional';
+function validEdit(edit: unknown, quote: string, substitution: string): edit is PaperEdit {
+  if (edit === 'delete') return substitution === '';
+  if (edit === 'optional') return quote !== substitution;
+  if (!substitution || quote === substitution) return false;
+  if (edit === 'insert-before' || edit === 'insert-after') {
+    return /^[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*$/u.test(quote);
+  }
+  if (edit !== 'replace') return false;
+  // An unchanged outer word needs its own measured anchor for an insertion/deletion.
+  const original = quote.split(/\s+/), proposed = substitution.split(/\s+/);
+  return original.length === 1 && proposed.length === 1 ||
+    (original[0] !== proposed[0] && original.at(-1) !== proposed.at(-1));
+}
+
+function isAdjacentText(text: string, insertion: string, before: boolean) {
+  const side = before ? text.trimEnd() : text.trimStart();
+  const found = before ? side.endsWith(insertion) : side.startsWith(insertion);
+  if (!found) return false;
+  const adjacent = before ? side[side.length - insertion.length - 1] : side[insertion.length];
+  return !/[\p{L}\p{N}]/u.test(insertion[before ? 0 : insertion.length - 1]) ||
+    !/[\p{L}\p{N}]/u.test(adjacent ?? '');
+}
+
+function markPosition(edit: PaperEdit, box: Region, gapX: unknown, quote: string):
+  (Region & Pick<Mark, 'kind'>) | null {
+  if (edit === 'insert-after' || edit === 'insert-before') {
+    if (typeof gapX !== 'number' || !Number.isFinite(gapX) || gapX < 0 || gapX > 1) return null;
+    const distance = edit === 'insert-before' ? box.x - gapX : gapX - box.x2;
+    const letterWidth = (box.x2 - box.x) / Array.from(quote).length;
+    if (distance <= 0 || distance > Math.min(.035, Math.max(.008, 2 * letterWidth))) return null;
+    return {kind:'caret', x:gapX, x2:gapX, y:box.y2, y2:box.y2};
+  }
+  if (gapX !== null) return null;
+  const y = edit === 'delete' ? (box.y + box.y2) / 2 : box.y2;
+  return {
+    kind: edit === 'delete' ? 'strike' : edit === 'optional' ? 'refine' : 'underline',
+    x:box.x, x2:box.x2, y, y2:y,
+  };
+}
+
+function editDescription(edit: PaperEdit, quote: string, substitution: string) {
+  switch (edit) {
+    case 'delete': return '删除「' + quote + '」';
+    case 'insert-before': return '在「' + quote + '」前补「' + substitution + '」';
+    case 'insert-after': return '在「' + quote + '」后补「' + substitution + '」';
+    case 'optional': return '可选润色「' + quote + '」' + (substitution ? ' → ' + substitution : '');
+    case 'replace': return quote + ' → ' + substitution;
+  }
+}
+
+const optional = (entry: unknown) => object(entry) && entry.edit === 'optional';
 
 // Handle copied printed sentences even when a student continues on the same line.
 // Preserve original student spelling and the model's source-line reference.
@@ -99,7 +169,7 @@ export function interpretReview(
   const scoring = req.setup.scoringEnabled !== false;
   const v = scoring ? value : { ...value, breakdown: [], summary: '' };
   if (typeof v.legible !== 'boolean' || !str(v.transcript, 8000) || !str(v.summary, 350) ||
-      !Array.isArray(v.corrections) || v.corrections.length > 12 ||
+      !Array.isArray(v.corrections) ||
       !Array.isArray(v.uncertainties) || v.uncertainties.length > 12 ||
       !v.uncertainties.every(note => str(note, 350)) || !Array.isArray(v.breakdown) ||
       v.breakdown.length > 10 || !v.breakdown.every(breakdown))
@@ -117,7 +187,11 @@ export function interpretReview(
     };
   }
 
-  if (readable) for (const entry of v.corrections) {
+  const proposals = new Map<string, InkSuggestion>();
+  const conflicts = new Set<string>();
+  // Confirmed corrections take precedence when a refinement covers the same words.
+  const ordered = [...v.corrections].sort((a, b) => Number(optional(a)) - Number(optional(b)));
+  if (readable) for (const entry of ordered) {
     const c = object(entry) ? entry : {};
     const index = typeof c.line === 'number' && Number.isInteger(c.line) ? c.line - 1 : -1;
     const line = lines[index];
@@ -125,37 +199,77 @@ export function interpretReview(
       addNote('印刷文字的修改候选已略去。');
       continue;
     }
-    const { quote, substitution, reason } = c;
+    const { edit, quote, substitution, reason } = c;
+    const offset = line && str(quote, 140) && quote.trim() && quote === quote.trim()
+      ? locateQuote(line.text, quote, c.context) : -1;
     if (c.source !== 'student' || !str(quote, 140) || !quote.trim() ||
-        !line || !uniqueQuote(line.text, quote)) {
+        !line || offset < 0) {
       addNote('有一处候选无法唯一对应学生原词，请在原页核对。');
       continue;
     }
-    if (!str(substitution, 120) || !str(reason, 180) || !reason.trim()) {
+    if (!str(substitution, 120) || substitution !== substitution.trim() || /[\r\n]/.test(substitution) ||
+        !str(reason, 180) || !reason.trim() || !validEdit(edit, quote, substitution)) {
       addNote('有一处修改缺少依据，请对照学生原词复核。');
       continue;
     }
-    if (quote === substitution) continue;
     const box = pageBox(c);
-    if (box && req.privacyMasks?.some(mask => overlaps(box, mask))) {
+    const position = box && markPosition(edit, box, c.gapX, quote);
+    // A privacy mask can cover the interword space without reaching the anchor itself.
+    const footprint = box && position?.kind === 'caret'
+      ? { ...box, x: Math.min(box.x, position.x), x2: Math.max(box.x2, position.x) }
+      : box;
+    if (footprint && req.privacyMasks?.some(mask => overlaps(footprint, mask))) {
       addNote('有一处候选与已遮挡位置相交，请人工核对。');
       continue;
     }
-    const explanation = ('第 ' + line.number + ' 行：' + quote + ' → ' +
-      (substitution || '删除') + '。' + reason).slice(0, 300);
-    if (c.certain !== true || !box) {
+    const explanation = ('第 ' + line.number + ' 行：' +
+      editDescription(edit, quote, substitution) + '。' + reason).slice(0, 300);
+    if (c.certain !== true || !box || !position) {
       addNote('需人工定位：' + explanation);
       continue;
     }
-    const id = 'ai-' + line.number + '-' + Math.round(box.x * 1000) + '-' + Math.round(box.y * 1000);
-    if (ink.some(s => s.mark.id === id)) continue;
-    ink.push({
+    let target = 'word-' + offset + '-' + quote.length;
+    if (edit === 'insert-before' || edit === 'insert-after') {
+      const before = edit === 'insert-before';
+      const nearby = before ? line.text.slice(0, offset) : line.text.slice(offset + quote.length);
+      // A wrap can place the supposedly missing word first or last on the adjacent line.
+      const adjacentLine = before
+        ? lines.slice(0, index).reverse().find(r => r.text.trim())
+        : lines.slice(index + 1).find(r => r.text.trim());
+      const surrounding = before
+        ? (adjacentLine?.text ?? '') + ' ' + nearby
+        : nearby + ' ' + (adjacentLine?.text ?? '');
+      if (isAdjacentText(surrounding.replace(/\s+/g, ' '), substitution, before)) {
+        addNote('转写中已有拟补内容，请对照原页复核。');
+        continue;
+      }
+      // Both sides of the same interword space refer to the same insertion.
+      target = 'gap-' + (before ? nearby.trimEnd().length : offset + quote.length);
+    }
+    const id = 'ai-' + line.number + '-' + target;
+    if (conflicts.has(id)) continue;
+    const previous = proposals.get(id)?.mark;
+    if (previous) {
+      if (edit === 'optional' && previous.kind !== 'refine') continue;
+      if (previous.kind === position.kind && previous.label === substitution) continue;
+      conflicts.add(id);
+      proposals.delete(id);
+      addNote('同一处有不同的修改建议，请对照原页核对「' + quote + '」。');
+      continue;
+    }
+    proposals.set(id, {
       reason: explanation,
       mark: {
-        id, kind: 'underline', x: box.x, x2: box.x2, y: box.y2, y2: box.y2,
-        label: (substitution || '∅').slice(0, 60), excerpt: quote, note: explanation,
+        id, ...position, sourceBox:box, label:substitution, excerpt:quote, note:explanation,
       },
     });
+  }
+  if (proposals.size > 100) {
+    ink.push(...[...proposals.values()].slice(0, 100));
+    notes.unshift('本页有 ' + proposals.size + ' 处定位建议，超过纸面批注容量；已保留前 100 处，优先保留纠错，请核对余项。');
+    notes.splice(10);
+  } else {
+    ink.push(...proposals.values());
   }
 
   if (!readable) addNote('缺少可核对的学生作答，请人工复核或重扫。');

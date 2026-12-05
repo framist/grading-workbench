@@ -40,13 +40,29 @@ export async function inspectDesk(page, mobile) {
         const r = el.getBoundingClientRect();
         return r.width >= innerWidth * .9 && r.height > 0 && r.y >= 0 && r.y < innerHeight * .25;
       }).map(el => el.getAttribute('aria-label') || el.tagName);
+    const style = selector => getComputedStyle(document.querySelector(selector));
+    const sideStyles = ['.desk-library', '.desk-review'].map(selector => {
+      const s = style(selector);
+      return {paint:s.backgroundColor, image:s.backgroundImage, left:s.borderLeftStyle, right:s.borderRightStyle};
+    });
     return {
       library: rect('.desk-library'), paperColumn: rect('.desk-paper'), review: rect('.desk-review'),
       sheet: rect('.paper'), chrome, overflow: document.documentElement.scrollWidth > innerWidth + 1,
+      sideStyles, deskImage:style('main').backgroundImage, paperImage:style('.paper').backgroundImage,
+      plainSurface:matchMedia('(prefers-contrast: more), (forced-colors: active)').matches,
     };
   });
   assert.deepEqual(geometry.chrome, [], 'A full-width header or navigation precedes the paper');
   assert.equal(geometry.overflow, false);
+  if (!geometry.plainSurface) {
+    assert.match(geometry.deskImage, /url\(/, 'The entire desk shares the linen surface');
+    for (const side of geometry.sideStyles) {
+      assert.equal(side.paint, 'rgba(0, 0, 0, 0)');
+      assert.equal(side.image, 'none');
+      assert.ok(side.left !== 'solid' && side.right !== 'solid', 'A solid rule splits the desk');
+    }
+  }
+  assert.equal(geometry.paperImage, 'none', 'Desk texture must stay off the source page');
   const {sheet,library,paperColumn,review} = geometry;
   assert.ok(sheet && sheet.y >= 0 && sheet.y <= height * .15, 'Paper begins at y=' + sheet?.y);
   if (mobile) {

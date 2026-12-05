@@ -1,5 +1,7 @@
 import type { Mark, Region } from './provider-contract';
 import type { Page, Point } from './types';
+import { layoutProofInk, needsInkLayout, PAPER_WIDTH, PROOF_FONT } from './inkLayout.ts';
+import type { InkSurface } from './inkSurface.ts';
 type Preview = (Region & Pick<Mark, 'id' | 'label' | 'kind'>) | (Point & { kind: 'score' });
 export const INK = '#ab323b';
 const hand = '"Bradley Hand","Comic Sans MS","STKaiti","KaiTi","Noto Serif CJK SC",cursive';
@@ -15,7 +17,8 @@ export function drawInk(
     preview = null,
     selected = null,
     hover = null,
-  }: { preview?: Preview | null; selected?: string | null; hover?: Point | null } = {},
+    surface = null,
+  }: { preview?: Preview | null; selected?: string | null; hover?: Point | null; surface?: InkSurface | null } = {},
 ) {
   const unit = width / 595.2756;
   ctx.save();
@@ -24,8 +27,14 @@ export function drawInk(
   ctx.strokeStyle = INK;
   ctx.fillStyle = INK;
   const marks = preview?.kind && preview.kind !== 'score' ? [...p.marks, preview] : p.marks;
+  ctx.font = PROOF_FONT;
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  const placements = surface && layoutProofInk(surface, marks, p, label => ctx.measureText(label));
   for (const m of marks) {
     if (m.kind === 'note' && !(m.label || m === preview)) continue;
+    // Never paint optical edits against a stale or unavailable scan.
+    if (!placements && needsInkLayout(m)) continue;
     const x = m.x * width,
       y = m.y * height,
       x2 = m.x2 * width,
@@ -36,7 +45,26 @@ export function drawInk(
       ctx.shadowBlur = 7 * unit;
     }
     if (m === preview) ctx.globalAlpha = 0.64;
-    if (m.kind === 'circle') {
+    const placed = placements?.get(m.id);
+    if (placed && surface) {
+      ctx.scale(width / PAPER_WIDTH, height / (PAPER_WIDTH * surface.height / surface.width));
+      if (placed.stroke.length) {
+        ctx.lineWidth = 1.05;
+        if (placed.dashed) ctx.setLineDash([2.3, 2.6]);
+        ctx.beginPath();
+        ctx.moveTo(placed.stroke[0].x, placed.stroke[0].y);
+        for (const point of placed.stroke.slice(1)) ctx.lineTo(point.x, point.y);
+        ctx.stroke();
+      }
+      for (const letter of [placed.label, placed.tag]) {
+        if (!letter) continue;
+        ctx.save();
+        ctx.translate(letter.x, letter.y);
+        ctx.scale(letter.scale, letter.scale);
+        ctx.fillText(letter.text, 0, 0);
+        ctx.restore();
+      }
+    } else if (m.kind === 'circle') {
       const l = Math.min(x, x2),
         t = Math.min(y, y2),
         w = Math.abs(x2 - x),
@@ -92,14 +120,6 @@ export function drawInk(
         y2,
       );
       ctx.stroke();
-      if (m.kind === 'underline' && m.label) {
-        ctx.font = `italic ${11 * unit}px ${serif}`;
-        ctx.textBaseline = 'top';
-        const labelWidth = Math.min(ctx.measureText(m.label).width, width * 0.27);
-        const lx = clamp(Math.min(x, x2), 4 * unit, width - labelWidth - 4 * unit),
-          ly = clamp(Math.max(y, y2) + 1.5 * unit, 4 * unit, height - 14 * unit);
-        ctx.fillText(m.label, lx, ly, Math.max(2 * unit, labelWidth));
-      }
     }
     ctx.restore();
   }
@@ -133,4 +153,5 @@ export function drawInk(
     ctx.stroke();
   }
   ctx.restore();
+  return placements;
 }

@@ -15,6 +15,7 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Circle,
   LoaderCircle,
   MousePointer2,
@@ -24,12 +25,15 @@ import {
   Trash2,
   Type,
   Underline,
+  createLucideIcon,
   X,
 } from 'lucide-react';
 import { approved, correctionBounds, displaySize, MARK_KINDS, scoreOk } from './model.ts';
 import { jobDisplay, gateMessage } from './assistance.ts';
 import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
+import { hitInkText, needsInkLayout, type InkPlacement } from './inkLayout.ts';
+import { getInkSurface, type InkSurface } from './inkSurface.ts';
 import { ACTION_LABEL, JOB_LABEL, PRIORITY_LABEL } from './Assistant';
 import type { Mark, Region } from './provider-contract';
 import {
@@ -63,6 +67,8 @@ interface ReviewProps {
   onSelect: (id: string | null) => void;
   change: (patch: Partial<Page>) => void;
   onApprove: () => void;
+  onSetup: () => void;
+  unavailable: string;
   onReopen: () => void;
   onAssistant: () => void;
   onRerun: () => void;
@@ -76,6 +82,10 @@ interface ReviewProps {
 export const ICONS = {
   select: MousePointer2,
   underline: Underline,
+  refine: createLucideIcon('DashedUnderline', [
+    ['path', { d: 'M6 4v5a6 6 0 0 0 12 0V4M3 20h4m3 0h4m3 0h4', key: 'line' }],
+  ]),
+  caret: ChevronUp,
   circle: Circle,
   strike: Strikethrough,
   note: Type,
@@ -244,6 +254,13 @@ export function Paper({
     [hover, setHover] = useState<Point | null>(null),
     [ready, setReady] = useState(false);
   const { width, height } = displaySize(p);
+  const placements = useRef<Map<string, InkPlacement> | null>(null);
+  const [surfacePage, setSurfacePage] = useState<{
+    doc: DocumentView; index: number; angle: number; surface: InkSurface;
+  } | null>(null);
+  const surface = surfacePage?.doc === doc && surfacePage.index === p.sourceIndex && surfacePage.angle === p.angle
+    ? surfacePage.surface : null;
+  const needsSurface = p.marks.some(needsInkLayout) || tool === 'caret' || tool === 'refine';
   useEffect(() => {
     let active = true,
       task: RenderTask | undefined;
@@ -256,7 +273,10 @@ export function Paper({
         const scale = Math.min(2.25, 1550 / width) * Math.max(1, Math.min(1.25, zoom));
         task = makeRender(page, original.current, p, scale);
         await task.promise;
+        if (!active) return;
+        const next = needsSurface ? await getInkSurface(doc.pdf, p) : null;
         if (active) {
+          setSurfacePage(next ? { doc, index: p.sourceIndex, angle: p.angle, surface: next } : null);
           setReady(true);
           onReady(true);
         }
@@ -271,7 +291,7 @@ export function Paper({
       active = false;
       task?.cancel();
     };
-  }, [doc, p.sourceIndex, p.angle, zoom, width]);
+  }, [doc, p.sourceIndex, p.angle, zoom, width, needsSurface]);
   useEffect(() => {
     pointer.current = null;
     setPreview(null);
@@ -285,8 +305,10 @@ export function Paper({
     c.width = w;
     c.height = h;
     const paperInk = batch.setup.scoringEnabled === false ? { ...p, score: null, scoreSpot: null } : p;
-    drawInk(c.getContext('2d')!, w, h, paperInk, batch.maxScore, { preview, selected, hover });
-  }, [p, batch.maxScore, batch.setup.scoringEnabled, width, height, preview, selected, hover]);
+    placements.current = drawInk(c.getContext('2d')!, w, h, paperInk, batch.maxScore, {
+      preview, selected, hover, surface,
+    });
+  }, [p, batch.maxScore, batch.setup.scoringEnabled, width, height, preview, selected, hover, surface]);
 
   function at(e: PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -296,6 +318,8 @@ export function Paper({
     };
   }
   function nearest(atPoint: Point) {
+    const label = hitInkText(placements.current, surface, atPoint);
+    if (label && p.marks.some(mark => mark.id === label)) return label;
     return (
       p.marks
         .slice()
@@ -428,7 +452,7 @@ function MarkCard({
       {!selected && m.note && <p>{m.note}</p>}
       {selected && (
         <div className="mark-edit">
-          {(m.kind === 'note' || m.kind === 'underline') && (
+          {(m.kind === 'note' || m.kind === 'underline' || m.kind === 'refine' || m.kind === 'caret') && (
             <label>
               落在纸上的文字
               <textarea
@@ -465,6 +489,8 @@ export function Review({
   onSelect,
   change,
   onApprove,
+  onSetup,
+  unavailable,
   onReopen,
   onAssistant,
   onRerun,
@@ -480,22 +506,47 @@ export function Review({
   useEffect(() => {
     setScoreText(p.score === null ? '' : String(p.score));
   }, [p.id, p.score]);
+  const scoreField = useRef<HTMLInputElement>(null);
+  const [scoreRequested, setScoreRequested] = useState(false);
   const scoring = batch.setup.scoringEnabled !== false;
   const scoreInvalid = scoring && scoreText.trim() !== '' && !scoreOk(Number(scoreText), batch.maxScore);
   const markCount = p.marks.length;
   const fixedSuggestion = job?.result?.provider === 'offline-assistant-v1' && batch.kind === 'demo';
   const gate = gateMessage(batch, p, queueActive);
-  const approvalHint = gate || (scoring && p.score === null ? '请填写本页得分。' : '');
+  const scoreHint = scoreInvalid ? `请输入 0–${batch.maxScore} 分，步长 0.5。`
+    : scoring && p.score === null ? '请填写本页得分。' : '';
+  const setupNeeded = !!gate && !batch.setup.confirmed;
+  const reviewSuggestion = !!gate && !scoreInvalid && !!job && ['queued','running','ready'].includes(job.status);
+  const showScoreHint = scoreInvalid || (scoreRequested && !!scoreHint);
+  const approvalHint = unavailable || (!ready ? '正在准备卷面，请待原页显示后确认。' : '')
+    || (setupNeeded || reviewSuggestion ? gate : scoreHint || gate);
+  const hintAtField = showScoreHint && approvalHint === scoreHint;
+  function confirmPage() {
+    if (!interact || !ready) return;
+    if (setupNeeded) return onSetup();
+    if (reviewSuggestion) return onAssistant();
+    if (scoreHint) {
+      setScoreRequested(true);
+      scoreField.current?.focus();
+      return;
+    }
+    if (gate) return onAssistant();
+    onApprove();
+  }
   function updateScore(v: string) {
     setScoreText(v);
+    setScoreRequested(false);
     const now = v.trim() === '' ? null : Number(v);
-    if ((now === null || scoreOk(now, batch.maxScore)) && now !== p.score) change({ score: now });
+    if (now !== null && !scoreOk(now, batch.maxScore)) {
+      if (isApproved) change({ checked: false });
+    } else if (now !== p.score) change({ score: now });
   }
   return (
     <aside
       className={'review panel' + (panelHidden ? ' mobile-hide' : '')}
       aria-label="复核表单"
       id="review-panel"
+      tabIndex={-1}
     >
       <div className="review-head">
         <div className="title-line">
@@ -523,9 +574,11 @@ export function Review({
                 step=".5"
                 inputMode="decimal"
                 id="teacher-score"
+                ref={scoreField}
                 value={scoreText}
                 placeholder="—"
-                aria-invalid={scoreInvalid}
+                aria-invalid={scoreInvalid || (scoreRequested && p.score === null)}
+                aria-describedby={showScoreHint ? 'teacher-score-hint' : undefined}
                 onChange={(e) => updateScore(e.target.value)}
                 disabled={!interact}
               />
@@ -533,7 +586,7 @@ export function Review({
             </div>
           </div>
         )}
-        {scoreInvalid && <p className="field-error">请输入 0–{batch.maxScore} 分，步长 0.5。</p>}
+        {showScoreHint && <p id="teacher-score-hint" className="field-error action-hint" role="alert">{scoreHint}</p>}
         <div className="assistant-inline" aria-live="polite">
           <div>
             <strong>{fixedSuggestion ? '固定演示建议' : '本页建议'}</strong>
@@ -626,7 +679,7 @@ export function Review({
         </label>
       </div>
       <div className="review-foot">
-        {!isApproved && approvalHint && <p id="approval-hint" className="approval-hint">{approvalHint}</p>}
+        {!isApproved && approvalHint && !hintAtField && <p id="approval-hint" className="approval-hint action-hint">{approvalHint}</p>}
         {isApproved ? (
           <div className="approval-actions">
             <button className="outline compact" type="button" disabled={!interact} onClick={onReopen}>
@@ -645,9 +698,10 @@ export function Review({
           <button
             className="primary wide"
             type="button"
-            onClick={onApprove}
-            aria-describedby={approvalHint ? 'approval-hint' : undefined}
-            disabled={!interact || !ready || (scoring && p.score === null) || scoreInvalid || !!gate}
+            id="confirm-teacher-page"
+            onClick={confirmPage}
+            aria-describedby={hintAtField ? 'teacher-score-hint' : approvalHint ? 'approval-hint' : undefined}
+            disabled={!interact || !ready}
           >
             <Check size={19} /> 确认本页
           </button>
@@ -669,11 +723,32 @@ export function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.showModal();
-    return () => el.close();
+    return () => {
+      const box = el.getBoundingClientRect();
+      el.close();
+      if (box.width && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+        // Animate only the paper edge. Closing releases the form, its focus and the backdrop immediately.
+        const edge = document.createElement('div');
+        edge.className = 'desk-dialog-edge';
+        edge.inert = true;
+        edge.setAttribute('aria-hidden', 'true');
+        Object.assign(edge.style, {
+          left: box.x + 'px',
+          top: box.y + 'px',
+          width: box.width + 'px',
+          height: box.height + 'px',
+        });
+        document.body.append(edge);
+        const motion = edge.getAnimations?.()[0];
+        const remove = () => edge.remove();
+        if (motion) void motion.finished.then(remove, remove);
+        else remove();
+      }
+    };
   }, []);
   return (
     <dialog

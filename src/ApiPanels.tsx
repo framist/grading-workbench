@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, KeyRound, ScanLine } from 'lucide-react';
 import { approved } from './model.ts';
 import { PageMaskPreview } from './PageMaskPreview';
+import { ParallelismSelect } from './ParallelismSelect';
+import { PageRangePicker } from './PageRangePicker';
 import { pageInputKey, type PageInputPreview } from './pageInput';
 import type { Region } from './provider-contract';
 import {
@@ -54,6 +56,8 @@ export function ConnectionPanel({
   const keyInvalid = /\s/.test(key.trim());
   const modelInvalid = !!model.trim() && (!validModel(model.trim()) || model.trim() === key.trim());
   const valid = !!key.trim() && !!model.trim() && !keyInvalid && !modelInvalid;
+  const missingConfig = !key.trim() ? '请填写个人项目 Key 后启用。'
+    : !model.trim() ? '请填写 OpenAI 模型 ID 后启用。' : '';
 
   async function test() {
     invalidate();
@@ -165,13 +169,14 @@ export function ConnectionPanel({
           可跳过模型信息检查，直接启用。
         </p>
       </details>
+      {missingConfig && <p id="connection-hint" className="assist-hint action-hint">{missingConfig}</p>}
       <footer className="assist-actions">
         {config.key && (
           <button className="outline" type="button" onClick={onClear}>
             断开并清除 Key
           </button>
         )}
-        <button className="primary" disabled={!valid}>
+        <button className="primary" disabled={!valid} aria-describedby={missingConfig ? 'connection-hint' : undefined}>
           在本标签页启用
         </button>
       </footer>
@@ -182,6 +187,8 @@ export function ConnectionPanel({
 export type AuthorizedCrop = PageInputPreview;
 
 interface ReviewRequestProps {
+  parallelism: number;
+  onParallelismChange(value: number): void;
   onChangeMasks(index: number, masks: Region[]): boolean;
   batch: Batch;
   doc: DocumentView;
@@ -208,82 +215,14 @@ export function ReviewRequestPanel(props: ReviewRequestProps) {
   return <AnswerSelection key={JSON.stringify(revision)} {...props} />;
 }
 
-type Scope = 'one' | 'all' | 'custom';
-
-function AnswerSelection({ batch, doc, index, model, reasoningEffort, onSetup, onStart, onChangeMasks }: ReviewRequestProps) {
-  const [scope, setScope] = useState<Scope>('one');
+function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, parallelism,
+  onParallelismChange, onSetup, onStart, onChangeMasks }: ReviewRequestProps) {
+  const [indices, setIndices] = useState<number[]>([current]);
+  const [index, setIndex] = useState(current);
   const [editingMask, setEditingMask] = useState(false);
-  const [custom, setCustom] = useState<number[]>([index]);
   const pending = batch.pages
-    .filter((page) => !approved(page, batch) && !page.aid.decision)
-    .map((page) => page.sourceIndex);
-  const indices = scope === 'one' ? [index] : scope === 'all' ? pending : custom;
-
-  function togglePage(pageIndex: number, include: boolean) {
-    setCustom((selected) =>
-      include
-        ? [...selected, pageIndex].sort((left, right) => left - right)
-        : selected.filter((i) => i !== pageIndex),
-    );
-  }
-
-  return (
-    <div className="api-send">
-      {batch.kind !== 'photo' && (
-        <label className="reason-label">
-          批阅范围
-          <select value={scope} disabled={editingMask} onChange={(e) => setScope(e.target.value as Scope)}>
-            <option value="one">当前页</option>
-            <option value="all">全部待处理页（{pending.length}）</option>
-            <option value="custom">手动选择页</option>
-          </select>
-        </label>
-      )}
-      {scope === 'custom' && (
-        <fieldset className="answer-page-picker" disabled={editingMask}>
-          <legend>选择批阅页</legend>
-          <div className="answer-page-grid">
-            {batch.pages.map((page) => (
-              <label key={page.sourceIndex}>
-                <input
-                  type="checkbox"
-                  aria-label={`选择第 ${page.sourceIndex + 1} 页`}
-                  checked={custom.includes(page.sourceIndex)}
-                  onChange={(e) => togglePage(page.sourceIndex, e.target.checked)}
-                />
-                第 {page.sourceIndex + 1} 页
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
-      {indices.length ? (
-        <PageReview
-          key={`${scope}:${indices.join(',')}`}
-          batch={batch}
-          doc={doc}
-          indices={indices}
-          model={model}
-          reasoningEffort={reasoningEffort}
-          onSetup={onSetup}
-          editingMask={editingMask}
-          onEditingMask={setEditingMask}
-          onChangeMasks={onChangeMasks}
-          onStart={onStart}
-        />
-      ) : (
-        <p role="status">
-          {scope === 'custom' ? '请选择至少一页。' : '待处理页已全部完成，可手动选页再批阅。'}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function PageReview({
-  batch, doc, indices, model, reasoningEffort, onSetup, onStart, onChangeMasks, editingMask, onEditingMask,
-}: Omit<ReviewRequestProps, 'index'> & { indices: number[]; editingMask: boolean; onEditingMask(value: boolean): void }) {
-  const [index, setIndex] = useState(indices[0]);
+    .filter(page => !approved(page, batch) && !page.aid.decision)
+    .map(page => page.sourceIndex);
   const [previews, setPreviews] = useState(() => new Map<number, PageInputPreview>());
   const sending = useRef(false);
   function currentPreview(i: number) {
@@ -292,7 +231,13 @@ function PageReview({
   }
   const viewed = indices.filter(i => currentPreview(i));
   const nextUnseen = indices.find(i => i !== index && !viewed.includes(i));
-  const ready = !editingMask && viewed.length === indices.length;
+  const firstUnseen = indices.find(i => !viewed.includes(i));
+  const sendHint = editingMask ? '请先应用或取消本页遮挡。'
+    : !indices.length ? '请选择至少一页。'
+    : firstUnseen === undefined ? '' : firstUnseen === index
+      ? '请待当前整页预览显示；载入失败时可在预览区重试。'
+      : `请先预览第 ${firstUnseen + 1} 页。可使用「下一页预览」。`;
+  const ready = !sendHint;
   function send() {
     if (!ready || sending.current) return;
     const authorized = indices.flatMap(i => currentPreview(i) ?? []);
@@ -301,24 +246,18 @@ function PageReview({
     onStart(authorized);
   }
   return (
-    <>
-      <p className="send-page-count">发送整页 · 第 {index + 1} 页</p>
-      {indices.length > 1 && (
-        <div className="send-page-nav">
-          <label className="reason-label">
-            预览待发送页
-            <select value={index} disabled={editingMask} onChange={e => setIndex(Number(e.target.value))}>
-              {indices.map(i => <option key={i} value={i}>第 {i + 1} 页</option>)}
-            </select>
-          </label>
-          {nextUnseen !== undefined && (
-            <button type="button" className="outline" disabled={editingMask || !viewed.includes(index)}
-              onClick={() => setIndex(nextUnseen)}>
-              下一页预览 <ChevronRight size={15} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      )}
+    <div className="api-send">
+      <PageRangePicker count={batch.pages.length} current={current} preview={index}
+        selected={indices} pending={pending} disabled={editingMask} onSelect={setIndices} onPreview={setIndex} />
+      <div className="range-preview-bar">
+        <p className="send-page-count">正在预览 · 第 {index + 1} 页 / 共 {batch.pages.length} 页</p>
+        {nextUnseen !== undefined && (
+          <button type="button" className="outline" disabled={editingMask || !currentPreview(index)}
+            onClick={() => setIndex(nextUnseen)}>
+            下一页预览 <ChevronRight size={15} aria-hidden="true" />
+          </button>
+        )}
+      </div>
       <div className="send-page-layout">
         <div>
           <PageMaskPreview key={index} doc={doc} batch={batch} index={index} cached={currentPreview(index)}
@@ -328,7 +267,7 @@ function PageReview({
               next.delete(index);
               return next;
             })}
-            onEditing={onEditingMask} onChangeMasks={onChangeMasks} />
+            onEditing={setEditingMask} onChangeMasks={onChangeMasks} />
           {indices.length > 1 && (
             <p className="send-page-count" role="status">已预览 {viewed.length} / {indices.length} 页</p>
           )}
@@ -353,18 +292,20 @@ function PageReview({
             </p>
           </details>
           <p>模型 {model} · 推理强度 {effortLabel(requestEffort(model, reasoningEffort))}</p>
+          <ParallelismSelect pages={indices.length} value={parallelism} onChange={onParallelismChange} />
           <p>将所选 {indices.length} 张整页 JPEG 与已确认的批次任务发送至 OpenAI，按用量计费。</p>
+          {sendHint && <p className="assist-hint action-hint" id="send-page-hint" role="status">{sendHint}</p>}
           <footer className="assist-actions">
             <button className="outline" onClick={onSetup}>
               调整批次任务
             </button>
-            <button className="primary" disabled={!ready} onClick={send}>
+            <button className="primary" disabled={!ready} aria-describedby={sendHint ? 'send-page-hint' : undefined} onClick={send}>
               <ScanLine size={16} aria-hidden="true" />
               批阅 {indices.length} 页
             </button>
           </footer>
         </div>
       </div>
-    </>
+    </div>
   );
 }

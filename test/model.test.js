@@ -49,14 +49,17 @@ test('an inconsistent stored confirmation needs a fresh teacher decision before 
   assert.equal(approved(confirmed.pages[0], confirmed), true);
   assert.equal(exportManifest(confirmed, pdfId, [a4], 'red').pages.length, 1);
 });
-test('requires explicit paper score positions and full paper geometry for red-only export',()=>{
+test('both export modes keep visible page geometry and leave unplaced scores off the paper',()=>{
   let b=batch([a4,cropped]);
   b=verified(b,0,16);
   b=verified(b,1,21,{scoreSpot:spot});
-  assert.equal(exportManifest(b,pdfId,[a4,cropped],'annotated').pages.length,2);
-  assert.throws(()=>exportManifest(b,pdfId,[a4,cropped],'red'),/第 2 页.*完整标准纸面/);
-  b=verified(batch([a4]),0,18);
-  assert.throws(()=>exportManifest(b,pdfId,[a4],'red'),/第 1 页.*未在纸面落分/);
+  for (const mode of ['annotated', 'red']) {
+    const manifest=exportManifest(b,pdfId,[a4,cropped],mode);
+    assert.deepEqual(manifest.pages.map(p=>p.meta),[a4,cropped]);
+    assert.deepEqual(manifest.pages.map(p=>p.scoreSpot),[null,spot]);
+    assert.equal(manifest.pages[0].score,16);
+  }
+  assert.throws(()=>exportManifest(b,pdfId,[a4,a4],'red'),/不匹配/);
 });
 test('manual rotation clears previous orientation confirmation and never silently moves ink',()=>{
   let b=verified(batch(),1);
@@ -93,7 +96,7 @@ test('point marks fit within the allowed region at paper edges',()=>{
   assert.ok(n.x2>n.x&&n.y2>n.y);
 });
 
-test('feedback pages require a teacher decision, support direct confirmation and preserve physical export checks', () => {
+test('feedback pages require a teacher decision and export only marks for photos and cropped pages', () => {
   const off = { ...batch([a4]), setup: { scoringEnabled: false } };
   assert.equal(approved(off.pages[0], off), false);
   assert.equal(approved({...off.pages[0], checked:true}, off), false);
@@ -109,9 +112,9 @@ test('feedback pages require a teacher decision, support direct confirmation and
   }
   assert.equal(scored.pages[0].score, 17);
   assert.deepEqual(scored.pages[0].scoreSpot, spot);
-  assert.throws(() => exportManifest({ ...scored, kind:'photo' }, pdfId, [a4], 'red'), /标定/);
+  assert.equal(exportManifest({ ...scored, kind:'photo' }, pdfId, [a4], 'red').pages[0].score, null);
   const unsafe = pageApproval({ ...batch([cropped]), setup: off.setup }, 0);
-  assert.throws(() => exportManifest(unsafe, pdfId, [cropped], 'red'), /完整标准纸面/);
+  assert.deepEqual(exportManifest(unsafe, pdfId, [cropped], 'red').pages[0].meta, cropped);
 });
 
 test('privacy masks are page-local, included in revision checks, copied and rotated with the displayed paper', () => {

@@ -1,0 +1,23 @@
+.page-range-picker { min-inline-size: 0; margin: 0 0 12px; padding: 0; border: 0; }
+.page-range-picker legend { padding: 0; font-weight: 700; color: var(--deep); }
+.range-toolbar, .range-shortcuts, .range-preview-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; }
+.range-toolbar { justify-content: space-between; margin: 4px 0; }
+.range-count { font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.range-count strong { white-space: nowrap; }
+.range-shortcuts button { min-height: 32px; padding: 3px 8px; border: 1px solid var(--line); background: var(--field); color: var(--accent); font: inherit; font-size: 13px; }
+.page-range-picker .range-instructions { color: var(--muted); font-size: 12px; margin-block: 4px 7px; }
+.range-pages { display: flex; align-content: start; flex-wrap: wrap; gap: 5px; max-height: min(25dvh, 230px); overflow-y: auto; padding: 3px; }
+.range-page { display: inline-flex; align-items: stretch; min-width: 0; border: 1px solid var(--line); background: var(--field); color: var(--deep); user-select: none; }
+.range-page[data-selected="true"] { border-color: var(--accent); }
+.range-preview { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 34px; min-height: 34px; padding: 2px 6px; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; font-variant-numeric: tabular-nums; }
+.range-preview[aria-pressed="true"] { background: var(--accent); color: white; }
+.range-preview small { font: inherit; font-size: 10px; font-weight: 500; }
+.range-select { display: grid; place-items: center; min-width: 28px; padding-inline: 4px; border-inline-start: 1px solid var(--line); cursor: pointer; }
+.range-select input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.range-page:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.range-preview-bar { justify-content: space-between; margin-block: 4px; }
+@media (max-width: 780px), (pointer: coarse) {
+  .range-preview, .range-select, .range-shortcuts button { min-height: 44px; min-width: 44px; }
+  .range-pages { max-height: min(31dvh, 244px); }
+  .range-instructions span { display: none; }
+}

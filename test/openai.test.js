@@ -10,7 +10,8 @@ const req={version:1,basis:basisFor(b,0,'local-attempt'),kind:'upload',setup:{..
   scan:{width:595,height:842,inkCoverage:.1,borderInk:.01,contrast:170,rotationHint:'none',quality:'ok',proposedRegion:null,evidence:[]}};
 const input={taskMatch:'match',taskEvidence:'The student describes an experience.',legible:true,transcript:'Everyone bring a book.\nI went home.',summary:'内容完整。',uncertainties:[],
   breakdown:b.setup.rubric.map(c=>({id:c.id,points:c.weight,reason:'有证据。'})),
-  corrections:[{source:'student',line:1,quote:'bring',substitution:'brings',certain:true,left:.25,right:.4,top:.1,bottom:.15,reason:'主谓一致。'}]};
+  corrections:[{source:'student',line:1,edit:'replace',quote:'bring',context:'Everyone bring a book.',
+    substitution:'brings',gapX:null,certain:true,left:.25,right:.4,top:.1,bottom:.15,reason:'主谓一致。'}]};
 const response=value=>Response.json({status:'completed',usage:{input_tokens:456,output_tokens:123},output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
 test('Responses API sends only the reviewed full page and teacher-confirmed task, fixed origin, no retries, logging or provider-controlled binding',async()=>{
   let calls=0;
@@ -409,4 +410,91 @@ test('positions are measured in whole-page coordinates; masked, ungrounded and d
   }
   const substring = interpretReview(req,{ ...input,transcript:'I am bringing a book.' });
   assert.deepEqual(substring.ink,[]);
+});
+
+test('the scored and unscored provider requests produce the same grounded inline operations', async () => {
+  const transcript = 'We hope visit the gallery.\nThe the guide arrive early.\nShe gave a nice explanation.';
+  const row = (line, edit, quote, substitution, context, left, right, gapX = null) => ({
+    source:'student', line, edit, quote, context, substitution, gapX, certain:true, left, right,
+    top:line * .1, bottom:line * .1 + .02, reason:'原句有据，可对照原稿。',
+  });
+  const corrections = [
+    row(1,'insert-after','hope','to','We hope visit',.14,.20,.209),
+    row(2,'delete','the','','the guide',.16,.21),
+    row(2,'replace','arrive','arrives','guide arrive early',.37,.47),
+    row(3,'optional','nice','clear','a nice explanation',.30,.36),
+  ];
+  for (const scoringEnabled of [true,false]) {
+    const review = await gradePage('unit-only',{...req,setup:{...req.setup,scoringEnabled}},
+      'data:image/jpeg;base64,QQ==', { fetcher: async (_, init) => {
+        const body = JSON.parse(init.body);
+        const fields = body.text.format.schema.properties.corrections.items;
+        assert.deepEqual(fields.properties.edit.enum,['replace','delete','insert-before','insert-after','optional']);
+        for (const field of ['edit','context','gapX']) assert.ok(fields.required.includes(field));
+        assert.match(body.instructions,/no target count/i);
+        assert.match(body.instructions,/Exclude optional refinements and doubtful readings from deductions|Do not score/);
+        return response({...input,transcript,corrections});
+      }});
+    const marks = review.ink.map(i => i.mark);
+    assert.deepEqual(marks.map(m=>m.kind),['caret','strike','underline','refine']);
+    assert.deepEqual(marks.map(m=>m.label),['to','','arrives','clear']);
+    assert.deepEqual([marks[0].x,marks[0].x2,marks[0].y,marks[0].y2],[.209,.209,.1+.02,.1+.02]);
+    assert.deepEqual(marks[0].sourceBox,{x:.14,x2:.2,y:.1,y2:.1+.02});
+    assert.equal(marks[1].y,(.2+.2+.02)/2);
+    assert.equal(marks[1].y2,marks[1].y);
+    assert.match(marks[0].note,/hope.*后补.*to/);
+    assert.match(marks[3].note,/可选润色/);
+    assert.equal(review.grade?.score ?? null,scoringEnabled?25:null);
+  }
+});
+
+test('a caret needs both a verbatim anchor and a nearby measured gap on the specified side', () => {
+  const transcript = 'I tried walk home.';
+  const c = {...input.corrections[0],edit:'insert-before',quote:'walk',context:'tried walk home',
+    substitution:'to',left:.4,right:.48,gapX:.391};
+  const interpret = (changes, text = transcript, masks = []) => interpretReview(
+    {...req,privacyMasks:masks}, {...input,transcript:text,corrections:[{...c,...changes}]});
+  const mark = interpret({}).ink[0].mark;
+  assert.equal(mark.kind,'caret');
+  assert.equal(mark.x,.391);
+  assert.match(mark.note,/walk.*前补.*to/);
+  for (const patch of [{gapX:.45},{gapX:.4},{gapX:.09},{gapX:null},{gapX:NaN},
+    {certain:false},{context:'walk'},{context:'want to walk'},{edit:'insert-after'},
+    {edit:'replace',substitution:'to walk',gapX:null},{quote:'tried walk'},
+    {edit:'delete'},{edit:'invented'}, {substitution:''}])
+    assert.equal(interpret(patch).ink.length,0,JSON.stringify(patch));
+  assert.equal(interpret({context:'to walk home'},'I tried to walk home.').ink.length,0);
+  assert.equal(interpret({line:2,context:'walk home'},'I tried to\nwalk home.').ink.length,0);
+  assert.equal(interpret({line:1,edit:'insert-after',quote:'tried',context:'I tried',gapX:.488},
+    'I tried\nto walk home.').ink.length,0);
+  assert.equal(interpret({},transcript,[{x:.388,x2:.394,y:.12,y2:.16}]).ink.length,0);
+  assert.equal(interpret({},transcript,[{x:.395,x2:.397,y:.11,y2:.13}]).ink.length,0);
+  const unverified = {...c}; delete unverified.edit; delete unverified.context; delete unverified.gapX;
+  assert.equal(interpretReview(req,{...input,transcript,corrections:[unverified]}).ink.length,0);
+});
+
+test('repeated words can be located by exact local context; contradictory or uncertain evidence stays off paper', () => {
+  const transcript = 'I set the the box down.';
+  const c = {...input.corrections[0],edit:'delete',quote:'the',context:'the box down',substitution:''};
+  const run = (...corrections) => interpretReview(req,{...input,transcript,corrections});
+  assert.equal(run(c).ink[0].mark.kind,'strike');
+  assert.equal(run(c,c).ink.length,1);
+  assert.equal(run({...c,context:'the the box'}).ink.length,0);
+  assert.equal(run({...c,context:'the'}).ink.length,0);
+  assert.equal(run(c,{...c,edit:'replace',substitution:'a'}).ink.length,0);
+  assert.equal(run({...c,context:'the box',certain:false}).ink.length,0);
+  assert.equal(run({...c,edit:'optional',substitution:'a'},c).ink[0].mark.kind,'strike');
+  assert.equal(run(c,{...c,edit:'optional',substitution:'a'}).ink[0].mark.kind,'strike');
+  assert.equal(run({...c,edit:'optional',substitution:'a'},{...c,edit:'optional',substitution:'one'},c).ink[0].mark.kind,'strike');
+  assert.equal(run({...c,source:'printed'}).ink.length,0);
+});
+
+test('a dense page retains each evidenced occurrence, beyond the former 12 and 40 item limits', () => {
+  const lines = Array.from({length:45},(_,i)=>'Row '+(i+1)+': I are here.');
+  const result = interpretReview(req,{...input,transcript:lines.join('\n'),corrections:lines.map((context,i)=>({
+    ...input.corrections[0],quote:'are',substitution:'am',context,line:i+1,
+    top:.035+i*.019,bottom:.051+i*.019,
+  }))});
+  assert.equal(result.ink.length,45);
+  assert.equal(new Set(result.ink.map(e=>e.mark.id)).size,45);
 });

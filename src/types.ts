@@ -68,6 +68,8 @@ export interface Page {
   };
 }
 export interface Run {
+  /** Set at the transport boundary; absent on older records. */
+  sent?: boolean;
   reasoningEffort?: string | null;
   decision?: Decision;
   usage?: Usage | null;

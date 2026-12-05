@@ -18,7 +18,7 @@ export const STORE_VERSION = 1;
 export const MIN_PAGES = 1;
 export const MAX_PAGES = 120;
 export const MAX_MB = 140;
-export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '划除', note: '文字' };
+export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '删除号', note: '文字', caret: '插入号', refine: '润色虚线' };
 export const BASE_TOOLS = { select: '选择', ...MARK_KINDS, score: '落分' };
 
 function need(condition: unknown, message: string): asserts condition {
@@ -40,6 +40,10 @@ export function markOk(m: Mark) {
     (['label', 'note', 'excerpt'] as const).every(
       (k) => typeof m[k] === 'string' && m[k].length <= 300,
     ) &&
+    (m.sourceBox === undefined || (m.sourceBox !== null &&
+      [m.sourceBox.x, m.sourceBox.y, m.sourceBox.x2, m.sourceBox.y2].every(pointOk) &&
+      m.sourceBox.x < m.sourceBox.x2 && m.sourceBox.y < m.sourceBox.y2)) &&
+    (m.kind !== 'caret' || (m.x === m.x2 && m.y === m.y2)) &&
     (m.kind !== 'note' || (m.x2 > m.x && m.y2 > m.y))
   );
 }
@@ -163,6 +167,7 @@ export function correctionBounds(kind: 'score', start: Point, end: Point): Point
 export function correctionBounds(kind: Mark['kind'], start: Point, end: Point): Region | null;
 export function correctionBounds(kind: Mark['kind'] | 'score', start: Point, end: Point) {
   if (kind === 'score') return { x: Math.min(start.x, 0.87), y: Math.min(start.y, 0.94) };
+  if (kind === 'caret') return { ...start, x2: start.x, y2: start.y };
   if (kind === 'note') {
     const x = Math.min(start.x, 0.75),
       y = Math.min(start.y, 0.94);
@@ -269,21 +274,6 @@ export function exportManifest(batch: Batch, sourceId: string, infos: PageGeomet
   validateBinding(batch, sourceId, infos);
   const remaining = batch.pages.filter((p) => !approved(p, batch));
   need(!remaining.length, `还有 ${remaining.length} 页未确认，不能导出批次。`);
-  if (mode === 'red') {
-    need(batch.kind !== 'photo', '原始照片未标定纸张尺寸，不能实体套印。');
-    const unsafe = batch.pages.find((p) => !p.meta.printSafe);
-    need(
-      !unsafe,
-      `第 ${(unsafe?.sourceIndex ?? 0) + 1} 页不是完整标准纸面（存在裁剪、非零原点或特殊尺寸单位），已阻止红色套印。`,
-    );
-    if (batch.setup?.scoringEnabled !== false) {
-      const missing = batch.pages.find((p) => !p.scoreSpot);
-      need(
-        !missing,
-        `第 ${(missing?.sourceIndex ?? 0) + 1} 页未在纸面落分，已阻止红色套印。可用「落分」指定位置。`,
-      );
-    }
-  }
   return structuredClone({
     id: batch.id,
     revision: batch.revision,

@@ -1,0 +1,100 @@
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root {
+    --desk-settle: cubic-bezier(.18,.85,.22,1);
+    --desk-lift: cubic-bezier(.2,.86,.24,1.16);
+    --desk-leave: cubic-bezier(.4,0,.8,.35);
+  }
+
+  .modal[open] { animation: desk-sheet-in 235ms var(--desk-settle); }
+  .modal[open]::backdrop { animation: desk-shade-in 155ms var(--desk-settle); }
+  .desk-dialog-edge {
+    position: fixed;
+    z-index: 16;
+    pointer-events: none;
+    box-sizing: border-box;
+    border: 1px solid #759087;
+    border-top-width: 2px;
+    transform-origin: 50% 100%;
+    animation: desk-sheet-out 140ms var(--desk-leave) both;
+  }
+  @keyframes desk-sheet-in {
+    0% { opacity: .55; transform: translateY(14px) rotate(-.35deg); }
+    72% { transform: translateY(-1px) rotate(.04deg); }
+    100% { opacity: 1; transform: none; }
+  }
+  @keyframes desk-sheet-out {
+    from { opacity: .65; }
+    to { opacity: 0; transform: translateY(7px) scale(.99,.98); }
+  }
+  @keyframes desk-shade-in { from { opacity: 0; } }
+
+  /* The drawing surface never moves under the pointer. Only its light and shadow settle. */
+  .immersive-desk .paper[data-ready="true"] { animation: desk-paper-settle 230ms var(--desk-settle); }
+  @keyframes desk-paper-settle {
+    from { opacity: .80; box-shadow: 0 0 0 1px #43576535, 2px 7px 12px #29415430; }
+  }
+
+  .review-queue { animation: desk-note-in 215ms var(--desk-settle); }
+  .queue-current { animation: desk-line-in 185ms var(--desk-lift); }
+  .toast { animation: desk-note-in 175ms var(--desk-settle); }
+  .mark-edit, .fixed-catalog:not([hidden]) { animation: desk-note-in 170ms var(--desk-settle); }
+  .page-card.current .current-arrow { animation: desk-line-in 190ms var(--desk-lift); }
+  .catalog-disclosure svg { transition: transform 180ms var(--desk-lift); }
+  .mark-title > svg:last-child { transition: rotate 160ms var(--desk-lift); }
+  .mark-title[aria-expanded="true"] > svg:last-child { rotate: 180deg; }
+  @keyframes desk-note-in { from { opacity: .66; translate: 0 5px; } }
+  @keyframes desk-line-in { from { opacity: .66; translate: -5px 0; } }
+
+  /* Keep control hit areas pinned, including while a touch is held or Space is down. */
+  :where(.immersive-desk, .modal) :where(button:not(:disabled)) > svg {
+    transition: translate 135ms var(--desk-lift);
+  }
+  :where(.immersive-desk, .modal) button:not(:disabled):active > svg { translate: 0 1.5px; }
+  :is(.next-step,.paper-next):not(:disabled):is(:hover,:focus-visible) > svg:last-child {
+    translate: 3px 0;
+  }
+  @supports selector(details::details-content) {
+    :is(.modal,.desk-review) details::details-content {
+      opacity: 0;
+      transition: opacity 125ms var(--desk-settle), content-visibility 125ms allow-discrete;
+    }
+    :is(.modal,.desk-review) details[open]::details-content { opacity: 1; }
+  }
+}
+
+@media screen and (max-width: 780px) and (prefers-reduced-motion: no-preference) {
+  main[data-screen="library"] .directory,
+  main[data-screen="queue"] .rail,
+  main[data-screen="review"] .workflow-next,
+  main[data-screen="review"] .review-head,
+  main[data-screen="paper"] .stage-head {
+    animation: desk-line-in 190ms var(--desk-settle);
+  }
+  .mobile-desk-nav button[aria-pressed="true"] svg { animation: desk-tab-settle 205ms var(--desk-settle); }
+  .mobile-desk-nav button[aria-pressed="true"] { box-shadow: none; }
+  main[data-screen="queue"] .mobile-desk-nav { --tab-offset: 100%; }
+  main[data-screen="paper"] .mobile-desk-nav { --tab-offset: 200%; }
+  main[data-screen="review"] .mobile-desk-nav { --tab-offset: 300%; }
+  .mobile-desk-nav::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    top: 2px;
+    left: 2px;
+    width: calc((100% - 4px) / 4);
+    border-top: 2px solid var(--desk-teal);
+    pointer-events: none;
+    transform: translateX(var(--tab-offset, 0%));
+    transition: transform 265ms var(--desk-lift);
+  }
+  .desk-paper[data-tools-open="true"] > .toolbar { animation: desk-note-in 155ms var(--desk-settle); }
+  @keyframes desk-tab-settle {
+    0% { transform: translateY(2px); }
+    58% { transform: translateY(-1.5px); }
+    100% { transform: none; }
+  }
+}
+
+@media (forced-colors: active) {
+  .mobile-desk-nav button[aria-pressed="true"] { border-block-end: 2px solid Highlight; }
+}

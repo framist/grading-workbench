@@ -9,7 +9,11 @@ import { assistedNew, basisFor, reviseSetup, setJob, suggestSetup } from '../src
 import { newBatch } from '../src/model.ts';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
-const close = (page) => button(page, '关闭').click();
+async function close(page) {
+  const dialog = page.getByRole('dialog');
+  await button(dialog, '关闭').click();
+  await dialog.waitFor({state:'hidden'});
+}
 const slot = (page, title) => page.locator('.catalog-open').filter({ hasText: title });
 const token = 'browser-mock-only';
 function checkDirectory(page) {
@@ -70,17 +74,19 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   // Whole-page coordinates on the public early-case original: the handwritten "choose keep".
   const photoQuote = {
     transcript: 'where I had no choice but to choose keep working and promised',
-    quote:'choose keep', substitution:'choose to keep', left:0.46, top:0.522, right:0.582, bottom:0.545,
+    quote:'choose', substitution:'to', edit:'insert-after', context:'choose keep working', gapX:0.526,
+    left:0.460, top:0.528, right:0.519, bottom:0.545,
   };
   const practiceQuote = {
     transcript:'The work there teach me something I had', quote:'teach', substitution:'taught',
+    edit:'replace', context:'there teach me', gapX:null,
     left:0.373, top:0.463, right:0.48, bottom:0.491,
   };
   const selectedPractice = {
     1:{transcript:'dry. Everyone bring a bottle to water them. I kept', quote:'bring',
-      substitution:'brought', left:0.32, top:0.465, right:0.402, bottom:0.489},
+      substitution:'brought', edit:'replace', context:'Everyone bring a bottle', gapX:null, left:0.32, top:0.465, right:0.402, bottom:0.489},
     4:{transcript:'off the labels. My job was to made signs that', quote:'made',
-      substitution:'make', left:0.619, top:0.43, right:0.715, bottom:0.456},
+      substitution:'make', edit:'replace', context:'to made signs', gapX:null, left:0.619, top:0.43, right:0.715, bottom:0.456},
   };
   let photoReview = false;
   let returnStatus = 200,
@@ -216,7 +222,10 @@ export async function verifyAssistant({ browser, origin, root, output }) {
       await page.getByLabel('建议转写', { exact: true }).inputValue(),
       transcript,
     );
-    assert.equal(await page.getByRole('checkbox', { name: /^采用分数/ }).isChecked(), false);
+    const suggestedScore = page.getByRole('checkbox', {name:/^采用分数/});
+    assert.equal(await suggestedScore.isChecked(), await suggestedScore.isEnabled());
+    const transcriptChoice = page.getByRole('checkbox', {name:/^采用并核对转写/});
+    assert.equal(await transcriptChoice.isChecked(), await transcriptChoice.isEnabled());
   }
   await page.goto(root);
   await selected(page, '合成演示批次');
@@ -266,27 +275,49 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(requests.length, 0);
   await button(page, '在本标签页启用').click();
   await rerun();
-  await page.getByLabel('批阅范围').selectOption('all');
-  await button(page, '批阅 5 页').waitFor();
-  assert.equal(await button(page,'批阅 5 页').isDisabled(), true);
-  for (let i = 0; i < 5; i++) {
-    if (i) await page.getByLabel('预览待发送页').selectOption(String(i));
+  const strip = page.getByRole('group', {name:'批阅页码', exact:true});
+  const pickPage = number => strip.getByRole('checkbox', {name:'选择第 ' + number + ' 页', exact:true});
+  const viewPage = number => button(strip, '预览第 ' + number + ' 页');
+  assert.equal(await pickPage(1).isChecked(), true);
+  assert.equal(await pickPage(2).isChecked(), false);
+  assert.equal(await viewPage(1).getAttribute('aria-pressed'), 'true');
+  await button(page,'全部待处理页').click();
+  const sendAll = button(page,'批阅 5 页');
+  assert.equal(await sendAll.isDisabled(), true);
+  assert.match(await page.locator('#send-page-hint').innerText(), /预览/);
+  for (let i=0; i<5; i++) {
+    if (i) await viewPage(i + 1).click();
     await page.getByText('已预览 ' + (i+1) + ' / 5 页',{exact:true}).waitFor();
   }
-  assert.equal(await button(page, '批阅 5 页').isEnabled(), true);
-  await page.getByLabel('批阅范围').selectOption('custom');
-  await page.getByLabel('选择第 1 页').uncheck();
-  await page.getByText('请选择至少一页。').waitFor();
-  await page.getByLabel('选择第 5 页').check();
-  await page.getByLabel('选择第 2 页').check();
-  await page.getByText('已预览 1 / 2 页',{exact:true}).waitFor();
-  assert.equal(await page.getByLabel('预览待发送页').inputValue(),'1');
-  await button(page,'下一页预览').click();
+  assert.equal(await sendAll.isEnabled(), true);
+  await button(page,'清空').click();
+  await page.getByText('请选择至少一页。', {exact:true}).waitFor();
+  assert.equal(await button(page,'批阅 0 页').isDisabled(), true);
+  assert.equal(await viewPage(5).getAttribute('aria-pressed'), 'true');
+  await pickPage(5).check();
+  await pickPage(2).check();
+  assert.equal(await viewPage(5).getAttribute('aria-pressed'), 'true', 'Checking pages must not move the preview');
+  await viewPage(2).click();
+  await page.getByAltText('将发送的整页 JPEG').evaluate(image => image.decode());
+  assert.equal(await pickPage(5).isChecked(), true);
+  await viewPage(5).click();
   await page.getByText('已预览 2 / 2 页',{exact:true}).waitFor();
-  assert.equal(await page.getByLabel('预览待发送页').inputValue(),'4');
-  assert.equal(await button(page,'批阅 2 页').isEnabled(),true);
-  await page.getByLabel('选择第 3 页').check();
-  assert.equal(await button(page,'批阅 3 页').isEnabled(),false);
+  assert.equal(await button(page,'批阅 2 页').isEnabled(), true);
+  await button(page,'仅当前页').click();
+  assert.equal(await viewPage(1).getAttribute('aria-pressed'), 'true');
+  assert.equal(await pickPage(1).isChecked(), true);
+  assert.equal(await pickPage(2).isChecked(), false);
+  await viewPage(3).click();
+  assert.equal(await pickPage(3).isChecked(), false, 'Previewing a page must not add it to the request');
+  assert.equal(await button(page,'批阅 1 页').isEnabled(), true);
+  await viewPage(1).click();
+  await page.getByText('遮挡身份信息（可选）', {exact:true}).click();
+  await page.getByLabel('遮挡左边界 (%)', {exact:true}).fill('8');
+  assert.equal(await pickPage(2).isDisabled(), true);
+  assert.equal(await viewPage(2).isDisabled(), true);
+  assert.equal(await button(page,'批阅 1 页').isDisabled(), true);
+  await button(page,'取消坐标修改').click();
+  assert.equal(await pickPage(2).isEnabled(), true);
   await close(page);
   assert.equal(requests.length, 0);
   await send();
@@ -294,15 +325,48 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(requests.length, 1);
   assert.equal(requests[0].model, 'mock-vision-a');
   assert.equal(await page.getByLabel('本页得分').inputValue(), '');
-  await page.getByLabel('采用分数', { exact: true }).check();
-  await button(page, '采用所选项').click();
+  const suggestedScore = page.getByLabel('采用分数', {exact:true});
+  const suggestedText = page.getByLabel('采用并核对转写', {exact:true});
+  const suggestedMarks = page.locator('.annotation-option input');
+  const apply = button(page, '采用所选项');
+  assert.equal(await suggestedMarks.count(), 1);
+  assert.equal(await suggestedMarks.first().isChecked(), true);
+  assert.equal(await page.getByLabel(/采用验页提醒/).isChecked(), false);
+  await suggestedScore.uncheck();
+  await suggestedText.uncheck();
+  await suggestedMarks.first().uncheck();
+  assert.equal(await apply.isDisabled(), true);
+  await button(page, '下页').click();
+  await button(page, '上页').click();
+  assert.equal(await suggestedScore.isChecked(), false);
+  assert.equal(await suggestedText.isChecked(), false);
+  assert.equal(await suggestedMarks.first().isChecked(), false);
+  await close(page);
+  await button(page, 'AI 助手').click();
+  assert.equal(await apply.isDisabled(), true);
+  await suggestedScore.check();
+  await suggestedScore.uncheck();
+  assert.equal(await apply.isDisabled(), true);
+  await suggestedScore.check();
+  await apply.click();
+  assert.equal(await apply.count(), 0, 'A decided run cannot apply twice');
+  const firstPage = (await inspectLocal(page)).batches.find(b => b.kind === 'demo').pages[0];
+  assert.equal(firstPage.score, 25);
+  assert.equal(firstPage.aid.transcript, '');
+  assert.equal(firstPage.marks.length, 0);
+  assert.equal(firstPage.approvedRevision, null);
   await close(page);
   await page.getByLabel('本页得分').fill('13.5');
+  await expectSaved(page);
+  assert.equal((await inspectLocal(page)).batches.find(b => b.kind === 'demo').pages[0].score, 13.5);
   await button(page, '配置 AI 助手').click();
   await id.fill('mock-vision-b');
   await button(page, '在本标签页启用').click();
   await send();
   await finished();
+  assert.equal(await page.getByRole('checkbox', {name:/^采用分数/}).isDisabled(), true);
+  assert.equal(await suggestedText.isChecked(), true, 'An opt-out in an earlier run does not carry forward');
+  assert.equal(await suggestedMarks.first().isChecked(), true);
   await close(page);
   assert.equal(requests[1].model, 'mock-vision-b');
   assert.equal(await page.getByLabel('本页得分').inputValue(), '13.5');
@@ -383,27 +447,40 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await page.getByLabel('采用分数', { exact: true }).check();
   const marks = page.locator('.annotation-option input');
   assert.equal(await marks.count(),1);
-  assert.equal(await marks.isChecked(),false);
+  assert.equal(await marks.isChecked(),true);
+  await marks.uncheck();
   await marks.check();
   await button(page, '采用所选项').click();
   await close(page);
   await expectSaved(page);
   const mark = (await inspectLocal(page)).batches.find(b => b.kind === 'photo').pages[0].marks[0];
   assert.equal(mark.excerpt,photoQuote.quote);
-  assert.deepEqual([mark.x,mark.x2,mark.y,mark.y2], [photoQuote.left,photoQuote.right,photoQuote.bottom,photoQuote.bottom]);
+  assert.equal(mark.kind,'caret');
+  assert.equal(mark.label,'to');
+  assert.deepEqual(mark.sourceBox,{x:photoQuote.left,y:photoQuote.top,x2:photoQuote.right,y2:photoQuote.bottom});
+  assert.deepEqual([mark.x,mark.x2,mark.y,mark.y2], [photoQuote.gapX,photoQuote.gapX,photoQuote.bottom,photoQuote.bottom]);
   const anchor = {x:(mark.x+mark.x2)/2, y:mark.y};
   const screenAlpha = await page.locator('canvas.paper-ink').evaluate((canvas,point) => {
     const x = Math.round(canvas.width*point.x), y = Math.round(canvas.height*point.y);
     const pixels = canvas.getContext('2d').getImageData(x-2,y-2,5,5).data;
     return Math.max(...pixels.filter((_,i) => i%4 === 3));
   }, anchor);
-  assert.ok(screenAlpha > 100,'Adopted underline is missing at the original word on screen');
+  assert.ok(screenAlpha > 100,'Adopted insertion caret is missing at the word gap on screen');
   await page.locator('.paper').screenshot({path:resolve(output,'whole-page-adopted-mark.png')});
   assert.equal(await page.getByLabel(/已核对页码与正向/).count(), 0);
   await button(page, '确认本页').click();
   await expectSaved(page);
   await button(page, '导出批次').click();
-  assert.equal(await button(page, '下载套印').isEnabled(), false);
+  await page.getByText(/原纸尺寸未知/).waitFor();
+  const redDownload = page.waitForEvent('download');
+  await button(page, '下载套印').click();
+  const red = await PDFDocument.load(await readFile(await (await redDownload).path()));
+  assert.equal(red.getPageCount(), 1);
+  assert.equal(red.getPage(0).getWidth() / red.getPage(0).getHeight(), 0.75);
+  const photoInk = red.getPage(0).node.Resources().lookup(PDFName.of('XObject')).entries();
+  assert.equal(photoInk.length,1);
+  const redMask = red.context.lookup(photoInk[0][1]).dict.lookup(PDFName.of('SMask'));
+  await button(page, '导出批次').click();
   const downloaded = page.waitForEvent('download');
   await button(page, '下载 PDF').click();
   const annotated = await PDFDocument.load(await readFile(await (await downloaded).path()));
@@ -412,12 +489,27 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   const images = annotated.getPage(0).node.Resources().lookup(PDFName.of('XObject')).entries()
     .map(([,ref]) => annotated.context.lookup(ref));
   const mask = images.find(img => img.dict.has(PDFName.of('SMask'))).dict.lookup(PDFName.of('SMask'));
+  assert.deepEqual(redMask.contents,mask.contents);
   const w = mask.dict.lookup(PDFName.of('Width')).asNumber(), h = mask.dict.lookup(PDFName.of('Height')).asNumber();
   const alpha = inflateSync(mask.contents);
   assert.equal(alpha.length,w*h);
   const x = Math.round(anchor.x*w), y = Math.round(anchor.y*h);
   const pdfAlpha = Math.max(...Array.from({length:7},(_,i) => alpha[(y-3+i)*w+x]));
-  assert.ok(pdfAlpha > 100,'Exported PDF is missing ink at the same original word');
+  assert.ok(pdfAlpha > 100,'Exported PDF is missing the insertion caret at the same word gap');
+  // A teacher can remove their adopted mark. Revisiting the completed run never restores it.
+  await button(page, '重新打开').click();
+  await button(page, '编辑插入号批注').click();
+  await button(page, '删除标记').click();
+  await expectSaved(page);
+  assert.equal((await inspectLocal(page)).batches.find(b => b.kind === 'photo').pages[0].marks.length, 0);
+  await button(page, 'AI 助手').click();
+  assert.equal(await button(page, '采用所选项').count(), 0);
+  await close(page);
+  const reopened = (await inspectLocal(page)).batches.find(b => b.kind === 'photo');
+  assert.equal(reopened.pages[0].marks.length, 0);
+  assert.equal(reopened.pages[0].approvedRevision, null);
+  assert.equal(reopened.runs.length, 1);
+  assert.equal(reopened.runs[0].decision.status, 'adopted');
   photoReview = false;
   await slot(page, '合成演示批次').click();
   await selected(page, '合成演示批次');
@@ -444,14 +536,18 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await close(page);
   const beforeSelection = requests.length;
   await rerun();
-  await page.getByLabel('批阅范围').selectOption('custom');
-  await page.getByLabel('选择第 1 页').uncheck();
-  for (const n of [2, 5]) await page.getByLabel('选择第 ' + n + ' 页').check();
-  for (const [i, sourceIndex] of [1, 4].entries()) {
-    await page.getByLabel('预览待发送页').selectOption(String(sourceIndex));
-    await page.getByText('已预览 ' + (i + 1) + ' / 2 页', {exact:true}).waitFor();
-    selectedImages.push({index:sourceIndex, image:await page.getByAltText('将发送的整页 JPEG').getAttribute('src')});
-  }
+  await pickPage(1).uncheck();
+  for (const n of [5,2]) await pickPage(n).check();
+  assert.equal(await button(page,'批阅 2 页').isDisabled(), true);
+  await viewPage(5).click();
+  await page.getByText('已预览 1 / 2 页',{exact:true}).waitFor();
+  const fifth = await page.getByAltText('将发送的整页 JPEG').getAttribute('src');
+  await button(page, '下一页预览').click();
+  await page.getByText('已预览 2 / 2 页',{exact:true}).waitFor();
+  assert.equal(await viewPage(2).getAttribute('aria-pressed'), 'true');
+  const secondImage = await page.getByAltText('将发送的整页 JPEG').getAttribute('src');
+  selectedImages.push({index:1, image:secondImage}, {index:4, image:fifth});
+  await page.getByRole('combobox', {name:/并行页数/}).selectOption('1');
   assert.equal(requests.length, beforeSelection);
   const received = page.waitForResponse(r => r.url().endsWith('/v1/responses') && requests.length === beforeSelection + 2);
   await button(page,'批阅 2 页').click();

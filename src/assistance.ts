@@ -547,7 +547,7 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
   );
   need(
     Array.isArray(result.ink) &&
-      result.ink.length <= 40 &&
+      result.ink.length <= 100 &&
       new Set(result.ink.map((e) => e?.mark?.id)).size === result.ink.length &&
       result.ink.every((e) => markOk(e.mark) && validText(e.reason, 350)) &&
       (remote || request.kind === 'demo' || !result.ink.length),

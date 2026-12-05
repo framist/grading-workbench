@@ -7,7 +7,11 @@ import { PDFDocument, PDFDict, PDFName } from 'pdf-lib';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const field = (page, name) => page.getByLabel(name, { exact: true });
-const close = (page) => button(page, '关闭').click();
+async function close(page) {
+  const dialog = page.getByRole('dialog');
+  await button(dialog, '关闭').click();
+  await dialog.waitFor({state:'hidden'});
+}
 const draftFormat = 'batch_template_draft';
 const gradeFormat = 'essay_review';
 const mockKey = 'offline-test-credential';
@@ -49,7 +53,7 @@ function gradeResult(context) {
     breakdown: context.rubric.map((row) => ({
       id: row.id, points: row.weight - 1, reason: 'Mock evidence from this page.',
     })),
-    corrections: [{ source: 'student', line: 1, quote: 'bring', substitution: 'brings', reason: 'Subject agreement.',
+    corrections: [{ source: 'student', line: 1, quote: 'bring', substitution: 'brought', edit:'replace', context:'Everyone bring a bottle', gapX:null, reason: 'Past narrative tense.',
       certain: true, left: .318, top: .469, right: .402, bottom: .494 }],
     uncertainties: [],
   };
@@ -324,13 +328,15 @@ async function verifyWrongTaskOnTwoPages(page, transport, model) {
   await activeBatch(page, title);
   await configure(page, model);
   await button(page, '查看待发送整页').click();
-  await page.getByRole('dialog').getByRole('combobox', {name:/批阅范围/}).selectOption('all');
+  const strip = page.getByRole('group', {name:'批阅页码',exact:true});
+  await button(page,'全部待处理页').click();
+  assert.equal(await strip.getByRole('checkbox', {name:'选择第 2 页',exact:true}).isChecked(), true);
   const preview = page.getByRole('dialog').getByAltText('将发送的整页 JPEG');
   const images = [];
   const outcomes = ['mismatch','uncertain'];
   const evidence = ['The printed task differs from the confirmed continuation.', 'The page alone contains insufficient task evidence.'];
   for (const [index, status] of outcomes.entries()) {
-    if (index) await button(page, '下一页预览').click();
+    if (index) await button(strip, '预览第 2 页').click();
     await preview.evaluate(image => image.decode());
     const src = await preview.getAttribute('src');
     images.push(src);
@@ -338,6 +344,7 @@ async function verifyWrongTaskOnTwoPages(page, transport, model) {
     transport.expect({format:gradeFormat, model, image:src, setup, result});
   }
   assert.notEqual(jpegHash(images[0]), jpegHash(images[1]));
+  await page.getByRole('combobox', {name:/并行页数/}).selectOption('1');
   await button(page, '批阅 2 页').click();
   await page.getByText(evidence[0], {exact:true}).first().waitFor();
   await button(page, '下页').click();
@@ -536,9 +543,19 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await button(page, '查看待发送整页').click();
     await answer.waitFor();
     assert.equal(await answer.getAttribute('src') === approvedAnswer, true);
-    assert.equal(await page.getByLabel('预览待发送页').count(), 0);
+    const singleStrip = page.getByRole('group', {name:'批阅页码',exact:true});
+    assert.equal(await singleStrip.getByRole('checkbox').count(), 1);
+    assert.equal(await singleStrip.getByRole('checkbox',{name:'选择第 1 页',exact:true}).isChecked(), true);
+    assert.equal(await button(singleStrip,'预览第 1 页').getAttribute('aria-pressed'), 'true');
+    await gradeSend.click({trial:true});
     await page.screenshot({path:resolve(output, 'teacher-send-desktop.png')});
-    let pending = transport.expect({format: gradeFormat, model, image: approvedAnswer, setup:confirmed});
+    const review = gradeResult(confirmed);
+    review.corrections.push({
+      source:'student', line:1, quote:'water', substitution:'irrigate', edit:'optional',
+      context:'to water them', gapX:null, reason:'可选词汇润色，原用词正确。',
+      certain:true, left:.65, top:.469, right:.73, bottom:.494,
+    });
+    let pending = transport.expect({format: gradeFormat, model, image: approvedAnswer, setup:confirmed, result:review});
     await gradeSend.click({trial:true});
     await gradeSend.evaluate(button => { button.click(); button.click(); });
     await pending.arrived;
@@ -557,7 +574,14 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       return canvas && canvas.height > 0 && canvas.height < height;
     }, fullHeight);
     assert.equal((await batchData(page, fileName)).pages[0].marks.length, 0);
-    await button(page, '采用可用建议').click();
+    const choices = page.locator('.annotation-option');
+    assert.equal(await choices.count(), 2);
+    assert.equal(await choices.first().getByRole('checkbox').isChecked(), true);
+    const optional = choices.filter({hasText:'可选词汇润色'}).getByRole('checkbox');
+    assert.equal(await optional.isChecked(), true);
+    await page.locator('.suggestion-pane').screenshot({path:resolve(output,'suggestions-preselected.png')});
+    await optional.uncheck();
+    await button(page, '采用所选项').click();
     await close(page);
     assert.equal(await field(page, '本页得分').inputValue(), '23');
     assert.equal(await page.getByLabel(/已核对页码与正向/).count(), 0);
@@ -572,7 +596,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     const approved = await batchData(page, fileName);
     assert.equal(approved.setup.task.title, 'Teacher-approved garden');
     assert.equal(approved.pages[0].score, 23);
-    assert.ok(approved.pages[0].marks.length >= 1);
+    assert.deepEqual(approved.pages[0].marks.map(mark => mark.excerpt), ['bring']);
     assert.equal(approved.pages[0].approvedRevision, approved.pages[0].revision);
     const template = approved.templateRuns[0];
     assert.equal(approved.templateRuns.length, 1);
@@ -797,7 +821,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         await button(p, '批阅 1 页').click();
         await pending.arrived;
         await field(p, '建议转写').waitFor();
-        await button(p, '采用可用建议').click();
+        await button(p, '采用所选项').click();
         await close(p);
         await switchScreen(p, '复核表单');
         assert.equal(await field(p, '本页得分').inputValue(), '23');
@@ -903,24 +927,25 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     await approvePage({format:'essay_feedback', result:response});
     await field(page, '建议转写').waitFor();
     assert.equal(await page.getByRole('checkbox', {name:'采用分数'}).count(), 0);
-    await page.locator('.annotation-option input:enabled').waitFor();
+    const markChoice = page.locator('.annotation-option input');
+    await markChoice.waitFor();
+    assert.equal(await markChoice.isChecked(), true);
+    assert.equal(await page.getByLabel('采用并核对转写', {exact:true}).isChecked(), true);
     const before = await current();
     assert.equal(before.runs.at(-1).maximum, null);
     assert.equal(before.runs.at(-1).reasoningEffort,'high');
     assert.equal(before.runs.at(-1).result.grade, null);
     assert.equal(before.pages[0].marks.length, 0);
-    await button(page, '采用可用建议').click();
+    await button(page, '采用所选项').click();
     await close(page);
     assert.equal(await field(page, '本页得分').count(), 0);
     assert.equal(await button(page, '落分').count(), 0);
     await confirmPage();
     await button(page, '导出已确认批次').click();
-    assert.equal(await button(page, '下载套印').isDisabled(), true);
+    assert.equal(await button(page, '下载套印').isEnabled(), true);
     const baselineInk = await downloadInk('下载 PDF');
     await button(page, '导出已确认批次').click();
-    await page.getByLabel(/我已核对要套印/).check();
-    assert.equal(await button(page, '下载套印').isDisabled(), true);
-    await page.getByLabel(/我已用废纸/).check();
+    assert.equal(await page.getByRole('dialog').getByRole('checkbox').count(), 0);
     assert.deepEqual(await downloadInk('下载套印'), baselineInk);
     await page.reload();
     await button(page, '导出已确认批次').waitFor();
