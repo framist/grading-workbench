@@ -117,7 +117,7 @@ export async function verifyMotion({browser, origin, root}) {
       await page.keyboard.press('Space');
       assert.equal(await expanded(),original);
       assert.equal(await presses(disclosure),reduced ? 0 : 2);
-      const opener = page.locator('.desk-connection');
+      const opener = page.getByRole('button', {name:'网站设置', exact:true});
       await opener.focus();
       await page.keyboard.press('Enter');
       const modal = page.locator('dialog[open]');

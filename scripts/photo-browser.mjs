@@ -116,7 +116,7 @@ export async function verifyPhotoImport({ browser, root, output }) {
             }
           }
         }
-        return { difference: Math.abs(quantile(.05,.22,.9) - quantile(.78,.95,.9)), cast: Math.abs(redMinusBlue/samples),
+        return { paper, difference: Math.abs(quantile(.05,.22,.9) - quantile(.78,.95,.9)), cast: Math.abs(redMinusBlue/samples),
           inkContrast: quantile(.05,.95,.9) - quantile(.05,.95,.03) };
       }
       return { original: paperLevels(0), corrected: paperLevels(w), jpeg: canvas.toDataURL('image/jpeg', .92).split(',')[1] };
@@ -124,6 +124,7 @@ export async function verifyPhotoImport({ browser, root, output }) {
     await writeFile(join(output, 'photo-light-comparison.jpg'), Buffer.from(comparison.jpeg, 'base64'));
     assert.ok(comparison.corrected.difference < comparison.original.difference, 'The light difference across the page should decrease.');
     assert.ok(comparison.corrected.cast < comparison.original.cast, 'The warm tint on the paper should decrease.');
+    assert.ok(comparison.corrected.paper >= 250, 'Shadowed paper in the saved JPEG should be near white.');
     assert.ok(comparison.corrected.inkContrast > 35, 'Handwriting should remain distinct from the background.');
     await button('自动校正').click();
     assert.equal(await digestPreview(), correctedHash);
