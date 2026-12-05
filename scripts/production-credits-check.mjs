@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { activeBatch } from './desk-layout.mjs';
 
 const site = new URL(process.env.GRADING_SMOKE_ORIGIN || 'https://grading.framist.top/');
@@ -38,6 +39,35 @@ async function session(status) {
 async function closeDialog() {
   await button('关闭').click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
+}
+
+async function waitForSavedRun() {
+  const deadline = Date.now() + 220_000;
+  while (Date.now() < deadline) {
+    const run = await page.evaluate(() => new Promise((resolve, reject) => {
+      const opening = indexedDB.open('essay-grader-v1');
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        const reading = db.transaction('batches').objectStore('batches').getAll();
+        reading.onerror = () => {
+          db.close();
+          reject(reading.error);
+        };
+        reading.onsuccess = () => {
+          db.close();
+          const runs = reading.result.find(batch => batch.kind === 'demo')?.runs || [];
+          const run = runs.at(-1);
+          if (!run || !['ready', 'failed', 'cancelled', 'stale'].includes(run.status)) return resolve(null);
+          resolve({ count: runs.length, page: run.basis.sourceIndex, status: run.status,
+            hasResult: !!run.result, model: run.model, input: run.usage?.input, output: run.usage?.output });
+        };
+      };
+    }));
+    if (run) return run;
+    await delay(300);
+  }
+  throw new Error('The model run did not reach a saved terminal state within 220 seconds.');
 }
 
 try {
@@ -112,24 +142,7 @@ try {
   assert.match(response.headers()['content-type'] || '', /^text\/event-stream\b/);
 
   stage = 'checking the saved result and the charged balance';
-  const saved = await page.waitForFunction(() => new Promise((resolve, reject) => {
-    const opening = indexedDB.open('essay-grader-v1');
-    opening.onerror = () => reject(opening.error);
-    opening.onsuccess = () => {
-      const db = opening.result;
-      const reading = db.transaction('batches').objectStore('batches').getAll();
-      reading.onerror = () => reject(reading.error);
-      reading.onsuccess = () => {
-        db.close();
-        const runs = reading.result.find(batch => batch.kind === 'demo')?.runs || [];
-        const run = runs.at(-1);
-        if (!run || !['ready', 'failed', 'cancelled', 'stale'].includes(run.status)) return resolve(false);
-        resolve({ count: runs.length, page: run.basis.sourceIndex, status: run.status,
-          hasResult: !!run.result, model: run.model, input: run.usage?.input, output: run.usage?.output });
-      };
-    };
-  }), null, { timeout: 220_000, polling: 300 });
-  const run = await saved.jsonValue();
+  const run = await waitForSavedRun();
   assert.equal(run.status, 'ready', 'The workbench did not save a completed model run');
   assert.equal(run.count, 1);
   assert.equal(run.page, 0);
