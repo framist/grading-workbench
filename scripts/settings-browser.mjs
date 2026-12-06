@@ -39,6 +39,22 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     assert.equal(await page.getByRole('link',{name:'framist'}).getAttribute('href'),'https://github.com/framist');
     assert.equal(await page.getByRole('link',{name:'GitHub 仓库'}).getAttribute('href'),'https://github.com/framist/grading-workbench');
 
+    const dialog = page.getByRole('dialog',{name:'网站设置'});
+    const tutorial = dialog.locator('.project-tutorial');
+    const guide = dialog.getByRole('button',{name:'新手视频',exact:true});
+    assert.equal(await guide.getAttribute('aria-expanded'),'false');
+    assert.equal(await guide.getAttribute('aria-controls'),await tutorial.getAttribute('id'));
+    assert.equal(await tutorial.locator('video').count(),0);
+    await guide.press('Enter');
+    assert.equal(await guide.getAttribute('aria-expanded'),'true');
+    assert.equal(await dialog.getByRole('button',{name:'电脑版',exact:true}).getAttribute('aria-pressed'),'true');
+    assert.match(await tutorial.locator('video').getAttribute('src'),/\/desktop\.mp4$/);
+    await dialog.getByRole('button',{name:'手机版',exact:true}).click();
+    assert.match(await tutorial.locator('video').getAttribute('src'),/\/mobile\.mp4$/);
+    await guide.click();
+    await tutorial.locator('video').waitFor({state:'detached'});
+    assert.equal(await guide.getAttribute('aria-expanded'),'false');
+
     // Language and queue preferences apply immediately. A partially edited model and key stay in the form.
     await field('OpenAI 模型 ID').fill('unfinished-local-model');
     await field('个人项目 Key').fill(testKey);
@@ -83,6 +99,12 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await page.setViewportSize({width:320,height:720});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.ok(await page.getByRole('link',{name:'GitHub repository'}).isVisible());
+    const englishGuide = button('Video guide');
+    await englishGuide.click();
+    assert.equal(await button('Mobile').getAttribute('aria-pressed'),'true');
+    const fits = await page.locator('.site-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+    assert.ok(fits,'The expanded guide should fit in 320px English site settings');
+    await englishGuide.click();
     for (const select of ['Website language','Default parallel pages','AI annotation review rounds','Correction layout','Reasoning effort','Service speed'])
       assert.ok((await field(select).boundingBox()).height >= 44);
     await field('Correction layout').selectOption('frontend');

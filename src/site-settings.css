@@ -13,28 +13,38 @@
 }
 .project-imprint > span { color: var(--muted); font-size: .78rem; }
 .project-imprint a { color: var(--accent); text-underline-offset: .2em; text-decoration-style: dotted; }
-.project-source {
-  display: inline-flex; align-items: center; justify-self: end; gap: .4rem; min-height: 44px;
-  color: var(--accent); font-size: .83rem; font-weight: 650; text-decoration: none;
+.project-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 .85rem; }
+.project-action {
+  display: inline-flex; align-items: center; gap: .35rem; min-height: 44px;
+  padding: 0; border: 0; background: transparent;
+  color: var(--accent); font: inherit; font-size: .83rem; font-weight: 650; text-decoration: none;
 }
-.project-source { --marker-color: #dce6cc; }
-.project-source:is(:hover, :focus-visible) span { text-decoration: underline; text-underline-offset: .16em; }
+.project-action svg { flex: none; }
+.project-action:is(:hover, :focus-visible) span { text-decoration: underline; text-underline-offset: .16em; }
+.project-tutorial-toggle[aria-expanded='true'] .project-tutorial-chevron { rotate: 180deg; }
+.project-tutorial { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--line); }
 @media (prefers-reduced-motion: no-preference) {
   .project-source svg:last-child { transition: translate 160ms cubic-bezier(.2,.8,.2,1); }
   .project-source:is(:hover, :focus-visible) svg:last-child { translate: 2px -2px; }
+  .project-tutorial-chevron { transition: rotate 160ms cubic-bezier(.2,.8,.2,1); }
 }
 @media (max-width: 440px) {
   .site-settings .settings-project {
     grid-template-columns: 2rem minmax(0, 1fr); column-gap: .6rem; row-gap: 0;
     padding-bottom: .25rem;
   }
-  .project-mark { width: 2rem; height: 2rem; align-self: start; grid-row: 1 / 3; }
+  .project-mark { width: 2rem; height: 2rem; }
   .project-imprint strong { font-size: 1.04rem; }
-  .project-source { grid-column: 2; justify-self: start; gap: .32rem; font-size: .78rem; }
+  .project-actions { grid-column: 1 / -1; justify-content: flex-start; column-gap: .6rem; padding-top: .2rem; }
+  .project-action { gap: .32rem; font-size: .78rem; }
+}
+@media (max-width: 360px) {
+  .project-action { gap: .24rem; }
+  .project-source svg:last-child { display: none; }
 }
 @media (forced-colors: active) {
   .site-settings .settings-project { border-bottom: 1px dashed CanvasText; }
-  .project-source { text-decoration: underline; }
+  .project-action { text-decoration: underline; }
 }
 .site-settings .settings-options {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;

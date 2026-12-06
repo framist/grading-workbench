@@ -1,4 +1,5 @@
-import { ArrowUpRight, GitFork } from 'lucide-react';
+import { useId, useState } from 'react';
+import { ArrowUpRight, ChevronDown, CirclePlay, GitFork } from 'lucide-react';
 import { version } from '../package.json';
 import { ConnectionPanel, type ApiConfig } from './ApiPanels';
 import { setLocale, t, useLocale } from './i18n';
@@ -6,6 +7,7 @@ import { MAX_REVIEW_PARALLELISM } from './reviewQueue';
 import { MAX_REVIEW_ROUNDS } from './reviewRounds';
 import { MAX_CORRECTION_PT, MIN_CORRECTION_PT, type CorrectionFontRange } from './correctionFont';
 import { NumberSlider } from './NumberSlider';
+import { hasTutorialVideos, TutorialPanel } from './TutorialPanel';
 import { Modal } from './Workspace';
 import { normalizeProofLayout, proofLayoutLabel, type ProofLayout } from './proofLayout';
 import type { CreditActions } from './useSiteCredits';
@@ -29,6 +31,8 @@ interface SiteSettingsProps {
 
 export function SiteSettings({ config, credit, correctionFontRange, onFontRangeChange, proofLayout, onProofLayoutChange, parallelism, reviewRounds, onReviewRoundsChange, queueActive, onParallelismChange, onSave, onClose }: SiteSettingsProps) {
   const locale = useLocale();
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const tutorialId = useId();
   return (
     <Modal name={t('网站设置', 'Site settings')} onClose={onClose}>
       <div className="site-settings">
@@ -38,9 +42,22 @@ export function SiteSettings({ config, credit, correctionFontRange, onFontRangeC
             <strong>{t('批阅台', 'Grading Workbench')}</strong>
             <span>v{version} · {t('开发者', 'Made by')} <a href="https://github.com/framist" target="_blank" rel="noopener noreferrer">framist</a></span>
           </div>
-          <a className="project-source" href="https://github.com/framist/grading-workbench" target="_blank" rel="noopener noreferrer">
-            <GitFork size={15} aria-hidden="true" /> <span><span className="marker-text">{t('GitHub 仓库', 'GitHub repository')}</span></span> <ArrowUpRight size={13} aria-hidden="true" />
-          </a>
+          <div className="project-actions">
+            {hasTutorialVideos && <button type="button" className="project-action project-tutorial-toggle"
+              aria-expanded={tutorialOpen} aria-controls={tutorialId} onClick={() => setTutorialOpen(open => !open)}>
+              <CirclePlay size={15} aria-hidden="true" />
+              <span>{t('新手视频', 'Video guide')}</span>
+              <ChevronDown size={13} className="project-tutorial-chevron" aria-hidden="true" />
+            </button>}
+            <a className="project-action project-source" href="https://github.com/framist/grading-workbench" target="_blank" rel="noopener noreferrer">
+              <GitFork size={15} aria-hidden="true" />
+              <span>{t('GitHub 仓库', 'GitHub repository')}</span>
+              <ArrowUpRight size={13} aria-hidden="true" />
+            </a>
+          </div>
+          {hasTutorialVideos && <div className="project-tutorial" id={tutorialId} hidden={!tutorialOpen}>
+            {tutorialOpen && <TutorialPanel />}
+          </div>}
         </section>
         <div className="settings-options">
           <div>

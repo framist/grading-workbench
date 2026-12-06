@@ -11,7 +11,7 @@
 - [手机版 · 1 分 17 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v1/mobile.mp4) · 从拍照、裁边开始。
 - [电脑版 · 1 分 02 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v1/desktop.mp4) · 从导入扫描 PDF 开始。
 
-在批阅台也可点「新手视频」切换版本。手机版入口在底部导航的「批次」里。
+在批阅台打开「网站设置」，可在简介中点「新手视频」切换版本。手机上从底部「批次」打开网站设置。
 
 [![早期实卷案例的手写续写原稿上标有红笔改词，右侧列出已采用的批注及修改理由。](docs/images/workbench-review.webp)](docs/images/workbench-review.webp)
 

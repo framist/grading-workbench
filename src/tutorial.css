@@ -1,10 +1,8 @@
-.desk-identity:has(.desk-tutorial-entry) { flex-wrap: wrap; }
-
 .tutorial-panel {
   display: grid;
   justify-items: center;
   gap: 12px;
-  padding: 12px;
+  padding: 12px 0 4px;
 }
 
 .tutorial-choices {
@@ -24,7 +22,7 @@
 }
 
 .tutorial-panel[data-device='mobile'] video {
-  width: min(100%, calc(63dvh * 9 / 16));
+  width: min(100%, calc(56dvh * 9 / 16));
   aspect-ratio: 9 / 16;
 }
 

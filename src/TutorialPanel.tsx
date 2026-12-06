@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { t } from './i18n';
 import './tutorial.css';
 
@@ -17,6 +17,11 @@ export function TutorialPanel() {
     window.matchMedia('(max-width: 780px)').matches ? 'mobile' : 'desktop',
   );
   const [failed, setFailed] = useState(false);
+  const player = useRef<HTMLVideoElement>(null);
+  useLayoutEffect(() => {
+    const video = player.current;
+    return () => video?.pause();
+  }, [device]);
   const url = new URL(`${device}.mp4`, videoDirectory).href;
 
   return <div className="tutorial-panel" data-device={device}>
@@ -31,7 +36,7 @@ export function TutorialPanel() {
         {title(version)}
       </button>)}
     </div>
-    <video key={device} aria-label={title(device)} src={url} controls playsInline preload="none"
+    <video key={device} ref={player} aria-label={title(device)} src={url} controls playsInline preload="none"
       onError={() => setFailed(true)} />
     {failed && <div className="tutorial-error" role="status">
       <span>{t('播放器暂时无法加载视频。', 'The player could not load this video.')}</span>

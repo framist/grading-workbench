@@ -1,7 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 import {
   ArrowDownToLine,
-  CirclePlay,
   NotebookPen,
   Settings2,
   SlidersHorizontal,
@@ -14,7 +13,6 @@ interface Props extends ComponentProps<typeof Directory> {
   canEdit: boolean;
   toolsAvailable: boolean;
   onSettings(): void;
-  onTutorial?(): void;
   onSetup(): void;
   onExport(): void;
   children?: ReactNode;
@@ -25,7 +23,6 @@ export function DeskLibrary({
   canEdit,
   toolsAvailable,
   onSettings,
-  onTutorial,
   onSetup,
   onExport,
   children,
@@ -42,10 +39,6 @@ export function DeskLibrary({
           <Settings2 size={16} aria-hidden="true" />
           {t('网站设置', 'Site settings')}
         </button>
-        {onTutorial && <button type="button" className="outline desk-connection desk-tutorial-entry" onClick={onTutorial}>
-          <CirclePlay size={16} aria-hidden="true" />
-          {t('新手视频', 'Video guide')}
-        </button>}
       </div>
       <Directory {...directory} />
       {toolsAvailable && (
