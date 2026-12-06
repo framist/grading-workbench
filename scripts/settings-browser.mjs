@@ -96,10 +96,15 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     const brandFits = await page.locator('.desk-brand').evaluate(el =>
       el.getBoundingClientRect().right <= el.closest('.desk-library').getBoundingClientRect().right);
     assert.ok(brandFits,'The translated brand should fit in the narrow desktop sidebar');
+    const englishGuide = button('Video guide');
+    await page.setViewportSize({width:480,height:720});
+    const imprint = await page.locator('.project-imprint').boundingBox();
+    const guideBox = await englishGuide.boundingBox();
+    assert.ok(imprint && guideBox && guideBox.y >= imprint.y + imprint.height,
+      'Project actions should sit below the imprint when English labels need another row');
     await page.setViewportSize({width:320,height:720});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.ok(await page.getByRole('link',{name:'GitHub repository'}).isVisible());
-    const englishGuide = button('Video guide');
     await englishGuide.click();
     assert.equal(await button('Mobile').getAttribute('aria-pressed'),'true');
     const fits = await page.locator('.site-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1);

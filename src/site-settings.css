@@ -28,7 +28,7 @@
   .project-source:is(:hover, :focus-visible) svg:last-child { translate: 2px -2px; }
   .project-tutorial-chevron { transition: rotate 160ms cubic-bezier(.2,.8,.2,1); }
 }
-@media (max-width: 440px) {
+@media (max-width: 560px) {
   .site-settings .settings-project {
     grid-template-columns: 2rem minmax(0, 1fr); column-gap: .6rem; row-gap: 0;
     padding-bottom: .25rem;
