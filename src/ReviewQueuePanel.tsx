@@ -7,9 +7,9 @@ import { reviewTotals, visualReviewStatus } from './reviewReceipts';
 
 const labels = {
   queued: ['排队中', 'Queued'],
-  sending: ['请求已发起', 'Request sent'],
-  waiting: ['等待模型', 'Waiting for model'],
-  receiving: ['接收输出', 'Receiving output'],
+  sending: ['已发送', 'Sent'],
+  waiting: ['等待 AI 批阅', 'Waiting for AI'],
+  receiving: ['正在批阅', 'Grading'],
   completed: ['已完成', 'Completed'],
   failed: ['失败', 'Failed'],
   cancelled: ['已取消', 'Canceled'],
@@ -81,11 +81,14 @@ function PageMeter({page}: {page: ReviewQueuePage}) {
   const detailText = details.join('\n');
   return <details className="queue-usage">
     <summary className="queue-meter" title={detailText} aria-description={detailText} aria-label={t('本页模型 Token 用量','Model token usage for this page')}>
+      <span>{t('用量明细', 'Usage details')}</span>
+      <span data-metric="cost">{totals?.cost ?? cost}</span>
+    </summary>
+    <div className="queue-meter">
       <span>↑ <b data-metric="input">{totals?.receipts ? compact(totals.input) : reportedInput === null ? '—' : compact(reportedInput)}</b></span>
       <span>↓ <b data-metric="output">{totals?.receipts ? compact(totals.output) : usage ? compact(usage.output) : visibleTokens === null ? '—' : '≈' + compact(visibleTokens)}</b></span>
       <span data-metric="rate">{rate === undefined ? '—' : '≈' + rate} tok/s</span>
-      <span data-metric="cost">{totals?.cost ?? cost}</span>
-    </summary>
+    </div>
     <div className="queue-note">{details.map((detail,i) => <div key={i}>{detail}</div>)}</div>
   </details>;
 }
@@ -105,12 +108,12 @@ export function ReviewQueuePanel({queue, parallelism, onParallelismChange, onSto
   const failed = queue.pages.filter(p => p.phase === 'failed').length;
   const cancelled = queue.pages.filter(p => p.phase === 'cancelled').length;
   return (
-    <section className="review-queue" aria-label={t('AI 批阅队列', 'AI grading queue')} data-phase={current.phase} data-active={queue.active}>
+    <section className="review-queue" aria-label={t('AI 批阅进度', 'AI grading progress')} data-phase={current.phase} data-active={queue.active}>
       <div className="queue-heading">
-        <h3><FileStack size={17} aria-hidden="true"/>{t('批阅队列', 'Grading queue')}</h3>
+        <h3><FileStack size={17} aria-hidden="true"/>{t('批阅进度', 'Grading progress')}</h3>
         <span>{t('完成 ', 'Completed ')}<strong>{done}</strong> / {total}{t(' 页', ' '+pageCount(total))}</span>
         <button className="queue-control" type="button" onClick={queue.active ? onStop : onDismiss}>
-          {queue.active ? t('停止队列', 'Stop queue') : t('收起队列', 'Dismiss queue')}
+          {queue.active ? t('停止批阅', 'Stop grading') : t('收起进度', 'Dismiss progress')}
         </button>
       </div>
       <div className="queue-rule" role="progressbar" aria-label={t('本轮已完成页数', 'Pages completed in this run')} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
@@ -118,7 +121,7 @@ export function ReviewQueuePanel({queue, parallelism, onParallelismChange, onSto
       </div>
       {queue.active && total > 1 && <div className="queue-parallelism">
         <ParallelismSlider pages={total} value={parallelism} onChange={onParallelismChange} />
-        {active.length > parallelism && <span>{t(`在途 ${active.length} 页将继续完成`, `${active.length} in-flight requests will finish`)}</span>}
+        {active.length > parallelism && <span>{t(`已发送的 ${active.length} 页会继续批阅`, `${active.length} pages already sent will finish grading`)}</span>}
       </div>}
       {shown.map(page => {
         const Icon = phaseIcons[page.phase];

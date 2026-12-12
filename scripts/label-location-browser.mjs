@@ -1,3 +1,4 @@
+import { showSuggestions, showEditor } from './desk-layout.mjs';
 import assert from 'node:assert/strict';
 import {readFile, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -25,7 +26,7 @@ async function maskLabel(page,image) {
 // The model chose the same text centre for two different original words.
 // Check each word separately and together, including the complete persisted and exported result.
 async function verifyOverlappingLabels(page,fileName,output) {
-  const preview=page.getByLabel('原位批注预览',{exact:true}), apply=button(page,'采用所选项');
+  const preview=page.getByLabel('卷面批注预览',{exact:true}), apply=button(page,'采用所选建议');
   const option=word=>page.locator('.annotation-option').filter({hasText:word});
   await apply.click({trial:true});
   const together=await canvasLabelInk(preview), bothGlyphs=(await canvasLabelInk(preview,'lower')).lettering;
@@ -50,7 +51,7 @@ async function verifyOverlappingLabels(page,fileName,output) {
   assert.equal(before.runs.length,1);
   assert.equal(before.pages[0].marks.length,0);
   await apply.click();
-  await button(page,'关闭').click();
+  await showEditor(page);
   await saved(page);
   const adopted=await batchData(page,fileName);
   assert.deepEqual(adopted.runs[0].result,before.runs[0].result);
@@ -70,17 +71,14 @@ async function verifyOverlappingLabels(page,fileName,output) {
   assert.equal((await canvasLabelInk(paper)).redHash,screen.redHash,'A new preference cannot change saved AI positions');
   assert.deepEqual((await batchData(page,fileName)).runs,adopted.runs);
   await paper.screenshot({path:resolve(output,'correction-overlap-ink.png')});
-  await button(page,'确认本页').last().click();
+  await button(page,/^(仅确认本页|确认本页)$/).last().click();
   await page.getByRole('button',{name:/^第 2 页，/}).click();
   await page.locator('.paper[data-ready="true"]').waitFor();
-  await button(page,/^(处理本页|查看本页建议)$/).click();
-  await field(page,'备注或处理理由').fill('Second page checked manually for the two-page export.');
-  await button(page,'保留人工批阅').click();
-  await button(page,'关闭').click();
-  await button(page,'确认本页').last().click();
+  await button(page,'我自己批').click();
+  await button(page,/^(仅确认本页|确认本页)$/).last().click();
   let annotated;
-  for (const [action,name] of [['下载 PDF','annotated'],['下载套印','ink-only']]) {
-    await button(page,'导出已确认批次').click();
+  for (const [action,name] of [['下载 PDF','annotated'],['仅导出红笔','ink-only']]) {
+    await button(page,'导出整份作业').click();
     const download=page.waitForEvent('download');
     await button(page,action).click();
     const file=await download;
@@ -122,7 +120,8 @@ async function legacyCopy(page, batchId) {
 }
 
 async function setLayout(page, expected, next) {
-  await button(page, '网站设置').click();
+  await button(page, '设置').click();
+  await page.locator('.advanced-settings > summary').click();
   const select = page.getByRole('combobox',{name:'改词排版',exact:true});
   assert.equal(await select.inputValue(),expected);
   if (next !== expected) await select.selectOption(next);
@@ -154,18 +153,18 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
     try {
       const title = 'Pen placement';
       const fileName = title + '.pdf';
-      await page.goto(root);
-      await button(page, '查看固定任务草案').waitFor();
+      await page.goto(root); await page.locator(".start-example").click();
+      await button(page, '查看样卷的批阅要求').waitFor();
       await configure(page, model);
       const layoutMode = scenario === 'frontend' ? 'frontend' : 'ai';
       await setLayout(page,'ai',layoutMode);
       await upload(page, title, scenario==='mixed' ? await practicePages([1,2]) : sample);
-      await button(page, '设置任务与模板').click();
+      await button(page, '填写题目与批阅要求').click();
       await page.getByRole('checkbox', {name:'启用评分'}).uncheck();
-      await field(page, '题名').fill('A Place to Learn');
-      await field(page, '完整题干').fill(prompt);
-      await button(page, '确认任务与模板').click();
-      await button(page, '开始 AI 批阅').click();
+      await field(page, '作业标题').fill('A Place to Learn');
+      await field(page, '题目原文').fill(prompt);
+      await button(page, '确认批阅要求').click();
+      await button(page, '请 AI 先批').click();
       const image = page.getByAltText('将发送的整页 JPEG');
       await image.evaluate(el => el.decode());
       if (scenario==='masked') await maskLabel(page,image);
@@ -200,9 +199,9 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
         transport.assertClean();
         continue;
       }
-      const preview = page.getByLabel('原位批注预览', {exact:true});
+      const preview = page.getByLabel('卷面批注预览', {exact:true});
       const option = page.locator('.annotation-option');
-      const apply = button(page, '采用所选项');
+      const apply = button(page, '采用所选建议');
       await apply.click({trial:true});
       assert.ok((await option.innerText()).includes(labelFixture.quote));
       assert.ok((await option.innerText()).includes(labelFixture.reason));
@@ -226,11 +225,12 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
       }
       const previewInk = await canvasLabelInk(preview);
       assertLabelInk(previewInk,where,'Proposal preview · '+scenario);
-      const picker = page.getByLabel('预览批注位置');
+      const picker = option.locator('.locate-mark');
       assert.equal(await option.locator('.placement-hint').count(), where === 'empty' ? 1 : 0);
-      await picker.selectOption(suggested.id);
-      const hint = await page.locator('.assist-proposal-preview figcaption').innerText();
-      await picker.selectOption('');
+      await picker.click();
+      await page.locator('.proposal-location').waitFor();
+      const hint = await option.locator('.placement-hint').innerText();
+      await picker.click();
       if (where === 'direct') assert.match(hint,/磅/);
       else if (where === 'empty') assert.match(hint,/仅在复核|仅在工作台|仅复核|不落纸/);
       else if (where !== 'legacy') assert.ok(hint.includes(sides[where]));
@@ -238,7 +238,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
         const choice = option.getByRole('checkbox');
         await choice.uncheck();
         await page.waitForFunction(() => {
-          const c = document.querySelector('.assist-proposal-preview canvas');
+          const c = document.querySelector('.proposal-ink');
           if (!c) return false;
           const pixels = c.getContext('2d').getImageData(0,0,c.width,c.height).data;
           for (let i=0; i<pixels.length; i+=4)
@@ -247,7 +247,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
         });
         assertLabelInk(await canvasLabelInk(preview),'empty','Deselected word');
         assert.equal(await option.locator('.placement-hint').count(), 0);
-        assert.equal(await picker.inputValue(), '');
+        assert.equal(await picker.getAttribute('aria-pressed'), 'false');
         await choice.check();
         await apply.click({trial:true});
       }
@@ -255,7 +255,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
       if (scenario === 'invalid' || scenario === 'unanchored')
         await option.screenshot({path:resolve(output,'correction-'+scenario+'-placement-note.png')});
       await apply.click();
-      await button(page,'关闭').click();
+      await showEditor(page);
       await saved(page);
       const adopted = await batchData(page,fileName);
       assert.equal(adopted.pages[0].marks.length,1);
@@ -275,8 +275,8 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
         if (scenario==='inline') measurements.inlineSourceOverlap=collision;
         else measurements.sourceInkOverlap=collision;
       }
-      await button(page,'确认本页').last().click();
-      await button(page,'导出已确认批次').click();
+      await button(page,/^(仅确认本页|确认本页)$/).last().click();
+      await button(page,'导出整份作业').click();
       const download = page.waitForEvent('download');
       await button(page,'下载 PDF').click();
       const file = await download;
@@ -298,9 +298,9 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
         await card.getByText(hint,{exact:true}).waitFor();
         await card.locator('.mark-title').click();
         if (scenario === 'above' || scenario === 'frontend') {
-          await button(page, /^(处理本页|查看本页建议)$/).click();
+          await showSuggestions(page);
           await assertHistoryMode(page,layoutMode);
-          await button(page, '关闭').click();
+          await showEditor(page);
         }
       }
       if (scenario === 'above') {

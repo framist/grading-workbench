@@ -7,7 +7,11 @@ import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { activeBatch, switchScreen } from './desk-layout.mjs';
 
 export async function verifyPhotoImport({ browser, root, output }) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  for (const width of [320,390,430]) await checkScan({browser,root,output,width});
+}
+
+async function checkScan({browser,root,output,width}) {
+  const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
   const button = name => page.getByRole('button', { name, exact: true });
   const foreign = [], errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -46,10 +50,15 @@ export async function verifyPhotoImport({ browser, root, output }) {
         return stream;
       } });
     });
-    await activeBatch(page, '合成演示批次');
-    await switchScreen(page, '批次目录');
-    await button('上传新批次').tap(); await button('拍照扫描').tap();
+    if (width === 390) {
+      await button('先试批一份').tap();
+      await activeBatch(page, '试批样卷');
+      await switchScreen(page, '我的作业');
+      await button('导入作业').tap();
+      await button('拍照扫描').tap();
+    } else await button('拍照批阅').tap();
     await page.locator('.scan-view polygon').waitFor({ timeout: 20000 });
+    await page.screenshot({path:join(output,'camera-'+width+'.png')});
     const outline = await page.locator('.scan-view polygon').evaluate(el => [...el.points].map(p => [p.x, p.y]));
     const expected = [[45,30],[675,30],[675,810],[45,810]];
     assert.ok(outline.every(([x,y], i) => Math.hypot(x-expected[i][0], y-expected[i][1]) < 16));
@@ -58,9 +67,12 @@ export async function verifyPhotoImport({ browser, root, output }) {
       response.url().endsWith('/doccornernet_lean.ort') && response.ok());
     await Promise.all([modelLoaded, button('拍摄').click()]);
     await page.waitForFunction(() => window.testCameraTrack.readyState === 'ended');
+    await button('预览校正效果').click({trial:true});
+    await page.screenshot({path:join(output,'corners-'+width+'.png')});
     await button('预览校正效果').click();
     await page.locator('.scan-preview').waitFor();
     // A missing model or incorrectly checking ML's null isValid would use the full 720 × 840 frame.
+    await page.screenshot({path:join(output,'crop-'+width+'.png')});
     const previewSize = await page.locator('.scan-preview').evaluate(async image => {
       await image.decode();
       return [image.naturalWidth, image.naturalHeight];
@@ -128,17 +140,22 @@ export async function verifyPhotoImport({ browser, root, output }) {
     assert.ok(comparison.corrected.inkContrast > 35, 'Handwriting should remain distinct from the background.');
     await button('自动校正').click();
     assert.equal(await digestPreview(), correctedHash);
-    await button('收下此页').click(); await button('继续拍摄').click();
+    if (width === 390) {
+      await button('收下此页').click();
+      await button('继续拍摄').click();
+    } else await button('收下并拍下一页').click();
     await page.getByText('摄像头不可用。', { exact: false }).waitFor();
     await page.getByLabel('选择试卷照片').setInputFiles(fileURLToPath(new URL('../public/demo/case-a-source.jpg', import.meta.url)));
     await button('预览校正效果').click(); await button('原色').click();
     const originalHash = await digestPreview();
     await button('收下此页').click(); await button('编辑第 2 页').click();
     await button('前移一页').click(); await button('旋转').click(); await button('完成调整').click();
+    await page.locator('.scan-thumbnail').evaluateAll(nodes => Promise.all(nodes.map(image => image.decode())));
+    await page.screenshot({path:join(output,'reorder-'+width+'.png')});
     await button('导入 2 页').click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await page.reload();
-    await page.locator('.stage-foot').getByText('照片原始比例 · 90°', { exact: true }).waitFor({ state: 'attached' });
+    await page.locator('.sheet-size').getByText('照片原始比例 · 90°', { exact: true }).waitFor({ state: 'attached' });
     const bytes = await page.evaluate(async () => {
       const req = indexedDB.open('essay-grader-v1');
       const db = await new Promise(resolve => { req.onsuccess = () => resolve(req.result); });

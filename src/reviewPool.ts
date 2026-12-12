@@ -23,7 +23,7 @@ export class ReviewPool {
   private wake: (() => void) | null = null;
   private haltDispatch: ((reason: string) => void) | null = null;
   constructor(limit: number) {
-    if (!validReviewParallelism(limit)) throw new Error(displaySystemMessage('并行页数须为 1 至 8 的整数。'));
+    if (!validReviewParallelism(limit)) throw new Error(displaySystemMessage('一次可批阅 1 至 8 页，请填写整数。'));
     this.limit = limit;
   }
   setLimit(limit: number) {
@@ -117,7 +117,7 @@ export class ReviewPool {
         }
       };
       const abort = () => {
-        halted = displaySystemMessage('本次队列已停止，本页未发送。');
+        halted = displaySystemMessage('本轮批阅已停止，这页没有发送。');
         pump();
       };
       this.wake = pump;

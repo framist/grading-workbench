@@ -1,3 +1,4 @@
+import { showTranscript, showSuggestions, showEditor } from './desk-layout.mjs';
 import assert from 'node:assert/strict';
 import {activeBatch as selected, verifyWholePagePreview, verifyOptionalMask} from './desk-layout.mjs';
 import {expectErrorNotification} from './notifications-browser.mjs';
@@ -11,6 +12,7 @@ import { newBatch } from '../src/model.ts';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 async function close(page) {
+  if (!await page.getByRole('dialog').count()) return showEditor(page);
   const dialog = page.getByRole('dialog');
   await button(dialog, '关闭').click();
   await dialog.waitFor({state:'hidden'});
@@ -19,7 +21,7 @@ const slot = (page, title) => page.locator('.catalog-open').filter({ hasText: ti
 const token = 'browser-mock-only';
 function checkDirectory(page) {
   return Promise.all(
-    ['合成演示批次', '早期实卷案例'].map(async (name) =>
+    ['试批样卷', '实卷案例'].map(async (name) =>
       assert.equal(await slot(page, name).isVisible(), true),
     ),
   );
@@ -44,15 +46,15 @@ async function expectSaved(page) {
   await page.getByText('已保存到本机', { exact: true }).waitFor();
 }
 async function makeSetup(page, earlyCase = false) {
-  await button(page, '任务与模板').click();
-  if (!(await page.getByLabel('完整题干').inputValue()).trim()) {
-    await page.getByLabel('题名', { exact: true }).fill(earlyCase ? 'Meghan and the bib-bibs' : 'Practice');
-    await page.getByLabel('完整题干').fill(earlyCase
+  await button(page, '题目与批阅要求').click();
+  if (!(await page.getByLabel('题目原文').inputValue()).trim()) {
+    await page.getByLabel('作业标题', { exact: true }).fill(earlyCase ? 'Meghan and the bib-bibs' : 'Practice');
+    await page.getByLabel('题目原文').fill(earlyCase
       ? 'Continue the story about Meghan, her father and the bib-bibs. Unfortunately, she came again soon, with her shoes in hands and preparing for an outing. Out of the corner of my eye I could see the little girl sobbing because I didn’t have time for her.'
       : 'Continue the school garden story beginning On Friday, the rain finally stopped.');
   }
-  if (await page.getByLabel('批次满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
-  await button(page, '确认任务、细则与模板').click();
+  if (await page.getByLabel('作业满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
+  await button(page, '确认批阅要求').click();
 }
 export async function verifyAssistant({ browser, origin, root, output }) {
   const ctx = await browser.newContext({
@@ -209,7 +211,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
       }),
     });
   });
-  const rerun = () => button(page, '开始 AI 批阅').click();
+  const rerun = () => button(page, '请 AI 先批').click();
   async function send({mask = false} = {}) {
     await rerun();
     const preview = page.getByAltText('将发送的整页 JPEG');
@@ -224,32 +226,32 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     await sendButton.click();
   }
   async function finished(transcript = photoReview ? photoQuote.transcript : practiceQuote.transcript) {
-    await page.getByLabel('建议转写', { exact: true }).waitFor();
+    await showTranscript(page);
     assert.equal(
-      await page.getByLabel('建议转写', { exact: true }).inputValue(),
+      await page.getByLabel('识别出的作答文字', { exact: true }).inputValue(),
       transcript,
     );
     const suggestedScore = page.getByRole('checkbox', {name:/^采用分数/});
     assert.equal(await suggestedScore.isChecked(), await suggestedScore.isEnabled());
-    const transcriptChoice = page.getByRole('checkbox', {name:/^采用并核对转写/});
+    const transcriptChoice = page.getByRole('checkbox', {name:/^采用这段作答文字/});
     assert.equal(await transcriptChoice.isChecked(), await transcriptChoice.isEnabled());
   }
-  await page.goto(root);
-  await selected(page, '合成演示批次');
+  await page.goto(root); await page.locator(".start-example").click();
+  await selected(page, '试批样卷');
   await checkDirectory(page);
   await makeSetup(page);
-  await button(page, /^(处理本页|查看本页建议)$/).click();
   await button(page, '载入样例建议').click();
-  await page.getByLabel('建议转写', { exact: true }).waitFor();
+  await showTranscript(page);
   assert.equal(await page.getByText(/模型批阅记录/).count(), 0);
   assert.equal((await inspectLocal(page)).batches[0].runs?.length ?? 0, 0);
   await close(page);
-  await button(page, '网站设置').click();
+  await button(page, '设置').click();
+  await page.locator('.advanced-settings > summary').click();
   await page.getByRole('slider',{name:'AI 批注复核轮数'}).press('Home');
   // This fixture supplies source boxes and delegates word placement to the local renderer.
   await page.getByLabel('改词排版',{exact:true}).selectOption('frontend');
-  await page.getByLabel('个人项目 Key').fill(token);
-  await page.getByLabel('在此浏览器记住 Key').uncheck();
+  await page.getByLabel('Api Key', { exact: true }).fill(token);
+  await page.getByLabel('在此浏览器记住 Api Key').uncheck();
   const test = button(page, '测试连接'),
     id = page.getByLabel('OpenAI 模型 ID');
   assert.equal(await id.inputValue(), 'gpt-6.2-sol');
@@ -269,13 +271,13 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   });
   await test.click();
   await waiting;
-  await page.getByLabel('个人项目 Key').fill('different-mock-only');
+  await page.getByLabel('Api Key', { exact: true }).fill('different-mock-only');
   const oldReply = page.waitForResponse((r) => r.url().includes('/v1/models/'));
   releaseMetadata();
   await oldReply;
   holdMetadata = false;
   assert.equal(await page.getByText(/已连接，可访问此模型/).count(), 0);
-  await page.getByLabel('个人项目 Key').fill(token);
+  await page.getByLabel('Api Key', { exact: true }).fill(token);
   returnStatus = 403;
   await test.click();
   await page.getByText(/缺少模型元数据权限/).waitFor();
@@ -333,11 +335,11 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await finished();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].model, 'mock-vision-a');
-  assert.equal(await page.getByLabel('本页得分').inputValue(), '');
+  assert.equal((await inspectLocal(page)).batches.find(b => b.kind === 'demo').pages[0].score, null);
   const suggestedScore = page.getByLabel('采用分数', {exact:true});
-  const suggestedText = page.getByLabel('采用并核对转写', {exact:true});
+  const suggestedText = page.getByLabel('采用这段作答文字', {exact:true});
   const suggestedMarks = page.locator('.annotation-option input');
-  const apply = button(page, '采用所选项');
+  const apply = button(page, '采用所选建议');
   assert.equal(await suggestedMarks.count(), 1);
   assert.equal(await suggestedMarks.first().isChecked(), true);
   assert.equal(await page.getByLabel(/采用验页提醒/).count(), 0);
@@ -346,12 +348,13 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await suggestedMarks.first().uncheck();
   assert.equal(await apply.isDisabled(), true);
   await button(page, '下页').click();
-  await button(page, '上页').click();
+  await button(page, '上一页').click();
+  await showTranscript(page);
   assert.equal(await suggestedScore.isChecked(), false);
   assert.equal(await suggestedText.isChecked(), false);
   assert.equal(await suggestedMarks.first().isChecked(), false);
   await close(page);
-  await button(page, /^(处理本页|查看本页建议)$/).click();
+  await showSuggestions(page);
   assert.equal(await apply.isDisabled(), true);
   await suggestedScore.check();
   await suggestedScore.uncheck();
@@ -368,7 +371,8 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await page.getByLabel('本页得分').fill('13.5');
   await expectSaved(page);
   assert.equal((await inspectLocal(page)).batches.find(b => b.kind === 'demo').pages[0].score, 13.5);
-  await button(page, '网站设置').click();
+  await button(page, '设置').click();
+  await page.locator('.advanced-settings > summary').click();
   await id.fill('mock-vision-b');
   await button(page, '启用连接').click();
   await send();
@@ -397,11 +401,11 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(synthetic.runs[1].result.usage.input, 20);
   assert.equal(synthetic.pages[0].approvedRevision, null);
   assert.ok(!JSON.stringify(local).includes(token));
-  await button(page, /^(处理本页|查看本页建议)$/).click();
+  await showSuggestions(page);
   await page.getByText('模型批阅记录 · 2 轮').click();
   await page.getByText('第 2 轮 · mock-vision-b · 已返回').click();
   await page.getByText('未能估算（缺少对应费率或计费明细）', {exact:true}).last().waitFor();
-  await page.getByRole('dialog').screenshot({ path: resolve(output, 'model-history.png') });
+  await page.locator('.desk-review').screenshot({ path: resolve(output, 'model-history.png') });
   await close(page);
   // Keep a model response in flight while changing credentials/configuration.
   hold = true;
@@ -411,7 +415,8 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await send();
   await arrived;
   await close(page);
-  await button(page, '网站设置').click();
+  await button(page, '设置').click();
+  await page.locator('.advanced-settings > summary').click();
   await id.fill('mock-vision-c');
   await button(page, '启用连接').click();
   release();
@@ -427,8 +432,8 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await send();
   await arrived;
   await close(page);
-  await slot(page, '早期实卷案例').click();
-  await selected(page, '早期实卷案例');
+  await slot(page, '实卷案例').click();
+  await selected(page, '实卷案例');
   hold = false;
   release();
   await checkDirectory(page);
@@ -448,18 +453,18 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(photo.pages[0].meta.printSafe, false);
   const ratio = await page.locator('.paper').evaluate((p) => p.clientWidth / p.clientHeight);
   assert.ok(Math.abs(ratio - 0.75) < 0.005);
-  await button(page, '导出批次').click();
-  assert.equal(await button(page, '下载套印').isDisabled(), true);
+  await button(page, '导出作业').click();
+  assert.equal(await button(page, '仅导出红笔').isDisabled(), true);
   assert.equal(await button(page, '下载校准页').count(), 0);
   await close(page);
-  await button(page, /^(处理本页|查看本页建议)$/).click();
+  await showSuggestions(page);
   await page.getByLabel('采用分数', { exact: true }).check();
   const marks = page.locator('.annotation-option input');
   assert.equal(await marks.count(),2);
   assert.ok(await marks.nth(0).isChecked() && await marks.nth(1).isChecked());
   await marks.nth(1).uncheck();
   await marks.nth(1).check();
-  await button(page, '采用所选项').click();
+  await button(page, '采用所选建议').click();
   await close(page);
   await expectSaved(page);
   const [mark, praiseMark] = (await inspectLocal(page)).batches.find(b => b.kind === 'photo').pages[0].marks;
@@ -487,19 +492,19 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.ok(waveInk>.95,'The adopted praise should span the phrase on screen');
   await page.locator('.paper').screenshot({path:resolve(output,'whole-page-adopted-mark.png')});
   assert.equal(await page.getByLabel(/已核对页码与正向/).count(), 0);
-  await button(page, '确认本页').click();
+  await button(page, /^(仅确认本页|确认本页)$/).click();
   await expectSaved(page);
-  await button(page, '导出批次').click();
+  await button(page, '导出作业').click();
   await page.getByText(/原纸尺寸未知/).waitFor();
   const redDownload = page.waitForEvent('download');
-  await button(page, '下载套印').click();
+  await button(page, '仅导出红笔').click();
   const red = await PDFDocument.load(await readFile(await (await redDownload).path()));
   assert.equal(red.getPageCount(), 1);
   assert.equal(red.getPage(0).getWidth() / red.getPage(0).getHeight(), 0.75);
   const photoInk = red.getPage(0).node.Resources().lookup(PDFName.of('XObject')).entries();
   assert.equal(photoInk.length,1);
   const redMask = red.context.lookup(photoInk[0][1]).dict.lookup(PDFName.of('SMask'));
-  await button(page, '导出批次').click();
+  await button(page, '导出作业').click();
   const downloaded = page.waitForEvent('download');
   await button(page, '下载 PDF').click();
   const annotated = await PDFDocument.load(await readFile(await (await downloaded).path()));
@@ -528,8 +533,8 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await button(page, '删除标记').click();
   await expectSaved(page);
   assert.deepEqual((await inspectLocal(page)).batches.find(b => b.kind === 'photo').pages[0].marks.map(m=>m.kind), ['praise']);
-  await button(page, /^(处理本页|查看本页建议)$/).click();
-  assert.equal(await button(page, '采用所选项').count(), 0);
+  await showSuggestions(page);
+  assert.equal(await button(page, '采用所选建议').count(), 0);
   await close(page);
   const reopened = (await inspectLocal(page)).batches.find(b => b.kind === 'photo');
   assert.deepEqual(reopened.pages[0].marks.map(m=>m.kind), ['praise']);
@@ -537,8 +542,8 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(reopened.runs.length, 1);
   assert.equal(reopened.runs[0].decision.status, 'adopted');
   photoReview = false;
-  await slot(page, '合成演示批次').click();
-  await selected(page, '合成演示批次');
+  await slot(page, '试批样卷').click();
+  await selected(page, '试批样卷');
   assert.equal(await page.getByLabel('本页得分').inputValue(), '13.5');
   const cancelledRuns = (await inspectLocal(page)).batches.find(b => b.kind === 'demo').runs.slice(-2);
   assert.equal(cancelledRuns.length, 2);
@@ -584,13 +589,13 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   for (const n of [5,2]) await pickPage(n).check();
   await page.getByText('已预览 0 / 2 页',{exact:true}).waitFor();
   assert.equal(await button(page,'批阅 2 页').isEnabled(), true);
-  await page.getByRole('slider', {name:/并行页数/}).press('Home');
+  await page.getByRole('slider', {name:/同时批阅的页数/}).press('Home');
   assert.equal(requests.length, beforeSelection);
   const received = page.waitForResponse(r => r.url().endsWith('/v1/responses') && requests.length === beforeSelection + 2);
   await button(page,'批阅 2 页').click();
   await received;
   await finished(selectedPractice[1].transcript);
-  await page.getByRole('button',{name:'采用所选项', exact:true}).waitFor();
+  await page.getByRole('button',{name:'采用所选建议', exact:true}).waitFor();
   assert.equal(requests.length, beforeSelection + 2);
   assert.equal(selectedImages.length, 0);
   await close(page);
@@ -602,17 +607,18 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await checkDirectory(page);
   assert.match(await page.locator('.sheet-index').innerText(), /03/);
   assert.equal(await page.getByLabel('本页得分').inputValue(), '8');
-  await button(page, '网站设置').click();
+  await button(page, '设置').click();
+  await page.locator('.advanced-settings > summary').click();
   assert.equal(await id.inputValue(), 'mock-vision-c');
-  assert.equal(await page.getByLabel('个人项目 Key').inputValue(), '');
+  assert.equal(await page.getByLabel('Api Key', { exact: true }).inputValue(), '');
   await close(page);
-  await slot(page, '合成演示批次').click();
-  await selected(page, '合成演示批次');
-  await button(page, '重置合成演示批次').click();
+  await slot(page, '试批样卷').click();
+  await selected(page, '试批样卷');
+  await button(page, '重置试批样卷').click();
   await button(page, '取消').click();
   assert.equal(await page.getByLabel('本页得分').inputValue(), '13.5');
-  await button(page, '重置合成演示批次').click();
-  await button(page, '确认重置工作副本').click();
+  await button(page, '重置试批样卷').click();
+  await button(page, '确认重置样卷').click();
   await page.waitForFunction(() => document.querySelector('#teacher-score')?.value === '');
   await checkDirectory(page);
   local = await inspectLocal(page);
@@ -621,17 +627,20 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await selected(page, 'Practice');
   assert.equal(await page.getByLabel('本页得分').inputValue(), '8');
   await button(page, '删除Practice').click();
-  await button(page, '确认删除批次').click();
-  await selected(page, '合成演示批次');
+  await button(page, '确认删除作业').click();
+  await page.locator('.start-example').waitFor();
+  await page.reload();
+  await page.locator('.start-example').click();
+  await selected(page, '试批样卷');
   await checkDirectory(page);
   assert.equal(await slot(page, 'Practice').count(), 0);
   // A stale tab with the same numerical revision cannot resurrect a reset copy.
   const second = await ctx.newPage();
   await second.goto(root);
-  await selected(second, '合成演示批次');
+  await selected(second, '试批样卷');
   const generation = (await inspectLocal(page)).batches.find((b) => b.kind === 'demo').instance;
-  await button(page, '重置合成演示批次').click();
-  await button(page, '确认重置工作副本').click();
+  await button(page, '重置试批样卷').click();
+  await button(page, '确认重置样卷').click();
   await page.locator('.busybar').waitFor({ state: 'detached' });
   assert.notEqual(
     (await inspectLocal(page)).batches.find((b) => b.kind === 'demo').instance,
@@ -758,42 +767,44 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
   );
   await page.goto(root);
   if (activeDemo) {
-    await selected(page, '合成演示批次');
+    await selected(page, '试批样卷');
     await slot(page, 'v1-progress').click();
   }
   await selected(page, 'v1-progress');
   await checkDirectory(page);
   assert.equal(await page.getByLabel('本页得分').inputValue(), '12');
   await button(page, '重新打开').waitFor();
-  assert.equal(await page.getByLabel('工作台备注', { exact: true }).inputValue(), '原教师评语');
+  assert.equal(await page.getByLabel('给自己看的备注', { exact: true }).inputValue(), '原教师评语');
   await page.getByRole('button', { name: '编辑文字批注' }).click();
-  assert.equal(await page.getByLabel('落在纸上的文字').inputValue(), '旧批注');
+  assert.equal(await page.getByLabel('卷面显示的文字').inputValue(), '旧批注');
   // Switching interface language preserves both the original note and paper text.
-  await button(page, '网站设置').click();
+  await button(page, '设置').click();
+  await page.locator('.advanced-settings > summary').click();
   await page.getByLabel('网站语言', {exact:true}).selectOption('en');
   await page.keyboard.press('Escape');
-  assert.equal(await page.getByLabel('Workbench notes', {exact:true}).inputValue(), '原教师评语');
+  assert.equal(await page.getByLabel('Private notes', {exact:true}).inputValue(), '原教师评语');
   assert.equal(await page.getByLabel('Text on paper', {exact:true}).inputValue(), '旧批注');
   await button(page, 'Page 1, Confirmed').waitFor();
-  await button(page, 'Site settings').click();
+  await button(page, 'Settings').click();
   await page.getByLabel('Website language', {exact:true}).selectOption('zh');
   await page.keyboard.press('Escape');
-  await slot(page, '合成演示批次').click();
-  await selected(page, '合成演示批次');
+  await slot(page, '试批样卷').click();
+  await selected(page, '试批样卷');
   if (activeDemo) {
-    await button(page, '网站设置').click();
+    await button(page, '设置').click();
+  await page.locator('.advanced-settings > summary').click();
     await page.getByLabel('网站语言', {exact:true}).selectOption('en');
     await page.keyboard.press('Escape');
     assert.equal(await button(page,'Page checks and orientation').count(),0);
-    await button(page,'View page suggestions').click();
+    if (!await page.locator('.suggestion-pane').isVisible()) await button(page,'View page suggestions').click();
     await page.getByText(/Scan quality ·/).waitFor();
     await page.getByText(/Pale writing, shadows or dense patterns/).waitFor();
     await page.keyboard.press('Escape');
-    await button(page, 'Site settings').click();
+    await button(page, 'Settings').click();
     await page.getByLabel('Website language', {exact:true}).selectOption('zh');
     await page.keyboard.press('Escape');
   }
-  await button(page, /^(处理本页|查看本页建议)$/).click();
+  await showSuggestions(page);
   await page.getByText('模型批阅记录 · 1 轮').click();
   await page.getByText(/第 1 轮 · gpt-6.2-sol.*未能估算/).click();
   await page.getByText('未能估算（缺少对应费率或计费明细）', {exact:true}).waitFor();
@@ -804,7 +815,7 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
   assert.equal(await page.getByLabel('本页得分').inputValue(), '9');
   await expectSaved(page);
   await page.reload();
-  await selected(page, '合成演示批次');
+  await selected(page, '试批样卷');
   assert.equal(await page.getByLabel('本页得分').inputValue(), '9');
   assert.equal((await inspectLocal(page)).batches.length, 2);
   await ctx.close();

@@ -79,7 +79,7 @@ export function representativePageIndices(batch: Batch, current: number): number
 }
 
 export function chooseTemplatePage(batch: Batch, samples: Sample[]): number {
-  if (!batch.pages.length) throw new Error(t('批次没有页面。', 'This batch has no pages.'));
+  if (!batch.pages.length) throw new Error(t('这份作业没有页面，请重新导入。', 'There are no pages in this assignment. Import it again.'));
   const median = paperShape(batch);
   const score = ({ index, scan }: Sample) =>
     (scan.inkCoverage < 0.002 ? 100 : 0) +

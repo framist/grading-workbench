@@ -35,7 +35,7 @@ export function RunHistory({ batch, index, active }: { batch: Batch; index: numb
     queued: t("排队中", "Queued"),
     running: t("请求中", "Requesting"),
     cancelled: t("已取消", "Cancelled"),
-    stale: t("已过时", "Out of date"),
+    stale: t("需重新生成", "Needs updating"),
     failed: t("失败", "Failed"),
     ready: t("已返回", "Returned"),
   };

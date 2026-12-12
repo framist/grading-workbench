@@ -9,6 +9,6 @@ export function ParallelismSlider({ pages, value, onChange }: {
 }) {
   const limit = Math.min(pages, MAX_REVIEW_PARALLELISM);
   if (limit < 2) return null;
-  return <div className="parallelism-field"><NumberSlider label={t('并行页数', 'Pages in parallel')}
+  return <div className="parallelism-field"><NumberSlider label={t('同时批阅的页数', 'Pages graded at once')}
     min={1} max={limit} value={Math.min(value, limit)} onChange={onChange} /></div>;
 }

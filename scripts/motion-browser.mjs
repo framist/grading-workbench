@@ -21,13 +21,14 @@ const presses = control => control.evaluate(el => window.pressLog.filter(r => r.
 
 async function verifyRangePress(page) {
   const button = name => page.getByRole('button',{name,exact:true});
-  await button('任务与模板').click();
-  if (await page.getByLabel('批次满分').inputValue() === '') await button('使用练习用 25 分细则').click();
-  await button('确认任务、细则与模板').click();
-  await button('网站设置').click();
-  await page.getByLabel('个人项目 Key').fill('local-motion-test');
+  await button('题目与批阅要求').click();
+  if (await page.getByLabel('作业满分').inputValue() === '') await button('使用练习用 25 分细则').click();
+  await button('确认批阅要求').click();
+  await button('设置').click();
+  await page.locator('.advanced-settings > summary').click();
+  await page.getByLabel('Api Key', { exact: true }).fill('local-motion-test');
   await button('启用连接').click();
-  await button('开始 AI 批阅').click();
+  await button('请 AI 先批').click();
   const plain = button('仅当前页');
   assert.equal(await plain.locator('svg').count(),0);
   await plain.click();
@@ -82,11 +83,11 @@ export async function verifyMotion({browser, origin, root}) {
           }
         }).observe(document, {childList: true, subtree: true});
       });
-      await page.goto(root);
-      await activeBatch(page, '合成演示批次');
-      if (mobile) await switchScreen(page, '批次目录', 'keyboard');
+      await page.goto(root); await page.locator(".start-example").click();
+      await activeBatch(page, '试批样卷');
+      if (mobile) await switchScreen(page, '我的作业', 'keyboard');
 
-      const disclosure = page.locator('.catalog-disclosure');
+      const disclosure = page.locator('button[aria-controls=builtin-batch-list]');
       const expanded = () => disclosure.getAttribute('aria-expanded');
       const original = await expanded();
       if (mobile) {
@@ -117,7 +118,7 @@ export async function verifyMotion({browser, origin, root}) {
       await page.keyboard.press('Space');
       assert.equal(await expanded(),original);
       assert.equal(await presses(disclosure),reduced ? 0 : 2);
-      const opener = page.getByRole('button', {name:'网站设置', exact:true});
+      const opener = page.getByRole('button', {name:'设置', exact:true});
       await opener.focus();
       await page.keyboard.press('Enter');
       const modal = page.locator('dialog[open]');
@@ -136,7 +137,7 @@ export async function verifyMotion({browser, origin, root}) {
         await page.locator('.desk-dialog-edge').waitFor({state: 'detached'});
       }
 
-      if (mobile) await switchScreen(page, '扫描页');
+      if (mobile) await switchScreen(page, '卷面');
       const previous = page.getByRole('button', {name:'上一页',exact:true});
       assert.ok(await previous.isDisabled());
       const disabledBox = await previous.boundingBox();
@@ -161,7 +162,7 @@ export async function verifyMotion({browser, origin, root}) {
       assert.equal(transform, 'none');
       assert.equal(registered, true, 'Ink and scan must retain the same bounds while turning pages');
       if (mobile) {
-        await switchScreen(page, '复核表单', 'keyboard');
+        await switchScreen(page, '批阅', 'keyboard');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         if (!reduced) await page.waitForFunction(() => {
           const indicator = getComputedStyle(document.querySelector('.mobile-desk-nav'), '::before');
@@ -170,7 +171,7 @@ export async function verifyMotion({browser, origin, root}) {
         });
       }
       if (mobile) {
-        const tab = page.getByRole('button',{name:'复核表单',exact:true});
+        const tab = page.getByRole('button',{name:'批阅',exact:true});
         assert.equal(await presses(tab),reduced ? 0 : 1,'The selected mobile tab supplies the feedback');
       } else {
         const tool = page.getByRole('button',{name:'下划线',exact:true});

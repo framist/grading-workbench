@@ -9,16 +9,20 @@ export async function verifyProofreadingTools({ browser, root, output }) {
     ? route.continue() : route.abort());
   try {
     await page.goto(root + 'demo/early-cases.html');
-    await activeBatch(page, '早期实卷案例');
+    await activeBatch(page, '实卷案例');
     const paper = page.locator('.paper[data-ready="true"]');
     await paper.waitFor();
     const tool = name => page.getByRole('group', { name: '选取批注工具' }).getByRole('button', { name, exact: true });
 
     // A single pointer tap between "choose" and "keep" is enough to place a caret.
     await tool('插入号').click();
-    const box = await paper.boundingBox();
+    // The caret needs a fresh writing surface. Measure after switching tools
+    // and waiting for the updated page to be ready for a real pointer tap.
+    await page.locator('[data-tool="caret"][aria-pressed="true"]').waitFor({state:'attached'});
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const box = await page.locator('.paper.paper-draw[data-ready="true"]').boundingBox();
     await page.mouse.click(box.x + box.width * .526, box.y + box.height * .547);
-    await page.getByLabel('落在纸上的文字').fill('to');
+    await page.getByLabel('卷面显示的文字').fill('to');
     await button('编辑插入号批注').waitFor();
 
     const place = (...args) => placeInk(page, ...args);
@@ -36,11 +40,11 @@ export async function verifyProofreadingTools({ browser, root, output }) {
     assert.equal(await row.count(), 0);
     await place('插入号', [70, 95.5], null, 'test');
     await button('删除标记').click();
-    await place('好词好句波浪线', [45, 70], [55, 70]);
+    await place('波浪线', [45, 70], [55, 70]);
     await page.getByText('已保存到本机',{exact:true}).waitFor();
     await page.reload();
     await paper.waitFor();
-    for (const name of ['插入号', '下划线', '润色虚线', '好词好句波浪线']) await button('编辑' + name + '批注').waitFor();
+    for (const name of ['插入号', '下划线', '润色虚线', '波浪线']) await button('编辑' + name + '批注').waitFor();
     assert.equal(await page.locator('.mark-card').count(), 4);
     await tool('选择').click();
     // These three dense lines place their words in the margin. Click real painted pixels,

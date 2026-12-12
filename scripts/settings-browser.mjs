@@ -16,9 +16,11 @@ export async function verifySiteSettings({browser,origin,root,output}) {
   const field = name => page.getByLabel(name,{exact:true});
   const testKey = 'local-settings-fixture';
   try {
-    await page.goto(root);
-    await activeBatch(page,'合成演示批次');
-    await activateByKeyboard(page,button('网站设置'));
+    await page.goto(root); await page.locator(".start-example").click();
+    await activeBatch(page,'试批样卷');
+    await activateByKeyboard(page,button('设置'));
+    await page.locator('.advanced-settings > summary').click();
+    await page.locator('.settings-help > summary').click();
     const language = field('网站语言');
     assert.equal(await language.inputValue(),'zh');
     const layout = field('改词排版');
@@ -29,7 +31,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     assert.equal(await layout.inputValue(),'frontend');
     await page.keyboard.press('End');
     assert.equal(await layout.inputValue(),'ai');
-    assert.equal(await field('默认并行页数').inputValue(),'1');
+    assert.equal(await field('同时批阅的页数').inputValue(),'1');
     const values = select => select.locator('option').evaluateAll(options=>options.map(option=>option.value));
     assert.deepEqual(await values(field('推理强度')),['low','medium','high','xhigh','max']);
     assert.deepEqual(await values(field('服务速度')),['default','fast','ultrafast']);
@@ -39,7 +41,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     assert.equal(await page.getByRole('link',{name:'framist'}).getAttribute('href'),'https://github.com/framist');
     assert.equal(await page.getByRole('link',{name:'GitHub 仓库'}).getAttribute('href'),'https://github.com/framist/grading-workbench');
 
-    const dialog = page.getByRole('dialog',{name:'网站设置'});
+    const dialog = page.getByRole('dialog',{name:'设置'});
     const tutorial = dialog.locator('.project-tutorial');
     const guide = dialog.getByRole('button',{name:'新手视频',exact:true});
     assert.equal(await guide.getAttribute('aria-expanded'),'false');
@@ -57,8 +59,8 @@ export async function verifySiteSettings({browser,origin,root,output}) {
 
     // Language and queue preferences apply immediately. A partially edited model and key stay in the form.
     await field('OpenAI 模型 ID').fill('unfinished-local-model');
-    await field('个人项目 Key').fill(testKey);
-    const parallel = page.getByRole('slider',{name:'默认并行页数'});
+    await field('Api Key').fill(testKey);
+    const parallel = page.getByRole('slider',{name:'同时批阅的页数'});
     await parallel.press('End');
     assert.equal(await parallel.inputValue(),'8');
     await parallel.press('Home');
@@ -67,35 +69,83 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     const maximum = page.getByRole('slider',{name:'最大字号'});
     assert.equal(await minimum.inputValue(),'8');
     assert.equal(await maximum.inputValue(),'18');
-    await maximum.fill('24');
+    // A change to either bound must leave the other value and thumb position alone.
+    const readThumb = slider => slider.evaluate(el => [el.value, el.style.getPropertyValue('--slider-fill')]);
+    const checkTicks = async (slider, count) => {
+      const scale = slider.locator('..').locator('.slider-scale');
+      const ticks = await scale.locator('span').evaluateAll(els => els.map(el => {
+        const r = el.getBoundingClientRect();
+        return {x:r.x + r.width / 2, y:r.y + r.height / 2, text:el.textContent};
+      }));
+      const track = await slider.boundingBox();
+      assert.equal(ticks.length, count);
+      assert.equal(await scale.getAttribute('aria-hidden'), 'true');
+      for (const [i,tick] of ticks.entries()) {
+        assert.equal(tick.text, '');
+        assert.ok(Math.abs(tick.y - track.y - track.height / 2) < 1, 'Ticks must be centered on the track');
+        assert.ok(Math.abs(tick.x - track.x - 5 - i * (track.width - 10) / (count - 1)) < 1);
+      }
+    };
+    const maxBefore = await readThumb(maximum);
     await minimum.fill('16');
-    assert.equal(await maximum.getAttribute('min'),'16');
+    assert.deepEqual(await readThumb(maximum), maxBefore);
+    const minBefore = await readThumb(minimum);
+    await maximum.fill('24');
+    assert.deepEqual(await readThumb(minimum), minBefore);
+    for (const slider of [minimum, maximum]) {
+      assert.equal(await slider.getAttribute('min'), '6');
+      assert.equal(await slider.getAttribute('max'), '36');
+      await checkTicks(slider, 31);
+    }
+    assert.equal(await maximum.getAttribute('aria-valuemin'),'16');
+    assert.equal(await minimum.getAttribute('aria-valuemax'),'24');
+    await minimum.press('End');
+    assert.deepEqual(await readThumb(minimum), await readThumb(maximum));
+    await minimum.press('ArrowRight');
+    assert.deepEqual(await readThumb(minimum), await readThumb(maximum));
+    await minimum.fill('16');
+    await maximum.press('Home');
+    assert.deepEqual(await readThumb(maximum), await readThumb(minimum));
+    await maximum.press('ArrowLeft');
+    assert.deepEqual(await readThumb(maximum), await readThumb(minimum));
+    await maximum.fill('24');
+    await checkTicks(parallel, 8);
     const rounds = page.getByRole('slider',{name:'AI 批注复核轮数'});
     assert.equal(await rounds.inputValue(),'1');
+    await checkTicks(rounds, 4);
+    const headingStyles = await page.locator('.settings-font-range legend, .settings-review-rounds label')
+      .evaluateAll(els => els.map(el => {
+        const css = getComputedStyle(el);
+        return [css.fontSize, css.fontWeight, css.color, el.getBoundingClientRect().left];
+      }));
+    assert.equal(headingStyles.length, 2);
+    assert.deepEqual(headingStyles[0], headingStyles[1]);
     await rounds.press('End');
     assert.equal(await rounds.inputValue(),'3');
     await rounds.press('Home');
     assert.equal(await rounds.inputValue(),'0');
     await language.focus();
     await page.keyboard.press('End');
-    await page.getByRole('dialog',{name:'Site settings'}).waitFor();
+    await page.getByRole('dialog',{name:'Settings'}).waitFor();
     assert.equal(await field('OpenAI model ID').inputValue(),'unfinished-local-model');
-    assert.equal(await field('Project API key').inputValue(),testKey);
+    assert.equal(await field('API key').inputValue(),testKey);
     assert.equal(await field('Website language').evaluate(el=>el===document.activeElement),true);
     await page.keyboard.press('Escape');
     await page.reload();
-    await button('Site settings').click();
-    assert.equal(await field('Default parallel pages').inputValue(),'4');
+    await button('Settings').click();
+  await page.locator('.advanced-settings > summary').click();
+    assert.equal(await field('Pages graded at once').inputValue(),'4');
     assert.equal(await field('Minimum size').inputValue(),'16');
     assert.equal(await field('Maximum size').inputValue(),'24');
     assert.equal(await field('AI annotation review rounds').inputValue(),'0');
     assert.equal(await field('Correction layout').inputValue(),'ai');
-    assert.equal(await field('Project API key').inputValue(),'');
+    assert.equal(await field('API key').inputValue(),'');
     assert.equal(await field('OpenAI model ID').inputValue(),'gpt-6.2-sol');
     await page.setViewportSize({width:820,height:800});
     const brandFits = await page.locator('.desk-brand').evaluate(el =>
       el.getBoundingClientRect().right <= el.closest('.desk-library').getBoundingClientRect().right);
     assert.ok(brandFits,'The translated brand should fit in the narrow desktop sidebar');
+    await page.locator('.settings-help > summary').click();
     const englishGuide = button('Video guide');
     await page.setViewportSize({width:480,height:720});
     const imprint = await page.locator('.project-imprint').boundingBox();
@@ -110,7 +160,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     const fits = await page.locator('.site-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1);
     assert.ok(fits,'The expanded guide should fit in 320px English site settings');
     await englishGuide.click();
-    for (const select of ['Website language','Default parallel pages','AI annotation review rounds','Correction layout','Reasoning effort','Service speed'])
+    for (const select of ['Website language','Pages graded at once','AI annotation review rounds','Correction layout','Reasoning effort','Service speed'])
       assert.ok((await field(select).boundingBox()).height >= 44);
     await field('Correction layout').selectOption('frontend');
     await page.screenshot({path:resolve(output,'site-settings-en-320.png')});
@@ -120,7 +170,8 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await button('Save model settings').click();
     await page.getByRole('dialog').waitFor({state:'hidden'});
     await page.reload();
-    await button('Site settings').click();
+    await button('Settings').click();
+  await page.locator('.advanced-settings > summary').click();
     assert.equal(await field('Reasoning effort').inputValue(),'max');
     assert.equal(await field('Service speed').inputValue(),'ultrafast');
     await page.screenshot({path:resolve(output,'model-effort-and-speed.png')});
@@ -128,7 +179,8 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await button('Save model settings').click();
     await page.getByRole('dialog').waitFor({state:'hidden'});
     await page.reload();
-    await button('Site settings').click();
+    await button('Settings').click();
+  await page.locator('.advanced-settings > summary').click();
     assert.equal(await field('OpenAI model ID').inputValue(),'school-local-model');
     assert.equal(await field('Correction layout').inputValue(),'frontend');
     assert.equal(await field('Reasoning effort').isDisabled(),true);
@@ -140,7 +192,8 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     await button('Save model settings').click();
     await page.getByRole('dialog').waitFor({state:'hidden'});
     await page.reload();
-    await button('Site settings').click();
+    await button('Settings').click();
+  await page.locator('.advanced-settings > summary').click();
     assert.equal(await field('OpenAI model ID').inputValue(),'gpt-6.2-sol');
     assert.equal(await field('Reasoning effort').inputValue(),'max');
     assert.equal(await field('Service speed').inputValue(),'ultrafast');
@@ -148,23 +201,26 @@ export async function verifySiteSettings({browser,origin,root,output}) {
 
     // A saved key survives reload by default. Disconnection removes it from the browser.
     assert.ok(await field('Remember key in this browser').isChecked());
-    await field('Project API key').fill(testKey);
+    await field('API key').fill(testKey);
     await button('Enable connection').click();
     await page.getByRole('dialog').waitFor({state:'hidden'});
     await page.reload();
-    await button('Site settings').click();
-    assert.equal(await field('Project API key').inputValue(),testKey);
-    await field('Project API key').fill('');
+    await button('Settings').click();
+  await page.locator('.advanced-settings > summary').click();
+    assert.equal(await field('API key').inputValue(),testKey);
+    await field('API key').fill('');
     assert.equal(await button('Enable connection').isDisabled(),true);
     await button('Disconnect and clear key').click();
     await page.getByRole('dialog').waitFor({state:'hidden'});
     await page.reload();
-    await button('Site settings').click();
-    assert.equal(await field('Project API key').inputValue(),'');
+    await button('Settings').click();
+  await page.locator('.advanced-settings > summary').click();
+    assert.equal(await field('API key').inputValue(),'');
     assert.equal(await button('Disconnect and clear key').count(),0);
-    await field('Project API key').fill(testKey);
+    await field('API key').fill(testKey);
     await button('Enable connection').click();
-    await button('Site settings').click();
+    await button('Settings').click();
+  await page.locator('.advanced-settings > summary').click();
     await field('Remember key in this browser').uncheck();
     await button('Enable connection').click();
     await page.getByRole('dialog').waitFor({state:'hidden'});
@@ -184,19 +240,20 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     });
     assert.equal(JSON.stringify(savedSettings).includes(testKey),false);
     await page.reload();
-    await button('Site settings').click();
-    assert.equal(await field('Project API key').inputValue(),'');
+    await button('Settings').click();
+  await page.locator('.advanced-settings > summary').click();
+    assert.equal(await field('API key').inputValue(),'');
     assert.equal(await field('Remember key in this browser').isChecked(),false);
     assert.equal(await field('OpenAI model ID').inputValue(),'school-local-model');
     assert.ok(!await page.evaluate(key=>JSON.stringify(localStorage).includes(key)||JSON.stringify(sessionStorage).includes(key),testKey));
     await field('Website language').selectOption('zh');
     await page.keyboard.press('Escape');
 
-    await button('任务与模板').click();
-    if (await field('批次满分').inputValue()==='') await button('使用练习用 25 分细则').click();
-    await button('确认任务、细则与模板').click();
-    await button('开始 AI 批阅').click();
-    await page.getByRole('dialog',{name:'配置 AI 助手'}).waitFor();
+    await button('题目与批阅要求').click();
+    if (await field('作业满分').inputValue()==='') await button('使用练习用 25 分细则').click();
+    await button('确认批阅要求').click();
+    await button('请 AI 先批').click();
+    await page.getByRole('dialog',{name:'设置 AI 连接'}).waitFor();
     assert.equal(await field('网站语言').count(),0);
     assert.equal(await button('启用连接').isDisabled(),true);
     assert.deepEqual(external,[]);

@@ -1,0 +1,61 @@
+@font-face { font-family: Kalam; src: url('./fonts/kalam-latin.woff2') format('woff2'); font-display: swap; }
+.start-page { min-height: 100dvh; padding: 0 clamp(18px, 5vw, 80px) 42px; }
+.start-page header { padding: 19px 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; }
+.start-page .desk-brand { flex: 1; }
+.start-page header button { border: none; color: var(--muted); background: none; font-weight: 500; }
+.start-content { max-width: 920px; margin: clamp(40px, 9vh, 120px) auto 0;
+  padding: clamp(30px, 4vw, 60px); background: var(--sheet); border: 1px solid var(--line);
+  box-shadow: var(--paper-contact); }
+.welcome-copy h1 { font: 700 clamp(32px, 4.4vw, 52px)/1.35 var(--serif); }
+.welcome-copy h1 span { position: relative; isolation: isolate; }
+.welcome-copy h1 span::before { position: absolute; content: ''; inset: 68% -2% 6%; background: var(--sun); z-index: -1; transform: rotate(-3deg); border-radius: 4px 8px 3px 10px; }
+.welcome-copy p { font-size: 16px; color: var(--muted); margin-top: 12px; line-height: 1.8; }
+.start-options {
+  display: grid; grid-template-columns: 1.2fr 1fr; margin: 32px 0 22px;
+  border-block: 1px solid var(--line);
+}
+.start-options button {
+  display: flex; align-items: center; text-align: left; gap: 20px; padding: 20px 24px;
+  background: transparent; border: none;
+}
+.start-action > svg:first-child { width: 30px; height: 30px; stroke-width: 1.65; color: var(--accent); }
+.start-action > svg:last-child { margin-left: auto; width: 19px; color: var(--muted); }
+.start-options strong { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 650; }
+.start-options small { display: block; margin-top: 7px; font-size: 14px; color: var(--muted); }
+.start-pdf strong { color: var(--accent); }
+.start-options .start-example {
+  grid-area: 1 / 2 / 3 / 3; flex-direction: column; justify-content: center; gap: 0;
+  border-left: 1px solid var(--line); background: #faf8ef; text-align: center;
+}
+.example-sheet { width: 178px; margin: -4px 0 8px; }
+@media (min-width: 721px) {
+  .start-options .start-pdf { border-bottom: 1px solid var(--line); }
+}
+.start-options button:hover, .start-options button:focus-visible { background: var(--accent-soft); }
+.start-options .start-example:hover { background: var(--warn-soft); }
+.local-explainer { font-size: 14px; color: var(--muted); display: flex; gap: 9px; }
+.local-explainer svg { flex: none; margin-top: 2px; }
+.early-link { padding-left: 0; margin-top: 16px; color: var(--accent); }
+.start-list { margin-top: 28px; }
+.start-list button { overflow-wrap: anywhere; width: 100%; justify-content: flex-start; background: white; margin-top: 8px; gap: 12px; }
+.start-list small { margin-left: auto; white-space: nowrap; }
+@media (max-width: 720px) {
+  .start-content { margin-top: 5dvh; padding: 0; border: none; background: transparent; box-shadow: none; }
+  .start-page header { gap: 0; padding-block: 14px; }
+  .start-page .desk-brand { font-size: 20px; min-width: 0; }
+  .start-page .desk-brand:lang(en) { font: 700 15px/1.25 var(--ui-font); letter-spacing: 0; }
+  .start-page .desk-brand:lang(en) img { width: 28px; height: 28px; }
+  .start-page header button { flex: none; white-space: nowrap; padding: 4px; gap: 4px; font-size: 13px; }
+  .welcome-copy h1 { font-size: clamp(26px,7.6vw,36px); }
+  .welcome-copy p { font-size: 14px; }
+  .start-options { display: flex; flex-direction: column; margin-block: 25px 18px; background: var(--sheet); }
+  .start-options .start-camera { order: -1; }
+  .start-options .start-action > svg:first-child { flex: none; }
+  .start-options button { padding: 18px 12px; gap: 14px; }
+  .start-options .start-camera { border-bottom: 1px solid var(--line); }
+  .start-options strong { font-size: 18px; }
+  .start-options small, .local-explainer { font-size: 13px; text-wrap: pretty; }
+  .start-example small { text-wrap: balance; }
+  .start-options .start-example { border-left: none; border-top: 1px solid var(--line); display: grid; grid-template-columns: 28% auto; text-align: left; justify-content: start; column-gap: 14px; }
+  .example-sheet { grid-row: span 2; width: 100%; margin: 0; }
+}

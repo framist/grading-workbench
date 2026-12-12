@@ -175,7 +175,7 @@ export function assistedNew(batch: SourceBatch): Batch {
 export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { draft = false } = {}) {
   need(
     value && value.task && validText(value.task.title, 120) && validText(value.task.prompt, 4000),
-    displaySystemMessage('题名或题干过长。'),
+    displaySystemMessage('作业标题或题目原文过长，请缩短后重试。'),
   );
   need(value.task.reviewGuidance === undefined || validText(value.task.reviewGuidance, 1500),
     displaySystemMessage('批阅要求须在 1500 字以内。'));
@@ -184,9 +184,9 @@ export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { d
       trimmed(value.task.title) &&
         trimmed(value.task.prompt) &&
         !value.task.prompt.startsWith('请录入本次考试的完整英文题干'),
-      displaySystemMessage('请提供真实题名和完整题干，不能把占位提示当题目确认。'),
+      displaySystemMessage('请把示例文字替换为作业标题和题目原文，再确认批阅要求。'),
     );
-  need(value.scoringEnabled === undefined || typeof value.scoringEnabled === 'boolean', displaySystemMessage('批次评分设置无效。'));
+  need(value.scoringEnabled === undefined || typeof value.scoringEnabled === 'boolean', displaySystemMessage('请重新检查这份作业的评分设置。'));
   if (value.scoringEnabled === false && Array.isArray(value.rubric) && !value.rubric.length) return value;
   need(
     Array.isArray(value.rubric) &&
@@ -208,7 +208,7 @@ export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { d
         validText(c.guidance, 350),
       displaySystemMessage('评分维度的名称、分值或说明无效。'),
     );
-  need(value.rubric.reduce((a, c) => a + c.weight, 0) === maxScore, displaySystemMessage('分项满分之和必须等于批次满分。'));
+  need(value.rubric.reduce((a, c) => a + c.weight, 0) === maxScore, displaySystemMessage('分项满分之和必须等于作业满分。'));
   return value;
 }
 export function reviseSetup(b: Batch, value: SetupInput, maxScore = b.maxScore): Batch {
@@ -264,7 +264,7 @@ export function changeMeta(b: Batch, index: number, patch: Partial<Page['aid']>)
 export function markedChange(b: Batch, index: number, patch: Partial<Page>): Batch {
   const p = b.pages[index];
   if (b.setup.scoringEnabled === false && ('score' in patch || 'scoreSpot' in patch))
-    throw new Error(displaySystemMessage('本批次已关闭评分。'));
+    throw new Error(displaySystemMessage('这份作业已关闭评分。'));
   const manualScore = Object.hasOwn(patch, 'score') && patch.score !== p.score;
   if (!manualScore) return changePage(b, index, patch);
   return changePage(b, index, {
@@ -274,7 +274,7 @@ export function markedChange(b: Batch, index: number, patch: Partial<Page>): Bat
 }
 export function basisFor(b: Batch, index: number, attemptId: string): Basis {
   const p = b.pages[index];
-  need(p && b.setup?.confirmed, displaySystemMessage('请先确认任务、评分细则及模板。'));
+  need(p && b.setup?.confirmed, displaySystemMessage('请先确认题目和批阅要求。'));
   return {
     batchId: b.id,
     pageId: p.id,
@@ -344,7 +344,7 @@ export function jobDisplay(batch: Batch, index: number): Job | null {
     j = p?.aid?.job;
   if (!j) return null;
   if (!basisCurrent(batch, j.basis) && !(p.aid.decision?.attemptId === j.basis.attemptId))
-    return { ...j, status: 'stale', error: displaySystemMessage('配置、几何或教师记录已更新，生成新建议后再采用。') };
+    return { ...j, status: 'stale', error: displaySystemMessage('这页有修改，请重新生成建议。') };
   return j;
 }
 function contextDecision(b: Batch, p: Page) {
@@ -352,12 +352,12 @@ function contextDecision(b: Batch, p: Page) {
 }
 export function gateMessage(b: Batch, p: Page, queueActive = false) {
   if (b.setup?.legacy && !b.setup.confirmed) return '';
-  if (!b.setup?.confirmed) return displaySystemMessage('先在「任务与模板」确认本批任务。');
+  if (!b.setup?.confirmed) return displaySystemMessage('请先确认这份作业的批阅要求。');
   const j = jobDisplay(b, p.sourceIndex);
   if (!contextDecision(b, p))
     return queueActive && ['queued', 'running'].includes(j?.status ?? '')
       ? displaySystemMessage('本页建议仍在生成中。可以等候，也可选择保留人工批阅。')
-      : displaySystemMessage('先处理本页建议，或选择人工批阅。');
+      : displaySystemMessage('请先选择批阅方式，再确认本页。');
   return '';
 }
 export function onlyUnreviewed(b: Batch) {
@@ -399,7 +399,7 @@ function applyDecision(
   { reason = '', selections }: ReviewOptions = {},
 ): Batch {
   const p = b.pages[index];
-  need(b.setup?.confirmed, displaySystemMessage('请先确认任务、评分细则及模板。'));
+  need(b.setup?.confirmed, displaySystemMessage('请先确认题目和批阅要求。'));
   need(p?.aid && DISPOSITIONS.includes(status), displaySystemMessage('无法登记本页复核决定。'));
   need(!approved(p, b), displaySystemMessage('本页已确认；先修改教师记录使确认失效，再处理新建议。'));
   if (status === 'manual') {
@@ -437,7 +437,7 @@ function applyDecision(
         !p.aid.transcript &&
         validText(s.transcriptText, 8000) &&
         trimmed(s.transcriptText),
-      displaySystemMessage('没有可采用的新转写，或本页已有教师转写。'),
+      displaySystemMessage('没有可采用的新转写，或本页已有学生作答文字。'),
     );
     patch.aid.transcript = s.transcriptText;
     fields.push('转写');
@@ -565,7 +565,7 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
     result.scoreSpot === null || (result.grade !== null &&
       (remote ? result.taskMatch === 'match' && result.scoreSpot.scale !== undefined : request.kind === 'demo') &&
       validScoreSpot(result.scoreSpot, sc.height/sc.width, result.grade.score)),
-    displaySystemMessage('建议落分位置无效。'),
+    displaySystemMessage('建议的标分位置无效，请在卷面上重新选位置。'),
   );
   if (result.grade !== null) {
     const ids = rubricById(request.setup);
@@ -596,12 +596,12 @@ export function checkStoredAssist(b: Batch) {
       v.revision >= 0 &&
       typeof v.confirmed === 'boolean' &&
       typeof v.legacy === 'boolean',
-    displaySystemMessage('找不到有效的批次模板数据。'),
+    displaySystemMessage('未找到可用的批阅要求，请重新填写。'),
   );
   checkSetup(v, b.maxScore, { draft: !v.confirmed });
   for (const p of b.pages) {
     const aid = p.aid;
-    need(aid && validText(aid.transcript, 8000), displaySystemMessage('教师转写记录格式无效。'));
+    need(aid && validText(aid.transcript, 8000), displaySystemMessage('学生作答文字记录格式无效。'));
     if (aid.decision)
       need(
         DISPOSITIONS.includes(aid.decision.status) &&

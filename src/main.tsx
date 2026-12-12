@@ -16,6 +16,9 @@ import {
   ScanLine,
   Sparkles,
 } from 'lucide-react';
+import { PaperTooltip, PaperTooltipProvider } from './PaperTooltip';
+import { StartPage } from './StartPage';
+import { nextPending, pageWorkflow } from './pageWorkflow.ts';
 import { DeskFrame } from './DeskFrame';
 import { DeskLibrary } from './DeskLibrary';
 import { Notifications } from './Notifications';
@@ -44,7 +47,6 @@ import {
   displayAngle,
   displaySize,
   exportManifest,
-  pageApproval,
   rotatePage,
   sourceTitle,
   setPrivacyMasks,
@@ -61,7 +63,7 @@ import './immersive.css';
 import './immersive-mobile.css';
 import './queue.css';
 import './motion.css';
-import './paper-desk.css';
+import './start.css';
 
 const PhotoImport = lazy(() => import('./PhotoImport').then(module => ({ default: module.PhotoImport })));
 type Dialog =
@@ -70,7 +72,6 @@ type Dialog =
   | 'site-settings'
   | 'connect'
   | 'setup'
-  | 'assist'
   | 'review-pages'
   | 'export'
   | 'manage'
@@ -105,9 +106,14 @@ function App() {
   useEffect(() => { inkHistory.current = []; }, [doc, batch?.instance, index, p?.angle]);
   const file = useRef<HTMLInputElement>(null);
   const [suggestionDrafts] = useState<SuggestionDrafts>(() => new Map());
+  const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
+  const [reviewMode, setReviewMode] = useState<'auto' | 'suggestions' | 'edit'>('auto');
+  const [expanded, setExpanded] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [decisionFooter, setDecisionFooter] = useState<HTMLDivElement | null>(null);
-  const unavailable = desk.blocked ? t('本机保存有冲突，请刷新后重新打开批次。', 'Local changes conflict. Refresh and reopen the batch.') : busy ? displaySystemMessage(busy) : busy;
-  const interact = !unavailable;
+  const unavailable = desk.blocked ? t('作业未保存。请先记下本页修改，再刷新核对。', 'Changes could not be saved. Note your edits before refreshing.') : busy ? displaySystemMessage(busy) : busy;
+  const interact = !unavailable && !confirming;
   const job = batch ? jobDisplay(batch, index) : null,
     n = batch?.pages.filter((v) => approved(v, batch)).length ?? 0;
   const confirmedLabel = t(`${n} 页均已确认`, n === 1 ? '1 page confirmed' : `${n} pages confirmed`);
@@ -119,6 +125,8 @@ function App() {
   const mixedIssues = batch ? batchReviewSummary(batch).mixed.length : 0;
   useEffect(() => {
     setPageReady(false);
+    setReviewMode('auto');
+    setExpanded(false);
     setPaperProof(null);
     setSelection(null);
     setTool('select');
@@ -129,7 +137,10 @@ function App() {
   }, [doc, batch?.instance]);
   function choose(i: number) {
     if (i !== index && batch && i >= 0 && i < batch.pages.length) {
+      if (confirming || busy) return;
       desk.choose(i);
+      setReviewMode('auto');
+      setExpanded(false);
       setPageReady(false);
       setSelection(null);
       setTool('select');
@@ -154,12 +165,22 @@ function App() {
   }
   function nextReview() {
     if (!batch) return;
-    for (let j = 1; j <= batch.pages.length; j++) {
-      const i = (index + j) % batch.pages.length;
-      if (!approved(batch.pages[i], batch)) {
-        choose(i);
-        break;
-      }
+    const next = nextPending(batch, index);
+    if (next !== null) choose(next);
+  }
+  async function confirmPage(advance: boolean) {
+    if (!p || !batch || !interact || !pageReady) return;
+    setConfirming(true);
+    const ok = await desk.confirm(p, !!ai.progress);
+    setConfirming(false);
+    const current = desk.live.current;
+    if (!ok || !current || current.doc !== doc || current.batch.instance !== batch.instance ||
+        !approved(current.batch.pages[index], current.batch)) return;
+    const next = nextPending(current.batch, index);
+    if (next === null) notify(t('所有页面都已确认，可以导出了。', 'All pages confirmed. Ready to export.'));
+    else if (advance) {
+      choose(next);
+      if (pageWorkflow(current.batch, current.batch.pages[next], !!ai.progress).state === 'suggestions') setScreen('review');
     }
   }
   useEffect(() => {
@@ -227,6 +248,8 @@ function App() {
     });
   }
   function editPageComment() {
+    setReviewMode('edit');
+    setPaperToolsOpen(false);
     setSelection(PAGE_COMMENT_ID);
     setTool('select');
     setScreen('review');
@@ -263,10 +286,11 @@ function App() {
   function confirmSetup(v: SetupInput, max: number, requestId?: string) {
     const current = desk.live.current;
     if (!current || current.doc !== doc || current.batch !== batch)
-      throw new Error(t('批次已更新，请重新打开任务与模板。', 'The batch has changed. Reopen Task and template.'));
+      throw new Error(t('作业已更新，请重新打开题目与批阅要求。', 'The assignment has changed. Reopen Task and grading instructions.'));
     const adopted = ai.templates.adopt(current.batch, v, max, requestId);
     if (commit(() => adopted)) {
       ai.stop();
+      if (!afterSetup) showReview('auto');
       if (v.scoringEnabled === false && tool === 'score') setTool('select');
       if (afterSetup && !ai.connected) {
         setAfterConnect('grade');
@@ -285,53 +309,41 @@ function App() {
       setModal('connect');
     } else setModal('review-pages');
   }
-  function openReviewForm() {
+  function showReview(mode: typeof reviewMode) {
+    setReviewMode(mode);
     setScreen('review');
-    requestAnimationFrame(() =>
-      document.getElementById('review-panel')?.scrollIntoView({ block: 'nearest' }),
-    );
+    setExpanded(false);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.review-scroll')?.scrollTo({top:0}));
   }
-  function nextStep() {
-    if (!batch || !p) return null;
-    if (n === batch.pages.length)
-      return { label: t('导出已确认批次', 'Export confirmed batch'), act: startExport };
-    if (!batch.setup.confirmed)
-      return {
-        label: batch.kind === 'upload' ? t('设置任务与模板', 'Set up task and template') : t('查看固定任务草案', 'View sample task draft'),
-        act: () => settings(),
-      };
-    if (ai.progress)
-      return {
-        status: t(`已处理 ${ai.progress.done} / ${ai.progress.total} 页`, `Processed ${ai.progress.done} of ${ai.progress.total} ${ai.progress.total === 1 ? 'page' : 'pages'}`),
-        label: t('查看批阅进度', 'View grading progress'),
-        act: () => setModal('assist'),
-      };
-    if (approved(p, batch))
-      return {
-        label: t('前往待复核页', 'Go to next page for review'),
-        act: nextReview,
-      };
-    if (
-      p.aid.decision?.contextRevision === batch.setup.revision &&
-      (!job || p.aid.decision.attemptId === job.basis.attemptId || job.status === 'stale')
-    )
-      return { label: t('核对本页记录', 'Review this page'), act: openReviewForm };
-    if (job?.status === 'ready' && job.result?.taskMatch && job.result.taskMatch !== 'match') {
-      return {
-        status: job.result.taskMatch === 'mismatch' ? t(`第 ${index + 1} 页与批次任务不匹配`, `Page ${index + 1} does not match the batch task`) : t(`第 ${index + 1} 页的题目待核对`, `Check the task on page ${index + 1}`),
-        label: t('核对本页与批次任务', 'Check page against task'),
-        act: () => setModal('assist'),
-      };
-    }
-    if (job?.status === 'ready' || job?.status === 'failed')
-      return {
-        status: job.status === 'failed' ? t('本页批阅失败', 'Grading failed for this page') : undefined,
-        label: job.status === 'ready' ? t('复核批阅建议', 'Review suggestions') : t('查看失败原因', 'View error details'),
-        act: () => setModal('assist'),
-      };
-    return { label: t('开始 AI 批阅', 'Start AI grading'), act: beginReview };
+  const workflow = batch && p ? pageWorkflow(batch, p, !!ai.progress) : null;
+  const showSuggestions = !!batch?.setup.confirmed && (reviewMode === 'suggestions' ||
+    reviewMode === 'auto' && workflow?.state === 'suggestions');
+  const choosing = workflow?.state === 'start' || workflow?.state === 'problem' || workflow?.state === 'working';
+  const sample = batch?.kind === 'demo';
+  const setupLabel = sample ? t('查看样卷的批阅要求','Check the sample task')
+    : builtIn ? t('查看实卷的批阅要求', 'Check the writing sample’s instructions')
+    : t('填写题目与批阅要求','Set grading instructions');
+  const aiLabel = t('请 AI 先批', 'Grade with AI');
+  function loadSample() {
+    showReview('auto');
+    setTool('select');
+    void ai.run();
   }
-  const step = nextStep();
+  function manual() {
+    if (commit(b => decide(b, index, 'manual', {reason:'教师选择人工批阅'}))) showReview('edit');
+  }
+  function phoneAction() {
+    if (workflow?.state === 'setup') return settings();
+    if (workflow?.state === 'approved') return canExport ? startExport() : nextReview();
+    if (choosing && sample && !ai.progress) return loadSample();
+    showReview('auto');
+  }
+  const phoneLabel = workflow?.state === 'setup' ? setupLabel
+    : workflow?.state === 'approved' ? (canExport ? t('导出作业','Export assignment') : t('下一待批页', 'Next pending page'))
+    : workflow?.state === 'suggestions' ? t('核对本页建议','Check suggestions')
+    : workflow?.state === 'editing' ? t('核对并确认本页','Review this page')
+    : ai.queue?.active ? queueCaption(ai.queue) : sample ? t('载入样例建议','Load sample suggestions')
+    : t('选择批阅方式', 'Choose how to grade');
   const queuePanel = ai.queue && <ReviewQueuePanel queue={ai.queue} parallelism={ai.parallelism}
     onParallelismChange={ai.setParallelism} onStop={ai.stop} onDismiss={ai.dismissQueue} />;
   const creditBalance = ai.source === 'managed' ? ai.credit.balance ?? undefined : undefined;
@@ -352,7 +364,9 @@ function App() {
       onChangeMasks={changeMasks}
       onStart={(pages) => {
         if (!pages.some((page) => page.index === index) && pages.length) choose(pages[0].index);
-        setModal('assist');
+        setModal(null);
+        setTool('select');
+        showReview('auto');
         void ai.run(pages);
       }}
     />
@@ -364,7 +378,7 @@ function App() {
     if (!batch) return;
     setModal(null);
     choose(page.sourceIndex);
-    openReviewForm();
+    showReview('auto');
     requestAnimationFrame(() => {
       const score = document.getElementById('teacher-score');
       const confirm = document.getElementById('confirm-teacher-page');
@@ -388,7 +402,7 @@ function App() {
     setModal(null);
     void desk.operation(t('正在生成 PDF…', 'Generating PDF…'), async () => {
       const current = desk.live.current;
-      if (!current || current.doc !== session.doc) throw new Error(t('批次已切换。', 'The active batch has changed.'));
+      if (!current || current.doc !== session.doc) throw new Error(t('作业已切换。', 'The active assignment has changed.'));
       const saved = (await getSource(current.key))?.batch,
         b = current.batch;
       if (saved?.revision !== b.revision || saved.instance !== b.instance)
@@ -402,21 +416,25 @@ function App() {
   }
   return (
     <>
-      <DeskFrame busy={!!busy} screen={batch || busy ? screen : 'library'} resizable={!!batch && !!doc}>
+      {!session && !busy && <StartPage batches={desk.batches} onOpen={desk.select}
+        onPDF={() => file.current?.click()} onScan={() => setModal('scan')}
+        onSettings={help => { setHelpOpen(help); setModal('site-settings'); }} />}
+      {session && <DeskFrame busy={!!busy} screen={screen} resizable>
         <DeskLibrary
-          current={session?.key ?? null}
+          current={session.key}
           batches={desk.batches}
-          busy={!!busy}
+          busy={!!busy || confirming}
           onOpen={(key) => {
             desk.select(key);
-            if (key === session?.key) setScreen('paper');
+            if (key === session.key) setScreen('paper');
           }}
           onImport={() => setModal('import')}
           onManage={() => setModal('manage')}
-          saveStatus={desk.blocked ? 'conflict' : pending ? 'saving' : session ? 'saved' : null}
+          saveStatus={desk.blocked ? 'conflict' : pending ? 'saving' : 'saved'}
           toolsAvailable={!!batch}
           canEdit={interact}
           onSettings={() => {
+            setHelpOpen(false);
             setAfterConnect(null);
             setModal('site-settings');
           }}
@@ -436,11 +454,11 @@ function App() {
                 nextReview();
                 setScreen('paper');
               }}
-              panelHidden={false}
+              queueActive={!!ai.progress}
             />
           )}
         </DeskLibrary>
-        {session && batch && doc && p && (
+        {batch && doc && p && (
           <>
             <section
               id="desk-paper"
@@ -451,79 +469,13 @@ function App() {
               <header className="stage-head batch-heading">
                 <div className="stage-title">
                   <ScanLine size={18} />
-                  <div>
-                    <h2 title={batch.fileName}>
-                      {displayName}
-                    </h2>
-                  </div>
-                </div>
-                <div className="sheet-controls">
-                  <button
-                    type="button"
-                    className="paper-tool-toggle outline"
-                    aria-label={t('批注工具', 'Annotation tools')}
-                    aria-controls="paper-tools"
-                    aria-expanded={paperToolsOpen}
-                    onClick={() => setPaperToolsOpen((open) => !open)}
-                  >
-                    <PenLine size={15} />
-                    {t('批注', 'Annotate')}
-                  </button>
-                  <button
-                    className="icon-button"
-                    type="button"
-                    aria-label={t('上一页', 'Previous page')}
-                    disabled={index === 0 || !!busy}
-                    onClick={() => choose(index - 1)}
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-                  <span className="sheet-index">
-                    {String(index + 1).padStart(2, '0')} <i>/</i>{' '}
-                    {String(batch.pages.length).padStart(2, '0')}
+                  <h2 title={batch.fileName}>{displayName}</h2>
+                  <span className="sheet-size">
+                    {photoSource
+                      ? t('照片原始比例', 'Original photo proportions')
+                      : `${millimetres(displaySize(p).width)} × ${millimetres(displaySize(p).height)} mm`}
+                    {displayAngle(p) !== 0 && ` · ${displayAngle(p)}°`}
                   </span>
-                  <button
-                    className="icon-button"
-                    type="button"
-                    aria-label={t('下一页', 'Next page')}
-                    disabled={index === batch.pages.length - 1 || !!busy}
-                    onClick={() => choose(index + 1)}
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-                </div>
-              </header>
-              <div id="paper-tools" className="toolbar" role="group" aria-label={t('批注工具', 'Annotation tools')}>
-                <div className="tools-left">
-                  <div className="ink-tools" role="group" aria-label={t('选取批注工具', 'Select an annotation tool')}>
-                    {Object.keys(BASE_TOOLS).map(id => {
-                      const label = toolLabel(id as Tool);
-                      if (id === 'score' && batch.setup.scoringEnabled === false) return null;
-                      const Icon = ICONS[id as Tool];
-                      return (
-                        <button
-                          type="button"
-                          key={id}
-                          className={tool === id ? 'tool active' : 'tool'}
-                          aria-pressed={tool === id}
-                          aria-label={label}
-                          title={id==='select' ? t('选择并拖动纸面批注','Select and drag annotations on the page') : label}
-                          onClick={() => {
-                            if (id === 'comment' && p.marks.some(m => m.kind === 'comment')) {
-                              editPageComment();
-                              return;
-                            }
-                            setTool(id as Tool);
-                            setSelection(null);
-                          }}
-                          disabled={!interact}
-                        >
-                          <Icon size={17} />
-                          <span>{label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
                 <div className="tools-right">
                   <button
@@ -559,8 +511,80 @@ function App() {
                     <Plus size={15} />
                   </button>
                 </div>
+                <div className="sheet-controls">
+                  <button
+                    type="button"
+                    className="paper-tool-toggle outline"
+                    aria-label={t('批注工具', 'Annotation tools')}
+                    aria-controls="paper-tools"
+                    aria-expanded={paperToolsOpen}
+                    onClick={() => setPaperToolsOpen((open) => !open)}
+                  >
+                    <PenLine size={15} />
+                    {tool === 'select' ? t('批注', 'Annotate') : <span className="active-tool">{toolLabel(tool)}</span>}
+                  </button>
+                  <button
+                    className="icon-button"
+                    type="button"
+                    aria-label={t('上一页', 'Previous page')}
+                    disabled={index === 0 || !!busy}
+                    onClick={() => choose(index - 1)}
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <span className="sheet-index">
+                    {String(index + 1).padStart(2, '0')} <i>/</i>{' '}
+                    {String(batch.pages.length).padStart(2, '0')}
+                  </span>
+                  <button
+                    className="icon-button"
+                    type="button"
+                    aria-label={t('下一页', 'Next page')}
+                    disabled={index === batch.pages.length - 1 || !!busy}
+                    onClick={() => choose(index + 1)}
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+              </header>
+              <div id="paper-tools" className="toolbar" role="group" aria-label={t('批注工具', 'Annotation tools')}>
+                <PaperTooltipProvider delayDuration={300}>
+                  <div className="ink-tools" role="group" aria-label={t('选取批注工具', 'Select an annotation tool')}>
+                    {Object.keys(BASE_TOOLS).map(id => {
+                      const label = toolLabel(id as Tool);
+                      if (id === 'score' && batch.setup.scoringEnabled === false) return null;
+                      const Icon = ICONS[id as Tool];
+                      return (
+                        <PaperTooltip key={id} side="top" text={id === 'select' ? t('选择并拖动纸面批注', 'Select and drag annotations on the page') : label}>
+                          <button
+                            type="button"
+                            data-tool={id}
+                            className={tool === id ? 'tool active' : 'tool'}
+                            aria-pressed={tool === id}
+                            aria-label={label}
+                            onClick={() => {
+                              if (id === 'comment' && p.marks.some(m => m.kind === 'comment')) {
+                                editPageComment();
+                                return;
+                              }
+                              setReviewMode('edit');
+                              setTool(id as Tool);
+                              setPaperToolsOpen(false);
+                              setSelection(null);
+                            }}
+                            disabled={!interact}
+                          >
+                            <Icon size={17} />
+                            <span>{label}</span>
+                          </button>
+                        </PaperTooltip>
+                      );
+                    })}
+                  </div>
+                </PaperTooltipProvider>
               </div>
               <Paper
+                previewHost={setPreviewHost}
                 key={session.key + (batch.instance ?? '') + p.id + ':' + p.angle}
                 doc={doc}
                 p={p}
@@ -578,80 +602,95 @@ function App() {
                 onReady={setPageReady}
                 onProof={setPaperProof}
                 onError={(m) => notify(m, true)}
-                disabled={!interact}
+                disabled={!interact || showSuggestions}
               />
-              <div className="stage-foot">
-                <span>
-                  {photoSource
-                    ? t('照片原始比例', 'Original photo proportions')
-                    : `${millimetres(displaySize(p).width)} × ${millimetres(displaySize(p).height)} mm`}
-                  {displayAngle(p) !== 0 && ` · ${displayAngle(p)}°`}
-                </span>
-              </div>
-              {step && (
-                <button
-                  type="button"
-                  className="paper-next primary"
-                  disabled={!interact}
-                  aria-label={ai.queue?.active ? t('查看批阅进度', 'View grading progress') : undefined}
-                  onClick={ai.queue?.active ? () => setModal('assist') : step.act}
-                >
-                  <Sparkles size={16} />
-                  <span className="action-label"><span className="marker-text">{ai.queue?.active ? queueCaption(ai.queue) : step.label}</span></span>
-                  <ArrowRight size={15} />
-                </button>
-              )}
+              <button type="button" className="paper-next primary" aria-label={ai.queue?.active ? t("查看批阅进度", "View progress") : undefined} disabled={!interact} onClick={phoneAction}>
+                <span>{phoneLabel}</span><ArrowRight size={16}/>
+              </button>
             </section>
-            <section id="desk-review" className="desk-review" aria-label={t('AI 助手与教师复核', 'AI assistant and teacher review')}>
-              {!modal && queuePanel}
-              {step && !ai.queue?.active && (
-                <div className="workflow-next">
-                  <div className="desk-assistant-heading assistant-heading">
-                    <Sparkles size={20} aria-hidden="true" />
-                    <h2>{t('AI 助手', 'AI assistant')}</h2>
-                  </div>
-                  {step.status && <span role="status">{step.status}</span>}
-                  {step.act !== openReviewForm && (!batch.setup.confirmed || approved(p, batch)) && (
-                    <button
-                      type="button"
-                      className="primary next-step"
-                      disabled={!interact}
-                      onClick={step.act}
-                    >
-                      <span className="action-label"><span className="marker-text">{step.label}</span></span>
-                      <ArrowRight size={16} />
-                    </button>
-                  )}
-                  {batch.setup.confirmed && <button type="button" className="primary next-step" disabled={!interact || !!ai.progress} onClick={beginReview}>
-                    <span className="action-label"><span className="marker-text">{t('开始 AI 批阅', 'Start AI grading')}</span></span><ArrowRight size={16} />
-                  </button>}
-                </div>
-              )}
-              <Review
-                placements={pageReady && paperProof?.page === p && paperProof.doc === doc &&
-                  paperProof.scoringEnabled === (batch.setup.scoringEnabled !== false) ? paperProof.placements : null}
-                key={session.key + (batch.instance ?? '') + p.id}
-                p={p}
-                batch={batch}
-                selected={selection}
-                onSelect={setSelection}
-                change={change}
-                onAssistant={() => setModal('assist')}
-                job={job}
-                queueActive={!!ai.progress}
-                ready={pageReady}
-                unavailable={unavailable}
-                onSetup={() => settings()}
-                onApprove={() => commit((b) => {
-                  const blocker = gateMessage(b, b.pages[index], !!ai.progress);
-                  if (blocker) throw new Error(blocker);
-                  return pageApproval(b, index);
-                })}
-                onReopen={() => change({ checked: false })}
-                next={nextReview}
-                interact={interact}
-                panelHidden={false}
-              />
+            <section id="desk-review" className="desk-review" data-suggestions={showSuggestions}
+              data-expanded={expanded} aria-label={t('批阅本页', 'Grade this page')}>
+              <header className="page-heading">
+                <h2>{t(`第 ${index + 1} 页`, `Page ${index + 1}`)}</h2>
+                <span className="status-pill" data-state={workflow?.state}>{workflow?.label}</span>
+                {showSuggestions && <button className="tiny expand-sheet" aria-expanded={expanded}
+                  onClick={() => setExpanded(!expanded)}>{expanded ? t('查看卷面', 'Show paper') : t('展开', 'Expand')}</button>}
+              </header>
+              <div className="review-scroll" key={p.id + (showSuggestions ? ':suggest' : ':edit')}>
+                {queuePanel}
+                {workflow?.state === 'setup' && <div className="workflow-next">
+                  <h3>{t('先看看这次作业的要求', 'Start with the assignment')}</h3>
+                  <p>{sample ? t('题目和评分标准已备好。确认后就可以免费试批。','The prompt and rubric are ready. Confirm them to try a free sample.')
+                    : t('同一份作业共用一个题目。可以打分，也可以只写批注。','Use one prompt for these pages. Give scores or just add comments.')}</p>
+                  <button className="primary next-step" disabled={!interact} onClick={() => settings()}>{setupLabel}<ArrowRight size={16}/></button>
+                </div>}
+                {!showSuggestions && batch.setup.confirmed && <div className={choosing ? 'workflow-next' : 'more-actions'}>
+                  {workflow?.state === 'problem' && <p role="status" className="modal-warn">{displaySystemMessage(job?.error || t('批阅未完成，可以重新选页或自己批。','Grading did not finish. Choose pages again or grade by hand.'))}</p>}
+                  {choosing && sample && !ai.progress && <button className="primary next-step" onClick={loadSample} disabled={!interact}>
+                    <Sparkles size={16}/>{t('载入样例建议','Load sample suggestions')}</button>}
+                  {!ai.progress && <button className={choosing && !sample ? 'primary next-step' : 'subtle'} disabled={!interact} onClick={beginReview}>
+                    <Sparkles size={16}/>{aiLabel}</button>}
+                  {choosing && <button className="outline" disabled={!interact} onClick={manual}><PenLine size={16}/>{t('我自己批','Grade by hand')}</button>}
+                  {ai.progress && !ai.queue && <p role="status">{t('正在读取样例建议…','Loading example suggestions…')}</p>}
+                  {workflow?.state === 'suggestions' && <button className="primary" onClick={() => showReview('suggestions')}>{t('核对建议','Check suggestions')}</button>}
+                </div>}
+                {showSuggestions ? <>
+                  <SuggestionPanel
+                    footer={decisionFooter}
+                    previewHost={previewHost}
+                    onLocate={() => setExpanded(false)}
+                    drafts={suggestionDrafts}
+                    hasOnlineQueue={!!ai.queue}
+                    doc={doc}
+                    batch={batch}
+                    p={p}
+                    job={job}
+                    queue={ai.progress}
+                    onRun={() => void ai.run()}
+                    onStop={ai.stop}
+                    onDecide={(status, options, selectedMark) => {
+                      const saved = commit(b => decide(b, index, status, options));
+                      if (saved) {
+                        setSelection(selectedMark);
+                        showReview('edit');
+                        if (selectedMark) requestAnimationFrame(() => {
+                          document.querySelector('.mark-active')?.scrollIntoView({block: 'nearest'});
+                        });
+                      }
+                      return saved;
+                    }}
+                    onAdoptAll={() => { adoptAllSuggestions(); showReview('auto'); }}
+                    onPrev={() => choose(index - 1)}
+                    onNext={() => choose(index + 1)}
+                  />
+
+                  <button className="tiny" onClick={() => showReview('edit')}>{t('返回我的批阅', 'Back to my review')}</button>
+                  <button className="tiny" disabled={!interact || !!ai.progress} onClick={beginReview}>{aiLabel}</button>
+                </> : (
+                  <Review
+                    placements={pageReady && paperProof?.page === p && paperProof.doc === doc &&
+                      paperProof.scoringEnabled === (batch.setup.scoringEnabled !== false) ? paperProof.placements : null}
+                    key={session.key + (batch.instance ?? '') + p.id}
+                    p={p}
+                    batch={batch}
+                    selected={selection}
+                    onSelect={setSelection}
+                    change={change}
+                    onAssistant={() => showReview('suggestions')}
+                    job={job}
+                    queueActive={!!ai.progress}
+                    ready={pageReady}
+                    unavailable={unavailable}
+                    onApprove={advance => void confirmPage(advance)}
+                    onExport={startExport}
+                    onReopen={() => change({ checked: false })}
+                    next={nextReview}
+                    interact={interact}
+                  />
+                )}
+                <RunHistory batch={batch} index={index} active={!!ai.progress} />
+              </div>
+              <div className="decision-footer" ref={setDecisionFooter}/>
             </section>
             <MobileDeskNav
               screen={screen}
@@ -661,7 +700,7 @@ function App() {
             />
           </>
         )}
-      </DeskFrame>
+      </DeskFrame>}
       <input
         className="visually-hidden"
         type="file"
@@ -676,7 +715,7 @@ function App() {
         }}
       />
       {!modal && <QueueAnnouncement queue={ai.queue} />}
-      {modal === 'import' && <Modal name={t('上传新批次', 'Upload batch')} onClose={() => setModal(null)}>
+      {modal === 'import' && <Modal name={t('导入作业', 'Import assignment')} onClose={() => setModal(null)}>
         <footer className="assist-actions">
           <button className="outline" onClick={() => file.current?.click()}><FileText size={16}/> {t('选择 PDF', 'Choose PDF')}</button>
           <button className="primary" onClick={() => setModal('scan')}><ScanLine size={16}/> {t('拍照扫描', 'Scan with camera')}</button>
@@ -691,12 +730,12 @@ function App() {
         dismiss={id => desk.setNotice(current => current?.id === id ? null : current)} />
       {modal === 'manage' && session && batch && (
         <Modal
-          name={builtin(session.key) ? t('重置内置工作副本', 'Reset built-in working copy') : t('删除本机批次', 'Delete local batch')}
+          name={builtin(session.key) ? t('重置样卷', 'Reset sample') : t('删除本机作业', 'Delete local assignment')}
           onClose={() => setModal(null)}
         >
           <p>
             {t(`将清除「${builtIn ? displayName : batch.fileName}」在本浏览器的分数、批注和模型记录。`, `This clears the scores, annotations and model runs for “${builtIn ? displayName : batch.fileName}” in this browser.`)}
-            {builtin(session.key) ? t('重新打开时将从内置原稿开始。', 'Reopening the batch starts from the built-in original.') : t('本机原文件保留。', 'The original file on your device will be kept.')}
+            {builtin(session.key) ? t('重新打开时将从内置原稿开始。', 'Reopening the assignment starts from the built-in original.') : t('本机原文件保留。', 'The original file on your device will be kept.')}
           </p>
           <footer className="assist-actions">
             <button autoFocus className="outline" onClick={() => setModal(null)}>
@@ -709,13 +748,14 @@ function App() {
                 desk.remove(session.key);
               }}
             >
-              {builtin(session.key) ? t('确认重置工作副本', 'Reset working copy') : t('确认删除批次', 'Delete batch')}
+              {builtin(session.key) ? t('确认重置样卷', 'Reset sample') : t('确认删除作业', 'Delete assignment')}
             </button>
           </footer>
         </Modal>
       )}
       {modal === 'site-settings' && (
         <SiteSettings
+          helpOpen={helpOpen}
           config={ai.preferencesReady ? ai.config.current : undefined}
           credit={ai.credit}
           queueActive={!!ai.queue?.active}
@@ -739,7 +779,7 @@ function App() {
       )}
       {modal === 'connect' && (
         <Modal
-          name={t('配置 AI 助手', 'Configure AI assistant')}
+          name={t('设置 AI 连接', 'Set up AI access')}
           onClose={() => setModal(afterConnect === 'template' ? 'setup' : null)}
         >
           <ConnectionPanel
@@ -763,7 +803,7 @@ function App() {
         </Modal>
       )}
       {(modal === 'setup' || (modal === 'connect' && afterConnect === 'template')) && batch && doc && (
-        <Modal name={t('任务与模板', 'Task and template')} wide onClose={() => setModal(null)}>
+        <Modal name={t('题目与批阅要求', 'Task and grading instructions')} wide onClose={() => setModal(null)}>
           <TemplatePanel
             key={batch.instance ?? doc.id}
             batch={batch}
@@ -782,7 +822,7 @@ function App() {
             }}
             onChangeMasks={changeMasks}
             onGenerate={(source, i, signal) => {
-              if (ai.progress) throw new Error(t('当前批阅仍在进行，请等候完成或在 AI 助手中停止本轮。', 'Grading is in progress. Wait for it to finish or stop the run in the AI assistant.'));
+              if (ai.progress) throw new Error(t('AI 正在批阅。请等待完成，或在「批阅进度」中点「停止批阅」。', 'AI grading is in progress. Wait for it to finish or select Stop grading in Grading progress.'));
               return ai.templates.generate(source, i, signal);
             }}
             onConfirm={confirmSetup}
@@ -791,43 +831,13 @@ function App() {
           <TemplateHistory batch={batch} />
         </Modal>
       )}
-      {(modal === 'assist' || modal === 'review-pages') && batch && doc && p && (
-        <Modal name={t('AI 助手', 'AI assistant')} wide footerRef={modal === 'assist' ? setDecisionFooter : undefined} onClose={() => setModal(null)}>
-          {modal === 'review-pages' ? reviewRequest || <>
-            {ai.source === 'managed' && ai.credit.status === 'available' && <p role="status">
-              {t('请用卡密登录后再批阅。', 'Sign in with an access code to grade using site credits.')}
-            </p>}
-            <button className="primary" onClick={beginReview}>{t('配置 AI 助手', 'Configure AI assistant')}</button>
-          </> : <>
-            <QueueAnnouncement queue={ai.queue} />
-            {queuePanel}
-            <SuggestionPanel
-              footer={decisionFooter}
-              drafts={suggestionDrafts}
-              hasOnlineQueue={!!ai.queue}
-              doc={doc}
-              batch={batch}
-              p={p}
-              job={job}
-              queue={ai.progress}
-              onRun={() => void ai.run()}
-              onStop={ai.stop}
-              onDecide={(status, options) => commit(b => decide(b, index, status, options))}
-              onAdoptAll={adoptAllSuggestions}
-              onPrev={() => choose(index - 1)}
-              onNext={() => choose(index + 1)}
-              onClose={() => {
-                setModal(null);
-                setScreen('review');
-              }}
-              onSetup={() => settings()}
-            />
-            <RunHistory batch={batch} index={index} active={!!ai.progress} />
-          </>}
+      {modal === 'review-pages' && batch && doc && p && (
+        <Modal name={t('选择要批阅的页', 'Choose pages to grade')} wide onClose={() => setModal(null)}>
+          {reviewRequest || <button className="primary" onClick={beginReview}>{t('设置 AI 连接', 'Set up AI access')}</button>}
         </Modal>
       )}
       {modal === 'export' && batch && (
-        <Modal name={t('导出批次', 'Export batch')} onClose={() => setModal(null)}>
+        <Modal name={t('导出作业', 'Export assignment')} onClose={() => setModal(null)}>
           {exportTodo.length > 0 ? (
             <div>
               <p className="modal-warn action-hint" id="export-help"><span className="marker-text">{t(`导出前还有 ${exportTodo.length} 页待确认。`, `${exportTodo.length} ${exportTodo.length === 1 ? "page still needs" : "pages still need"} confirmation before export.`)}</span></p>
@@ -841,16 +851,16 @@ function App() {
             </p>
           )}
           {exportTodo.length === 0 && (unavailable || pending > 0) &&
-            <p id="export-help" className="action-hint" role="status"><span className="marker-text">{unavailable || t('正在保存本批复核记录，保存完成后可下载。', 'Saving reviews. Downloads will be ready when the save finishes.')}</span></p>}
+            <p id="export-help" className="action-hint" role="status"><span className="marker-text">{unavailable || t('正在保存批阅记录，保存完成后即可下载。', 'Saving reviews. Downloads will be ready when the save finishes.')}</span></p>}
           <div className="export-option">
             <FileText size={22} />
             <div>
-              <strong>{t('带批注的扫描件', 'Annotated scans')}</strong>
+              <strong>{t('保存带批注的试卷', 'Save marked pages')}</strong>
               <small>{t('原卷和批注合并为一个 PDF。', 'Original pages and annotations in one PDF.')}</small>
             </div>
             <button
               type="button"
-              className="outline"
+              className="primary"
               disabled={!canExport}
               onClick={() => savePDF('annotated')}
             >
@@ -860,16 +870,16 @@ function App() {
           <div className="export-option">
             <Layers3 size={22} />
             <div>
-              <strong>{t('红色套印层', 'Ink overlay')}</strong>
+              <strong>{t('把红笔印回原卷', 'Print ink on the original')}</strong>
               <small>{t('透明 PDF，用于在原卷上打印红笔。', 'A transparent PDF for printing marks onto the original pages.')}</small>
             </div>
             <button
               type="button"
-              className="primary"
+              className="outline"
               disabled={!canExport}
               onClick={() => savePDF('red')}
             >
-              {t('下载套印', 'Download overlay')}
+              {t('仅导出红笔', 'Download ink only')}
             </button>
           </div>
           {photoSource && (
@@ -881,9 +891,9 @@ function App() {
             </p>
           )}
           {!!mixedIssues && (
-            <p className="modal-warn">{t('本批纸型或方向不一，套印时请分组打印。', 'Group pages by paper size and orientation when overprinting.')}</p>
+            <p className="modal-warn">{t('各页的纸张尺寸或方向不同，套印时请分组打印。', 'Group pages by paper size and orientation when overprinting.')}</p>
           )}
-          {missingScoreSpot && <p>{t('部分分数尚未指定落分位置，导出的卷面将省略这些分数。', 'Scores without a position on the page will be omitted from the PDF.')}</p>}
+          {missingScoreSpot && <p>{t('有些分数尚未标在卷面上，导出时不会显示。要显示分数，请用「标分」在相应页面点选位置。', 'Some scores have no position and will be left out of the PDF. Use Place score on each page to include them.')}</p>}
           {!photoSource && p?.meta.printSafe && (
             <details className="calibration-note">
               <summary>{t('套印校准', 'Overprint calibration')}</summary>

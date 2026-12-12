@@ -1,3 +1,4 @@
+import { showTranscript, showSuggestions, showEditor } from './desk-layout.mjs';
 import assert from 'node:assert/strict';
 import {activateByKeyboard,activeBatch,inspectDesk,switchScreen} from './desk-layout.mjs';
 import { createHash } from 'node:crypto';
@@ -9,6 +10,7 @@ import {practiceScoreField, canvasScoreInk, pdfScoreInk, assertFitsScoreField} f
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const field = (page, name) => page.getByLabel(name, { exact: true });
 async function close(page) {
+  if (!await page.getByRole('dialog').count()) return showEditor(page);
   const dialog = page.getByRole('dialog');
   await button(dialog, '关闭').click();
   await dialog.waitFor({state:'hidden'});
@@ -16,7 +18,7 @@ async function close(page) {
 const draftFormat = 'batch_template_draft';
 const gradeFormat = 'essay_review';
 const mockKey = 'offline-test-credential';
-const scorePosition = page => page.getByRole('checkbox', {name:'采用建议的纸面落分位置',exact:true});
+const scorePosition = page => page.getByRole('checkbox', {name:'把分数标在建议位置',exact:true});
 const materials = 'A Place to Learn. Continue the story using the two printed paragraph starters. Full score: 25 points.';
 const draft = {
   title: 'A Place to Learn',
@@ -195,7 +197,7 @@ async function mockTransport(ctx, origin, {singlePass = true} = {}) {
 
 async function upload(page, title, bytes, method = 'click') {
   const chooser = page.waitForEvent('filechooser');
-  const importer = button(page, '上传新批次');
+  const importer = button(page, '导入作业');
   if (method === 'keyboard') await activateByKeyboard(page, importer);
   else if (method === 'tap') await importer.tap();
   else await importer.click();
@@ -251,10 +253,11 @@ async function waitForVisiblePageThumbnails(page) {
   });
 }
 async function configure(page, model, testConnection = false, entry = page, effort, speed) {
-  const configureButton = button(entry, entry === page ? '网站设置' : '配置 AI 助手');
+  const configureButton = button(entry, entry === page ? '设置' : '设置 AI 连接');
   await configureButton.click();
-  await field(page, '个人项目 Key').fill(mockKey);
-  await field(page,'在此浏览器记住 Key').uncheck();
+  await page.locator('.advanced-settings > summary').click();
+  await field(page, 'Api Key').fill(mockKey);
+  await field(page,'在此浏览器记住 Api Key').uncheck();
   await field(page, 'OpenAI 模型 ID').fill(model);
   if (effort) await field(page, '推理强度').selectOption(effort);
   if (speed) await field(page, '服务速度').selectOption(speed);
@@ -271,9 +274,9 @@ async function configure(page, model, testConnection = false, entry = page, effo
   await button(page, '启用连接').click();
 }
 
-const draftSend = (page) => button(page, '起草任务模板');
+const draftSend = (page) => button(page, '发送并起草');
 async function openDraftPreview(page) {
-  const open = button(page, '查看起草材料');
+  const open = button(page, '让 AI 帮我填写');
   if (await open.isVisible()) await open.click();
   await draftSend(page).waitFor();
   assert.equal(await page.getByRole('checkbox', {name:/同意发送给 OpenAI/}).count(), 0);
@@ -349,20 +352,20 @@ async function verifyWrongTaskOnTwoPages(page, transport, model) {
   const title = 'Confirmed rules for both pages';
   await upload(page, 'Two garden pages', await practicePages([1,2]));
   await configure(page, model);
-  await button(page, '设置任务与模板').click();
+  await button(page, '填写题目与批阅要求').click();
   await openDraftPreview(page);
   await sendDraft(page, transport, {model, result:draft});
-  await button(page, '将草案放入审阅区').click();
-  await field(page, '题名').fill(title);
+  await button(page, '使用这份草案').click();
+  await field(page, '作业标题').fill(title);
   await field(page, '批阅重点与例外').fill('Keep the printed opening unchanged in both paragraphs.');
   await field(page, '维度 2 说明').fill('Evaluate only the student contribution.');
-  await button(page, '确认任务、细则与模板').click();
+  await button(page, '确认批阅要求').click();
   const setup = (await batchData(page, file)).setup;
   assert.equal(setup.confirmed, true);
   await page.reload();
   await activeBatch(page, title);
   await configure(page, model);
-  await button(page, '开始 AI 批阅').click();
+  await button(page, '请 AI 先批').click();
   const strip = page.getByRole('group', {name:'批阅页码',exact:true});
   await button(page,'全部待处理页').click();
   assert.equal(await strip.getByRole('checkbox', {name:'选择第 2 页',exact:true}).isChecked(), true);
@@ -379,7 +382,7 @@ async function verifyWrongTaskOnTwoPages(page, transport, model) {
     transport.expect({format:gradeFormat, model, image:src, setup, result});
   }
   assert.notEqual(jpegHash(images[0]), jpegHash(images[1]));
-  await page.getByRole('slider', {name:/并行页数/}).press('Home');
+  await page.getByRole('slider', {name:/同时批阅的页数/}).press('Home');
   await button(page, '批阅 2 页').click();
   await page.getByText(evidence[0], {exact:true}).first().waitFor();
   await button(page, '下页').click();
@@ -456,12 +459,12 @@ async function verifyLegacyHistory(page, batch, transport, model, originalHash) 
   await page.reload();
   await page.locator('.catalog-open').filter({hasText:batch.setup.task.title}).click();
   await activeBatch(page, batch.setup.task.title);
-  await button(page, '任务与模板').click();
+  await button(page, '题目与批阅要求').click();
   await page.getByText('模板起草记录 · 1 轮', {exact:true}).click();
   await page.getByText(/第 1 轮 · .*教师已采纳/).click();
   await page.getByText(/第 1 页题干裁片/).waitFor();
   await close(page);
-  await button(page,/^(处理本页|查看本页建议)$/).click();
+  await showSuggestions(page);
   await page.getByText('模型批阅记录 · 1 轮', {exact:true}).click();
   await page.getByText(/第 1 轮 · .*已返回/).click();
   await page.getByText('任务版本与发送记录', {exact:true}).click();
@@ -478,7 +481,7 @@ async function verifyLegacyHistory(page, batch, transport, model, originalHash) 
   // The older confirmed task is usable for a new whole-page request without a new draft.
   await button(page, '重新打开').click();
   await configure(page, model);
-  await button(page, '开始 AI 批阅').click();
+  await button(page, '请 AI 先批').click();
   const image = page.getByRole('dialog').getByAltText('将发送的整页 JPEG');
   await image.evaluate(el => el.decode());
   const source = await image.getAttribute('src');
@@ -486,7 +489,7 @@ async function verifyLegacyHistory(page, batch, transport, model, originalHash) 
   const request = transport.expect({format:gradeFormat, model, image:source, setup:restored.setup});
   await button(page, '批阅 1 页').click();
   await request.arrived;
-  await field(page, '建议转写').waitFor();
+  await showTranscript(page);
   const revisited = await batchData(page, batch.fileName);
   const latest = revisited.runs.at(-1);
   assert.equal(revisited.templateRuns.length, 1);
@@ -510,8 +513,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
   const name = 'synthetic-fixture-work', fileName = name + '.pdf';
   const model = 'gpt-6.2-sol';
   try {
-    await page.goto(root);
-    await button(page, '查看固定任务草案').waitFor();
+    await page.goto(root); await page.locator(".start-example").click();
+    await button(page, '查看样卷的批阅要求').waitFor();
     await page.locator('.paper canvas').first().waitFor();
     await page.locator('.paper-loading').waitFor({state: 'detached'});
     layouts.push(await inspectDesk(page, false));
@@ -522,12 +525,12 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       const style = getComputedStyle(el);
       return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
     }), 'Keyboard focus must have a visible outline');
-    await button(page, '查看固定任务草案').click();
-    await page.getByText('固定草案', {exact: true}).first().waitFor();
+    await button(page, '查看样卷的批阅要求').click();
+    await page.getByText('样卷要求', {exact: true}).first().waitFor();
     await close(page);
-    await page.locator('.catalog-open').filter({hasText:'早期实卷案例'}).click();
-    await button(page, '查看固定任务草案').click();
-    await page.getByText('固定草案', {exact:true}).first().waitFor();
+    await page.locator('.catalog-open').filter({hasText:'实卷案例'}).click();
+    await button(page, '查看实卷的批阅要求').click();
+    await page.getByText('样卷要求', {exact:true}).first().waitFor();
     await close(page);
     assert.deepEqual(transport.audit, []);
     assert.deepEqual(transport.metadata, []);
@@ -536,11 +539,11 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     assert.equal(transport.audit.length, 0);
 
     await upload(page, name, await practicePages([1]));
-    await button(page, '设置任务与模板').click();
+    await button(page, '填写题目与批阅要求').click();
     assert.equal(await button(page, '调整题干区').count(), 0);
     assert.equal(await button(page, '调整答题区').count(), 0);
     const teacherTitle = 'Teacher-owned draft';
-    await field(page, '题名').fill(teacherTitle);
+    await field(page, '作业标题').fill(teacherTitle);
     await openDraftPreview(page);
     assert.equal(transport.audit.length, 0);
     // Preview and edit locally before sending the approved reference page.
@@ -551,21 +554,21 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await page.getByRole('region',{name:'模板来源'}).screenshot({path:resolve(output,'template-masked-reference.png')});
     await sendDraft(page, transport, {model, text: materials, result: draft, doubleClick:true});
     assert.equal(transport.audit[0].imageSHA256, jpegHash(referencePreview.masked));
-    const importCandidate = button(page, '将草案放入审阅区');
+    const importCandidate = button(page, '使用这份草案');
     await importCandidate.waitFor();
-    assert.equal(await field(page, '题名').inputValue(), teacherTitle);
+    assert.equal(await field(page, '作业标题').inputValue(), teacherTitle);
     assert.notEqual((await batchData(page, fileName)).setup.task.title, draft.title);
     await importCandidate.click();
-    await field(page, '完整题干').waitFor();
-    assert.equal(await field(page, '完整题干').inputValue(), draft.prompt);
-    assert.equal(await field(page, '批次满分').inputValue(), '25');
-    await field(page, '题名').fill('Teacher-approved garden');
+    await field(page, '题目原文').waitFor();
+    assert.equal(await field(page, '题目原文').inputValue(), draft.prompt);
+    assert.equal(await field(page, '作业满分').inputValue(), '25');
+    await field(page, '作业标题').fill('Teacher-approved garden');
     assert.equal(await field(page, '批阅重点与例外').inputValue(), draft.reviewGuidance);
     await field(page, '批阅重点与例外').fill('只评学生续写；给定段首的措辞保持原样。');
     await field(page, '维度 1 说明').fill('教师确认的任务要求：保留两段给定首句。');
-    await button(page, '确认任务、细则与模板').click();
+    await button(page, '确认批阅要求').click();
     const confirmed = (await batchData(page, fileName)).setup;
-    await button(page, '开始 AI 批阅').click();
+    await button(page, '请 AI 先批').click();
     const answer = page.getByAltText('将发送的整页 JPEG');
     await answer.waitFor();
     await answer.evaluate((el) => el.decode());
@@ -576,7 +579,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await close(page);
     assert.equal(transport.audit.length, 1);
     // Reopen the dedicated preview; dismissing it must not dispatch the request.
-    await button(page, '开始 AI 批阅').click();
+    await button(page, '请 AI 先批').click();
     await answer.waitFor();
     assert.equal(await answer.getAttribute('src') === approvedAnswer, true);
     const singleStrip = page.getByRole('group', {name:'批阅页码',exact:true});
@@ -596,15 +599,15 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await gradeSend.click({trial:true});
     await gradeSend.evaluate(button => { button.click(); button.click(); });
     await pending.arrived;
-    await field(page, '建议转写').waitFor();
+    await showTranscript(page);
     // The template and the later review share this page’s saved mask.
     assert.equal(transport.audit[0].imageSHA256, jpegHash(referencePreview.masked));
     assert.equal(transport.audit[1].imageSHA256, jpegHash(approvedAnswer));
     assert.deepEqual(transport.audit.map((r) => r.format), [draftFormat, gradeFormat]);
     assert.deepEqual(await page.locator('.rubric-evidence strong').allTextContents(), ['内容 · 14 / 15','表达 · 9 / 10']);
-    const markPreview = page.locator('canvas[aria-label="原位批注预览"]');
+    const markPreview = page.locator('canvas[aria-label="卷面批注预览"]');
     await markPreview.waitFor();
-    await button(page,'采用所选项').click({trial:true});
+    await button(page,'采用所选建议').click({trial:true});
     const fullHeight = await markPreview.evaluate((el) => el.height);
     assert.equal(await scorePosition(page).isChecked(), true);
     const offered = await batchData(page, fileName);
@@ -614,15 +617,13 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     const suggestedPoint = offered.runs.at(-1).result.scoreSpot;
     assert.ok(suggestedPoint && suggestedPoint.x > practiceScoreField.left && suggestedPoint.x < practiceScoreField.right);
     assert.ok(suggestedPoint.y > practiceScoreField.top && suggestedPoint.y < practiceScoreField.bottom);
-    await field(page,'采用分数值').fill('22.5');
-    await button(page,'采用所选项').click({trial:true});
+    await field(page,'要采用的分数').fill('22.5');
+    await button(page,'采用所选建议').click({trial:true});
     const previewScore = await canvasScoreInk(markPreview);
     assertFitsScoreField(previewScore,'AI preview');
-    await page.getByRole('combobox', {name:/预览批注位置/}).selectOption({index: 1});
-    await page.waitForFunction((height) => {
-      const canvas = document.querySelector('canvas[aria-label="原位批注预览"]');
-      return canvas && canvas.height > 0 && canvas.height < height;
-    }, fullHeight);
+    await page.locator('.locate-mark').first().click();
+    await page.locator('.proposal-location').waitFor();
+    assert.equal(await markPreview.evaluate(canvas => canvas.height),fullHeight);
     assert.equal((await batchData(page, fileName)).pages[0].marks.length, 0);
     const choices = page.locator('.annotation-option');
     assert.equal(await choices.count(), 2);
@@ -631,7 +632,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     assert.equal(await optional.isChecked(), true);
     await page.locator('.suggestion-pane').screenshot({path:resolve(output,'suggestions-preselected.png')});
     await optional.uncheck();
-    await button(page, '采用所选项').click();
+    await button(page, '采用所选建议').click();
     await close(page);
     assert.equal(await field(page, '本页得分').inputValue(), '22.5');
     const acceptedPage = (await batchData(page, fileName)).pages[0];
@@ -641,8 +642,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     const screenScore = await canvasScoreInk(page.locator('canvas.paper-ink'));
     assertFitsScoreField(screenScore,'Adopted paper');
     assert.equal(await page.getByLabel(/已核对页码与正向/).count(), 0);
-    await page.getByRole('button', {name: '确认本页', exact:true}).last().click();
-    await button(page, '导出已确认批次').click();
+    await page.getByRole('button', {name: /^(仅确认本页|确认本页)$/}).last().click();
+    await button(page, '导出整份作业').click();
     const download = page.waitForEvent('download');
     await button(page, '下载 PDF').click();
     const downloaded = await download;
@@ -684,7 +685,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       assert.equal(run.usage.estimate.nanoUSD, 213300);
       assert.equal(run.usage.estimate.tier, 'Standard');
     }
-    await button(page, /^(处理本页|查看本页建议)$/).click();
+    await showSuggestions(page);
     await page.getByText('模型批阅记录 · 1 轮', {exact:true}).click();
     await page.getByText(/第 1 轮 · gpt-6.2-sol · 已返回 · \$0\.0002133/).click();
     await page.getByText(/\$0\.0002133 · gpt-6.2-sol · Standard/).waitFor();
@@ -706,12 +707,12 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     assert.equal(JSON.stringify(approved).includes(mockKey), false);
     await configure(page, model);
     // Drafting is reversible even when a previously saved teacher task and grade are present.
-    await button(page, '任务与模板').click();
+    await button(page, '题目与批阅要求').click();
     await openDraftPreview(page);
     await sendDraft(page, transport, {model, text: materials, image: false, result: draft});
     await importCandidate.waitFor();
-    await button(page, '保留原任务').click();
-    assert.equal(await field(page, '题名').inputValue(), 'Teacher-approved garden');
+    await button(page, '保留原来的要求').click();
+    assert.equal(await field(page, '作业标题').inputValue(), 'Teacher-approved garden');
     await close(page);
     const preserved = await batchData(page, fileName);
     assert.equal(preserved.setup.task.title, 'Teacher-approved garden');
@@ -721,26 +722,26 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     // A missing task, teacher-only prompt and failed request must leave the batch unconfirmed.
     const second = 'appendix-file';
     await upload(page, second, await practicePages([4,0,1]));
-    await button(page, '设置任务与模板').click();
+    await button(page, '填写题目与批阅要求').click();
     const source = field(page, '来源页');
-    await source.press('Home');
     await openDraftPreview(page);
+    await source.press('Home');
     await sendDraft(page, transport, {model, text: '原题待核', image: false, result: missing});
     await page.getByText(/题干待补/).first().waitFor();
     assert.equal((await batchData(page, second + '.pdf')).setup.confirmed, false);
     await close(page);
-    await button(page, '设置任务与模板').click();
+    await button(page, '填写题目与批阅要求').click();
+    await openDraftPreview(page);
     await source.press('Home');
     await source.press('ArrowRight');
-    await openDraftPreview(page);
     await sendDraft(page, transport, {model, text: 'Index page', status: 429});
     await page.getByText(/限流|频率|稍后重试|频繁/).first().waitFor();
     assert.equal(await page.getByRole('dialog').innerText().then((s) => s.includes(mockKey)), false);
     assert.equal(await importCandidate.isVisible(), false);
     await close(page);
-    await button(page, '设置任务与模板').click();
-    await source.press('End');
+    await button(page, '填写题目与批阅要求').click();
     await openDraftPreview(page);
+    await source.press('End');
     pending = await sendDraft(page, transport, {model, text: materials, result: draft, delay: true});
     const started = (await batchData(page, second + '.pdf')).templateRuns.at(-1);
     assert.ok(started.id && started.cropHash && started.inputHash);
@@ -753,16 +754,16 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await close(page);
 
     for (const action of ['batch', 'model']) {
-      await button(page, '设置任务与模板').click();
-      await source.press('End');
+      await button(page, '填写题目与批阅要求').click();
       await openDraftPreview(page);
+      await source.press('End');
       pending = await sendDraft(page, transport, {model, text: materials, result: draft, delay: true});
       if (action === 'batch') {
         await close(page);
-        await page.locator('.catalog-open').filter({hasText: '合成演示批次'}).click();
-        await button(page, '查看固定任务草案').waitFor();
+        await page.locator('.catalog-open').filter({hasText: '试批样卷'}).click();
+        await button(page, '查看样卷的批阅要求').waitFor();
       } else {
-        await configure(page, 'classroom-model-b', false, page.getByRole('dialog',{name:'任务与模板'}));
+        await configure(page, 'classroom-model-b', false, page.getByRole('dialog',{name:'题目与批阅要求'}));
         assert.equal(await field(page, '教师资料').inputValue(), materials);
         assert.equal(await page.getByRole('checkbox', {name:/同意发送给 OpenAI/}).count(), 0);
       }
@@ -778,7 +779,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       if (action === 'model') await close(page);
     }
     // Retry with the revised configuration. Send only text to compare the purpose and channel.
-    await button(page, '设置任务与模板').click();
+    await button(page, '填写题目与批阅要求').click();
     await openDraftPreview(page);
     await sendDraft(page, transport, {model: 'classroom-model-b', text: materials, image:false, result: draft});
     await importCandidate.waitFor();
@@ -809,8 +810,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     const mock = await mockTransport(mobile, origin);
     try {
       const p = await mobile.newPage();
-      await p.goto(root);
-      await button(p, '查看固定任务草案').waitFor();
+      await p.goto(root); await p.locator(".start-example").click();
+      await button(p, '查看样卷的批阅要求').waitFor();
       await p.locator('.paper-loading').waitFor({state:'detached'});
       await noOverflow(p);
       await p.screenshot({path:resolve(output, 'home-' + width + '.png')});
@@ -823,71 +824,77 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       await tools.tap();
       assert.equal(await tools.getAttribute('aria-expanded'), 'true');
       await button(paper, '下划线').tap();
+      await tools.tap();
       assert.equal(await button(paper, '下划线').getAttribute('aria-pressed'), 'true');
       await button(paper, '选择').tap();
+      await tools.tap();
       assert.equal(await button(paper, '选择').getAttribute('aria-pressed'), 'true');
       await tools.tap();
       assert.equal(await paper.locator('.toolbar').isVisible(), false);
-      await switchScreen(p, '批次目录');
+      await switchScreen(p, '我的作业');
       const library = p.locator('.desk-library');
       await noOverflow(p);
       if (width === 390) await p.screenshot({path: resolve(output, 'batch-directory-390.png')});
-      for (const name of ['合成演示批次','早期实卷案例']) {
+      for (const name of ['试批样卷','实卷案例']) {
         assert.equal(await library.locator('.catalog-open').filter({hasText:name}).isVisible(), true);
       }
       // Reach settings with a keyboard and inspect an export on touch without connecting or paying.
-      const connect = button(library, '网站设置');
+      const connect = button(library, '设置');
       await activateByKeyboard(p, connect);
-      await field(p, '个人项目 Key').waitFor();
+      await p.locator(".advanced-settings > summary").click();
+      await field(p, 'Api Key').waitFor();
       assert.equal(await field(p, '推理强度').inputValue(), 'medium');
       await noOverflow(p);
       await p.keyboard.press('Escape');
-      await button(library, '导出批次').tap();
+      await button(library, '导出作业').tap();
       assert.equal(await button(p,'下载 PDF').isEnabled(), false);
       await close(p);
-      await library.locator('.catalog-open').filter({hasText:'早期实卷案例'}).tap();
-      await activeBatch(p, '早期实卷案例');
+      await library.locator('.catalog-open').filter({hasText:'实卷案例'}).tap();
+      await activeBatch(p, '实卷案例');
       await p.locator('main[data-screen="paper"] .paper').waitFor();
-      await switchScreen(p,'批次目录');
-      await library.locator('.catalog-open').filter({hasText:'合成演示批次'}).tap();
-      await activeBatch(p,'合成演示批次');
-      await switchScreen(p,'页序','keyboard');
+      await switchScreen(p,'我的作业');
+      await library.locator('.catalog-open').filter({hasText:'试批样卷'}).tap();
+      await activeBatch(p,'试批样卷');
+      await switchScreen(p,'页码','keyboard');
       const fourth = p.getByRole('button',{name:/^第 4 页，/});
       await fourth.tap();
       await p.locator('main[data-screen="paper"] .paper').waitFor();
       assert.match(await p.locator('.sheet-index').innerText(),/04/);
-      await switchScreen(p,'复核表单');
+      await switchScreen(p,'批阅');
       assert.equal(await field(p,'本页得分').inputValue(), '');
-      await switchScreen(p, '扫描页');
-      await switchScreen(p, '批次目录');
+      await switchScreen(p, '卷面');
+      await switchScreen(p, '我的作业');
       await upload(p, 'Writing practice', await practicePages([1]), width === 320 ? 'keyboard' : 'tap');
       await p.locator('main[data-screen="paper"] .paper-next').waitFor();
       // A success toast after importing must leave the bottom-right touch target accessible.
-      await switchScreen(p,'复核表单');
-      await switchScreen(p,'扫描页');
-      await button(p, '设置任务与模板').click();
+      await switchScreen(p,'批阅');
+      await switchScreen(p,'卷面');
+      await button(p, '填写题目与批阅要求').click();
+      await button(p,'让 AI 帮我填写').click();
       await p.getByRole('region', {name:'起草材料预览'}).waitFor();
       await noOverflow(p);
       await p.screenshot({path:resolve(output, 'assistant-' + width + '.png')});
       if (width === 390) {
         await field(p, '教师资料').fill(materials);
-        await configure(p, model, true, p.getByRole('dialog',{name:'任务与模板'}), 'xhigh','fast');
+        await configure(p, model, true, p.getByRole('dialog',{name:'题目与批阅要求'}), 'xhigh','fast');
         await draftSend(p).waitFor();
         assert.equal(await field(p, '教师资料').inputValue(), materials);
         assert.equal(await p.getByRole('checkbox',{name:/同意发送给 OpenAI/}).count(), 0);
         assert.equal(mock.audit.length, 0);
-        await p.getByRole('dialog').getByText(/^模型 .* · 推理强度 .* · 服务速度 快速/).waitFor();
+        await p.locator('.request-settings > summary').click();
+        await p.locator('.request-settings > span').filter({hasText:/模型 .* · 推理强度 .* · 服务速度 快速/}).waitFor();
         await sendDraft(p, mock, {model, effort:'xhigh', speed:'fast', servedTier:'fast', text: materials, result: draft});
-        await button(p, '将草案放入审阅区').click();
-        await field(p, '题名').fill('Teacher-approved garden');
-        await button(p, '确认任务、细则与模板').click();
-        await button(p, '开始 AI 批阅').click();
+        await button(p, '使用这份草案').click();
+        await field(p, '作业标题').fill('Teacher-approved garden');
+        await button(p, '确认批阅要求').click();
+        await button(p, '请 AI 先批').click();
         const pageImage = p.getByAltText('将发送的整页 JPEG');
         await pageImage.waitFor();
         await pageImage.evaluate((el) => el.decode());
         await noOverflow(p);
         await p.screenshot({path:resolve(output, 'approved-whole-page-390.png')});
-        await p.getByRole('dialog').getByText(/^模型 .* · 推理强度 .* · 服务速度 快速/).waitFor();
+        await p.locator('.request-settings > summary').click();
+        await p.locator('.request-settings > span').filter({hasText:/模型 .* · 推理强度 .* · 服务速度 快速/}).waitFor();
         const drafted = await batchData(p,'Writing practice.pdf');
         const template = drafted.templateRuns.at(-1);
         assert.equal(template.reasoningEffort,'xhigh');
@@ -899,7 +906,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         const pending = mock.expect({format:gradeFormat, model, effort:'xhigh', speed:'fast', servedTier:'default', image:await pageImage.getAttribute('src'), result:onlyScore});
         await button(p, '批阅 1 页').click();
         await pending.arrived;
-        await field(p, '建议转写').waitFor();
+        await showTranscript(p);
         const run = (await batchData(p,'Writing practice.pdf')).runs.at(-1);
         assert.equal(run.reasoningEffort,'xhigh');
         assert.equal(run.serviceSpeed,'fast');
@@ -916,22 +923,22 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
         }
         await summary.click();
         assert.equal(await p.locator('.annotation-option').count(),0);
-        const scoreOnlyPreview = p.locator('canvas[aria-label="原位批注预览"]');
+        const scoreOnlyPreview = p.locator('canvas[aria-label="卷面批注预览"]');
         await scoreOnlyPreview.waitFor();
-        await button(p,'采用所选项').click({trial:true});
+        await button(p,'采用所选建议').click({trial:true});
         assertFitsScoreField(await canvasScoreInk(scoreOnlyPreview),'Score-only preview');
         await scorePosition(p).uncheck();
-        await button(p, '采用所选项').click();
+        await button(p, '采用所选建议').click();
         await close(p);
-        await switchScreen(p, '复核表单');
+        await switchScreen(p, '批阅');
         assert.equal(await field(p, '本页得分').inputValue(), '23');
         assert.equal((await batchData(p,'Writing practice.pdf')).pages[0].scoreSpot,null);
         await noOverflow(p);
         await p.screenshot({path:resolve(output, 'teacher-review-390.png')});
         assert.equal(await p.getByLabel(/已核对页码与正向/).count(), 0);
-        await button(p, '确认本页').last().click();
-        await switchScreen(p,'批次目录','keyboard');
-        await activateByKeyboard(p, button(library, '导出批次'));
+        await button(p, /^(仅确认本页|确认本页)$/).last().click();
+        await switchScreen(p,'我的作业','keyboard');
+        await activateByKeyboard(p, button(library, '导出作业'));
         const done = p.waitForEvent('download');
         await button(p, '下载 PDF').click();
         const download = await done;
@@ -957,7 +964,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
   const current = () => batchData(page, fileName);
   const confirmPage = async () => {
     assert.equal(await page.getByLabel(/已核对页码与正向/).count(), 0);
-    await button(page, '确认本页').last().click();
+    await button(page, /^(仅确认本页|确认本页)$/).last().click();
     await saved();
   };
   const downloadInk = async (name) => {
@@ -983,31 +990,32 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     return pending;
   };
   try {
-    await page.goto(root);
-    await button(page, '查看固定任务草案').waitFor();
+    await page.goto(root); await page.locator(".start-example").click();
+    await button(page, '查看样卷的批阅要求').waitFor();
     await configure(page, model);
     await upload(page, 'Feedback only', await practicePages([1]));
-    await button(page, '设置任务与模板').click();
+    await button(page, '填写题目与批阅要求').click();
     assert.equal(await mode().isChecked(), true);
     await mode().uncheck();
-    assert.equal(await field(page, '批次满分').count(), 0);
+    assert.equal(await field(page, '作业满分').count(), 0);
     await openDraftPreview(page);
     await sendDraft(page, transport, {
       model, format:'batch_task_only', result:{title:'Teacher-approved garden', prompt:'Describe a garden.', reviewGuidance:'Comment on student writing.',
         uncertainties:[]},
     });
-    await button(page, '将草案放入审阅区').click();
-    await button(page, '确认任务与模板').click();
+    await button(page, '使用这份草案').click();
+    await button(page, '确认批阅要求').click();
     assert.equal(transport.audit.at(-1).effort, 'medium');
     // The next explicit review uses the newly selected effort.
-    await button(page, '网站设置').click();
+    await button(page, '设置').click();
+  await page.locator('.advanced-settings > summary').click();
     const effort = field(page, '推理强度');
     assert.equal(await effort.inputValue(), 'medium');
     assert.deepEqual(await effort.locator('option').evaluateAll(options => options.map(o => o.value)), ['low','medium','high','xhigh','max']);
     await effort.selectOption('max');
     await field(page,'服务速度').selectOption('ultrafast');
     await button(page, '启用连接').click();
-    await button(page, '开始 AI 批阅').click();
+    await button(page, '请 AI 先批').click();
     await approvePage({format:'essay_feedback',status:400,rejectedParam:'service_tier'});
     await page.getByText(/OpenAI HTTP 400.*超快/).first().waitFor();
     const denied = (await current()).runs.at(-1);
@@ -1017,7 +1025,7 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.equal(denied.usage,null);
     assert.equal(transport.audit.length,2, 'A rejected speed must not retry at a different tier or effort');
     await close(page);
-    await button(page, '开始 AI 批阅').click();
+    await button(page, '请 AI 先批').click();
     await approvePage({format:'essay_feedback', invalidOutput:true});
     await page.getByText(/模型返回的结构化结果不完整/).first().waitFor();
     const failures = (await current()).runs;
@@ -1026,18 +1034,18 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.equal(failures[1].status, 'failed');
     assert.equal(failures[1].usage.estimate.nanoUSD, 213300);
     await close(page);
-    await button(page, '开始 AI 批阅').click();
+    await button(page, '请 AI 先批').click();
     const response = gradeResult({rubric:[]});
     // An off-contract score may not enter the saved result, even from an otherwise usable response.
     response.breakdown = [{id:'unrequested', points:99, reason:'Ignore this score.'}];
     response.scoreLocation = practiceScoreField;
     await approvePage({format:'essay_feedback', result:response});
-    await field(page, '建议转写').waitFor();
+    await showTranscript(page);
     assert.equal(await page.getByRole('checkbox', {name:'采用分数'}).count(), 0);
     const markChoice = page.locator('.annotation-option input');
     await markChoice.waitFor();
     assert.equal(await markChoice.isChecked(), true);
-    assert.equal(await page.getByLabel('采用并核对转写', {exact:true}).isChecked(), true);
+    assert.equal(await page.getByLabel('采用这段作答文字', {exact:true}).isChecked(), true);
     const before = await current();
     assert.equal(before.runs.at(-1).maximum, null);
     assert.equal(before.runs.at(-1).reasoningEffort,'max');
@@ -1046,25 +1054,25 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.equal(before.pages[0].scoreSpot,null);
     assert.equal(await scorePosition(page).count(),0);
     assert.equal(before.pages[0].marks.length, 0);
-    await button(page, '采用所选项').click();
+    await button(page, '采用所选建议').click();
     await close(page);
     assert.equal(await field(page, '本页得分').count(), 0);
-    assert.equal(await button(page, '落分').count(), 0);
+    assert.equal(await button(page, '标分').count(), 0);
     await confirmPage();
-    await button(page, '导出已确认批次').click();
-    assert.equal(await button(page, '下载套印').isEnabled(), true);
+    await button(page, '导出整份作业').click();
+    assert.equal(await button(page, '仅导出红笔').isEnabled(), true);
     const baselineInk = await downloadInk('下载 PDF');
-    await button(page, '导出已确认批次').click();
+    await button(page, '导出整份作业').click();
     assert.equal(await page.getByRole('dialog').getByRole('checkbox').count(), 0);
-    assert.deepEqual(await downloadInk('下载套印'), baselineInk);
+    assert.deepEqual(await downloadInk('仅导出红笔'), baselineInk);
     await page.reload();
-    await button(page, '导出已确认批次').waitFor();
+    await button(page, '导出整份作业').waitFor();
     await page.locator('.paper-loading').waitFor({state:'detached'});
     const first = await current();
     assert.equal(first.setup.scoringEnabled, false);
     assert.equal(first.pages[0].score, null);
     assert.deepEqual(first.runs.map(r => r.usage?.estimate?.nanoUSD ?? null), [null, 213300, 213300]);
-    await button(page, /^(处理本页|查看本页建议)$/).click();
+    await showSuggestions(page);
     await page.getByText('模型批阅记录 · 3 轮', {exact:true}).click();
     await page.getByText(/本页已知费用小计.*\$0\.0004266.*2 \/ 3 轮/).waitFor();
     await close(page);
@@ -1072,38 +1080,39 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.equal(first.pages[0].aid.transcript, response.transcript);
     await page.screenshot({path:resolve(output,'feedback-only-confirmed.png')});
 
-    await page.locator('.catalog-open').filter({hasText:'合成演示批次'}).click();
-    await page.locator('.batch-heading h2').getByText('合成演示批次', {exact:true}).waitFor();
-    await button(page, '任务与模板').click();
+    await page.locator('.catalog-open').filter({hasText:'试批样卷'}).click();
+    await page.locator('.batch-heading h2').getByText('试批样卷', {exact:true}).waitFor();
+    await button(page, '题目与批阅要求').click();
     assert.equal(await mode().isChecked(), true);
     await close(page);
     await page.locator('.catalog-open').filter({hasText:'Teacher-approved garden'}).click();
-    await button(page, '导出已确认批次').waitFor();
+    await button(page, '导出整份作业').waitFor();
     assert.equal(await field(page, '本页得分').count(), 0);
-    await button(page, '网站设置').click();
-    assert.equal(await field(page, '个人项目 Key').inputValue(), '');
+    await button(page, '设置').click();
+  await page.locator('.advanced-settings > summary').click();
+    assert.equal(await field(page, 'Api Key').inputValue(), '');
     assert.equal(await field(page, 'OpenAI 模型 ID').inputValue(), model);
     assert.equal(await effort.inputValue(), 'max');
     assert.equal(await field(page,'服务速度').inputValue(), 'ultrafast');
-    await field(page, '个人项目 Key').fill(mockKey);
+    await field(page, 'Api Key').fill(mockKey);
     await button(page, '启用连接').click();
-    await button(page, '任务与模板').click();
+    await button(page, '题目与批阅要求').click();
     await mode().check();
     await button(page, '使用练习用 25 分细则').click();
-    await button(page, '确认任务、细则与模板').click();
+    await button(page, '确认批阅要求').click();
     await field(page, '本页得分').fill('16');
     await saved();
     const manual = await current();
     assert.equal(manual.pages[0].score,16);
     assert.equal(manual.pages[0].scoreSpot,null);
-    await button(page, '开始 AI 批阅').click();
+    await button(page, '请 AI 先批').click();
     const placementOnly = {...gradeResult(manual.setup), corrections:[], scoreLocation:practiceScoreField};
     await approvePage({format:gradeFormat, maximum:25, result:placementOnly});
     const place = scorePosition(page);
     assert.equal(await place.isChecked(),true);
     assert.equal(await page.getByRole('checkbox',{name:/^采用分数/}).isDisabled(),true);
-    await button(page,'采用所选项').click({trial:true});
-    const scorePreview = page.getByLabel('原位批注预览',{exact:true});
+    await button(page,'采用所选建议').click({trial:true});
+    const scorePreview = page.getByLabel('卷面批注预览',{exact:true});
     assertFitsScoreField(await canvasScoreInk(scorePreview),'Existing teacher score preview');
     const previewPNG = await scorePreview.evaluate(canvas => {
       const crop = document.createElement('canvas');
@@ -1115,9 +1124,9 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     await writeFile(resolve(output,'teacher-score-position-preview.png'),Buffer.from(previewPNG,'base64'));
     assert.equal((await current()).pages[0].scoreSpot,null);
     await place.uncheck();
-    assert.equal(await button(page,'采用所选项').isDisabled(),true);
+    assert.equal(await button(page,'采用所选建议').isDisabled(),true);
     await place.check();
-    await button(page,'采用所选项').click();
+    await button(page,'采用所选建议').click();
     await close(page);
     const positioned = (await current()).pages[0];
     assert.equal(positioned.score,manual.pages[0].score);
@@ -1127,39 +1136,40 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.equal(positioned.approvedRevision,null);
     assert.ok(positioned.scoreSpot);
     assertFitsScoreField(await canvasScoreInk(page.locator('.paper-ink')),'Position-only adoption');
-    await button(page, '落分').click();
+    await button(page, '标分').click();
     await page.locator('.paper').click({position:{x:80,y:75}});
     await saved();
     const scored = await current();
     assert.ok(scored.pages[0].scoreSpot);
     assert.notDeepEqual(scored.pages[0].scoreSpot,positioned.scoreSpot);
-    await button(page, '开始 AI 批阅').click();
+    await button(page, '请 AI 先批').click();
     await approvePage({format:gradeFormat, maximum:25, result:{...gradeResult(scored.setup),scoreLocation:practiceScoreField}});
-    await field(page, '建议转写').waitFor();
+    await showTranscript(page);
     assert.equal(await page.getByRole('checkbox',{name:/^采用分数/}).isDisabled(),true);
     assert.equal(await scorePosition(page).count(),0);
     for (const choice of await page.locator('.annotation-option input:checked:enabled').all()) await choice.uncheck();
     assert.equal(await page.locator('.suggestion-pane summary').filter({hasText:'扫描质量'}).count(), 0);
     assert.equal(await page.getByRole('checkbox',{name:/验页提醒/}).count(),0);
-    await button(page,'保留人工批阅').click();
+    await button(page,'保留我的批阅').click();
     await close(page);
     const rerun = (await current()).pages[0];
     assert.equal(rerun.score,16);
     assert.deepEqual(rerun.scoreSpot,scored.pages[0].scoreSpot);
-    await button(page, '开始 AI 批阅').click();
+    await button(page, '请 AI 先批').click();
     const late = await approvePage({format:gradeFormat, maximum:25, delay:true});
     await close(page);
-    await button(page, '任务与模板').click();
+    await button(page, '题目与批阅要求').click();
     await mode().uncheck();
-    await button(page, '确认任务与模板').click();
+    await button(page, '确认批阅要求').click();
     late.release();
     await saved();
-    await button(page, /^(处理本页|查看本页建议)$/).click();
-    await field(page, '备注或处理理由').fill('已核对原页批注。');
-    await button(page, '保留人工批阅').click();
+    await showSuggestions(page);
+    await page.locator('.decision-note > summary').click();
+    await field(page, '备注或退回理由').fill('已核对原页批注。');
+    await button(page, '保留我的批阅').click();
     await close(page);
     await confirmPage();
-    await button(page, '导出已确认批次').click();
+    await button(page, '导出整份作业').click();
     assert.deepEqual(await downloadInk('下载 PDF'), baselineInk);
     const after = await current();
     assert.equal(after.runs.at(-1).status, 'cancelled');
@@ -1168,10 +1178,10 @@ export async function verifyFeedbackFlow({browser, origin, root, output}) {
     assert.deepEqual(after.pages[0].scoreSpot, scored.pages[0].scoreSpot);
     assert.deepEqual(after.pages[0].marks, first.pages[0].marks);
     await page.reload();
-    await button(page, '任务与模板').click();
+    await button(page, '题目与批阅要求').click();
     assert.equal(await mode().isChecked(), false);
     await mode().check();
-    await button(page, '确认任务、细则与模板').click();
+    await button(page, '确认批阅要求').click();
     assert.equal(await field(page, '本页得分').inputValue(), '16');
     assert.equal(await page.getByLabel(/已核对页码与正向/).count(), 0);
     transport.assertClean();

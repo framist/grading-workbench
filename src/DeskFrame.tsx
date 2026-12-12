@@ -23,7 +23,7 @@ function bounds(side: Side, viewport: number) {
   if (side === 'library') return {min:174, max:Math.min(480, 174 + Math.floor(spare * .45)),
     initial:small ? 180 : clamp(viewport * .169, 200, 254)};
   return {min:204, max:Math.min(600, 204 + Math.floor(spare * .55)),
-    initial:small ? clamp(viewport * .23, 204, 245) : clamp(viewport * .215, 248, 342)};
+    initial:small ? clamp(viewport * .28, 224, 292) : clamp(viewport * .25, 288, 390)};
 }
 
 export function DeskFrame({children, busy, screen, resizable}: {
@@ -77,7 +77,7 @@ export function DeskFrame({children, busy, screen, resizable}: {
     style={{'--library-width':width('library') + 'px','--review-width':width('review') + 'px'} as CSSProperties}>
     {children}
     {resizable && viewport >= 781 && sides.map(side => {
-      const label = side === 'library' ? t('批次目录宽度', 'Batch sidebar width') : t('教师复核栏宽度', 'Review sidebar width');
+      const label = side === 'library' ? t('我的作业宽度', 'Assignments sidebar width') : t('批阅栏宽度', 'Review sidebar width');
       return <div key={side} className={'desk-divider divider-' + side} role="separator" tabIndex={0}
         aria-label={label} aria-controls={'desk-' + side} aria-orientation="vertical"
         aria-valuemin={limits[side].min} aria-valuemax={limits[side].max} aria-valuenow={width(side)}

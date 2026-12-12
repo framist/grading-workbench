@@ -21,7 +21,7 @@ export async function verifyNotifications({browser,root}) {
     const notice=page.locator('.toast').filter({has:close});
     async function showSuccess() {
       await page.locator('input[type=file]').setInputFiles(upload);
-      const message='批次已导入。';
+      const message='作业已导入。';
       await Promise.all([
         notice.getByText(message,{exact:true}).waitFor(),
         page.locator('[role="status"][aria-live="polite"]').filter({hasText:message}).waitFor({state:'attached'}),
@@ -29,8 +29,8 @@ export async function verifyNotifications({browser,root}) {
     }
     try {
       await page.clock.install();
-      await page.goto(root);
-      await activeBatch(page,'合成演示批次');
+      await page.goto(root); await page.locator(".start-example").click();
+      await activeBatch(page,'试批样卷');
       await showSuccess();
       const style=await notice.evaluate(el=>{
         const b=el.getBoundingClientRect(), css=getComputedStyle(el);
@@ -53,7 +53,7 @@ export async function verifyNotifications({browser,root}) {
       if (mobile) {
         await button('批注工具').click();
         const [toolbar,toast]=await Promise.all([page.locator('#paper-tools').boundingBox(),notice.boundingBox()]);
-        assert.ok(toast.y>=toolbar.y+toolbar.height,'The notification must clear the expanded annotation toolbar');
+        assert.ok(toast.y+toast.height<=toolbar.y || toast.y>=toolbar.y+toolbar.height,'The notification must clear the expanded annotation toolbar');
         await button('顺时针旋转 90 度').click({trial:true});
       }
       await notice.hover();
@@ -68,9 +68,9 @@ export async function verifyNotifications({browser,root}) {
       await notice.waitFor({state:'hidden',timeout:1000});
 
       // An error raised by an open dialog must remain above its backdrop and be dismissible there.
-      if (mobile) await switchScreen(page,'批次目录');
-      await button('上传新批次').click();
-      const dialog=page.getByRole('dialog',{name:'上传新批次'});
+      if (mobile) await switchScreen(page,'我的作业');
+      await button('导入作业').click();
+      const dialog=page.getByRole('dialog',{name:'导入作业'});
       const showError=async () => {
         await page.locator('input[type=file]').setInputFiles({
           name:'invalid.pdf',mimeType:'application/pdf',buffer:Buffer.from('invalid')

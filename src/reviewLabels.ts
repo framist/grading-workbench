@@ -8,7 +8,7 @@ const reviewLabels = {
   urgent: ['优先核对原页', 'Check original first'], ok: ['未见明显扫描异常', 'No obvious scan issues'],
   check: ['建议人工检查', 'Manual check recommended'], poor: ['疑似异常', 'Possible issue'],
   queued: ['排队中', 'Queued'], running: ['生成中', 'Generating'], ready: ['建议已生成', 'Suggestions ready'],
-  failed: ['生成失败', 'Failed'], stale: ['建议已过时', 'Suggestions out of date'], cancelled: ['已取消', 'Cancelled'],
+  failed: ['生成失败', 'Failed'], stale: ['需重新生成建议', 'New suggestions needed'], cancelled: ['已取消', 'Cancelled'],
   adopted: ['已采用', 'Applied'], rejected: ['已退回', 'Rejected'], manual: ['人工处理', 'Reviewed manually'],
 } as const;
 
@@ -55,11 +55,11 @@ export function decisionReason(decision: Decision) {
 // Only local provider and layout messages belong here. Model and teacher text stays verbatim.
 const localMessages = [
   ['本地验页已完成，请核对原页并定位批注。', 'Local page checks are complete. Verify the source page and place the annotations.'],
-  ['合成样页方向已改变，暂不返回可能错位的内容建议。', 'The sample page has been rotated. Content suggestions were withheld to avoid misplaced marks.'],
+  ['样卷已经旋转，请转回原方向再载入建议，以免批注错位。', 'Rotate the example back before loading suggestions so the annotations line up.'],
   ['内容来自合成预置证据。', 'The content comes from preset synthetic sample evidence.'],
-  ['当前批次任务与合成样页不匹配，请人工复核。', 'The batch task does not match the synthetic sample. Review the page manually.'],
-  ['本批批阅要求已改变，请按当前要求复核原稿。', 'The review requirements have changed. Check the source against the current requirements.'],
-  ['评分细则已变，请按当前批次规则人工评分。', 'The rubric has changed. Score this page manually using the current batch criteria.'],
+  ['当前题目与样卷不匹配，请核对原卷。', 'The question does not match the example. Check the original.'],
+  ['批阅要求已更改，请按新要求核对原卷。', 'The review requirements have changed. Check the source against the current requirements.'],
+  ['评分标准已更改，请按新标准给这页打分。', 'The rubric changed. Score this page using the new criteria.'],
   ['答题框内信号稀少', 'Little writing detected in the answer box'],
   ['扫描质量待核对', 'Check scan quality'],
 ] as const;

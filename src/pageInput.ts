@@ -32,7 +32,7 @@ export async function pageImageHash(image: string): Promise<string> {
 export function pageInputKey(batch: Batch, index: number): string {
   const page = batch.pages[index];
   if (!Number.isInteger(index) || !page || page.sourceIndex !== index || page.id !== pageId(batch.id, index))
-    throw new Error(displaySystemMessage('页面与批次不匹配，请重新选择。'));
+    throw new Error(displaySystemMessage('这页不属于当前作业，请重新选页。'));
   return JSON.stringify([
     batch.kind, batch.id, batch.instance, index, page.revision, batch.setup.revision,
     displayAngle(page), page.meta.width, page.meta.height, page.meta.rotate,
@@ -52,7 +52,7 @@ export function pageInputCurrent(batch: Batch, input: PageInputSelection): boole
 }
 
 export async function previewPageInput(doc: DocumentView, batch: Batch, index: number, signal: AbortSignal): Promise<PageInputPreview> {
-  if (doc.id !== batch.id) throw new Error(displaySystemMessage('原稿与当前批次不匹配。'));
+  if (doc.id !== batch.id) throw new Error(displaySystemMessage('原卷与当前作业不一致，请重新选择原卷。'));
   const selection = pageInputSelection(batch, index);
   signal.throwIfAborted();
   const image = await renderReviewPage(doc.pdf, batch.pages[index], signal);

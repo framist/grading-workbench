@@ -182,8 +182,8 @@ export function interpretReview(
     scoreSpot: null,
   };
   if (match !== 'match') {
-    notes.push(match === 'mismatch' ? displaySystemMessage('这页与批次任务不匹配，请核对对应试题。') :
-      displaySystemMessage('这页与批次任务的对应关系待核，请检查原页。'));
+    notes.push(match === 'mismatch' ? displaySystemMessage('这页可能答了其他题目，请对照原卷核对。') :
+      displaySystemMessage('还不能确定这页是否对应所选题目，请核对原卷。'));
     if (evidence) notes.push(evidence);
     return validateResult(result, req);
   }

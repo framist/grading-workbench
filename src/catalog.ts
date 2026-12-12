@@ -10,15 +10,15 @@ export const EARLY = 'builtin:early';
 export const builtins = [
   {
     key: SYNTHETIC,
-    title: '合成演示批次',
+    title: '试批样卷',
     detail: '5 页 · 原卷、预设批注与套印',
     asset: 'practice.pdf',
     hash: '862b7330c836dee4827d8e72ea11521e7286cab0e2a063a501669604e018caf1',
   },
   {
     key: EARLY,
-    title: '早期实卷案例',
-    detail: '1 页 · 脱敏原稿',
+    title: '实卷案例',
+    detail: '1 页 · 已匿名',
     asset: 'case-a-source.jpg',
     hash: '69177878e91a3134bf3277e1b7bb159a714b79bfa432d87da55a8f06e95147a2',
   },
@@ -27,7 +27,7 @@ export const builtin = (key: string) => builtins.find((item) => item.key === key
 export function builtinDisplay(item: (typeof builtins)[number]) {
   const early = item.key === EARLY;
   return { ...item,
-    title: t(item.title, early ? 'Early writing sample' : 'Synthetic demo batch'),
+    title: t(item.title, early ? 'Real writing sample' : 'Sample assignment'),
     detail: t(item.detail, early ? '1 page · anonymized original' : '5 pages · originals, sample annotations and ink overlays'),
   };
 }
@@ -93,7 +93,7 @@ export async function prepare(key: string, blob: Blob, name: string, stored?: Ba
       doc.fixture = fixture.pages;
     }
     const batch = stored ? withAssist(stored) : freshBatch(key, doc, name);
-    if (batch.kind !== kind) throw new Error(t('批次来源与当前目录不匹配。', 'The batch source does not match this library entry.'));
+    if (batch.kind !== kind) throw new Error(t('这份作业和所选文件不一致，请重新选择。', 'This assignment does not match the file you selected. Choose it again.'));
     validateBinding(batch, doc.id, doc.infos);
     checkStoredAssist(batch);
     return { doc, batch };

@@ -51,7 +51,7 @@ export async function inspectPDF(blob: Blob): Promise<DocumentView> {
       throw e;
     }
     if (pdf.numPages === 0 || pdf.numPages > MAX_PAGES)
-      throw new Error(t(`请导入 1–${MAX_PAGES} 页的 PDF；更大批次建议先拆分。`, `Import 1–${MAX_PAGES} pages at a time. Split larger PDFs first.`));
+      throw new Error(t(`请导入 1–${MAX_PAGES} 页的 PDF；如果页数更多，请先拆分文件。`, `Import 1–${MAX_PAGES} pages at a time. Split larger PDFs first.`));
     const geometry = await PDFDocument.load(bytes, {
       ignoreEncryption: false,
       updateMetadata: false,

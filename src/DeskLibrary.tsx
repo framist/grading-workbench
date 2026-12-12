@@ -1,10 +1,10 @@
 import type { ComponentProps, ReactNode } from 'react';
 import {
   ArrowDownToLine,
-  NotebookPen,
   Settings2,
   SlidersHorizontal,
 } from 'lucide-react';
+import { Brand } from './StartPage';
 import { Directory } from './registry';
 import { t } from './i18n';
 
@@ -29,32 +29,30 @@ export function DeskLibrary({
   ...directory
 }: Props) {
   return (
-    <aside id="desk-library" className="desk-library" aria-label={t('批次与页序', 'Batches and pages')}>
+    <aside id="desk-library" className="desk-library" aria-label={t('作业与页码', 'Assignments and pages')}>
       <div className="desk-identity">
-        <div className="desk-brand">
-          <NotebookPen size={22} aria-hidden="true" />
-          <span>{t('批阅台', 'Grading Workbench')}</span>
-        </div>
-        <button type="button" className="outline desk-connection" onClick={onSettings}>
+        <Brand />
+        <button type="button" className="outline desk-connection" onClick={onSettings}
+          aria-label={t("设置", "Settings")} title={t("设置", "Settings")}>
           <Settings2 size={16} aria-hidden="true" />
-          {t('网站设置', 'Site settings')}
+          <span>{t('设置', 'Settings')}</span>
         </button>
       </div>
       <Directory {...directory} />
       {toolsAvailable && (
-        <nav className="desk-library-tools" aria-label={t('批次操作', 'Batch actions')}>
+        <nav className="desk-library-tools" aria-label={t('作业操作', 'Assignment actions')}>
           <button type="button" className="outline" disabled={!canEdit} onClick={onSetup}>
             <SlidersHorizontal size={15} />
-            {t('任务与模板', 'Task and template')}
+            {t('题目与批阅要求', 'Task and grading instructions')}
           </button>
           <button type="button" className="outline" disabled={!canEdit} onClick={onExport}>
             <ArrowDownToLine size={15} />
-            {t('导出批次', 'Export batch')}
+            {t('导出作业', 'Export assignment')}
           </button>
         </nav>
       )}
       {children}
-      {saveStatus && <span className="local-indicator" role="status" aria-label={t('批次保存状态', 'Batch save status')} data-state={saveStatus}>
+      {saveStatus && <span className="local-indicator" role="status" aria-label={t('作业保存状态', 'Save status')} data-state={saveStatus}>
         <span aria-hidden="true" />
         {saveStatus === 'saved' ? t('已保存到本机', 'Saved locally') :
           saveStatus === 'conflict' ? t('保存冲突', 'Save conflict') : t('正在保存', 'Saving')}

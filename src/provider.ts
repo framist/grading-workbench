@@ -35,10 +35,10 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
       }
       const f = fixturesByPage[req.basis.sourceIndex];
       if (!f || f.sourceIndex !== req.basis.sourceIndex || typeof f.transcript !== 'string')
-        throw new Error(t('合成样页与预置证据不匹配；仍可人工批阅。', 'The synthetic page does not match the preset evidence. You can review it manually.'));
+        throw new Error(t('样卷与示例建议不匹配，你仍可自己批阅。', 'The example suggestions don’t match this page. You can still grade it yourself.'));
       if (req.basis.angle !== 0) {
         result.priority = 'review';
-        result.notes.push(t('合成样页方向已改变，暂不返回可能错位的内容建议。', 'The sample page has been rotated. Content suggestions were withheld to avoid misplaced marks.'));
+        result.notes.push(t('样卷已经旋转，请转回原方向再载入建议，以免批注错位。', 'Rotate the example back before loading suggestions so the annotations line up.'));
         return validateResult(result, req);
       }
       result.notes.push(t('内容来自合成预置证据。', 'The content comes from preset synthetic sample evidence.'));
@@ -46,7 +46,7 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
         normalize(req.setup.task.prompt) === normalize(DEMO_TASK.prompt);
       if (!sameTask) {
         result.priority = 'urgent';
-        result.notes.push(t('当前批次任务与合成样页不匹配，请人工复核。', 'The batch task does not match the synthetic sample. Review the page manually.'));
+        result.notes.push(t('当前题目与样卷不匹配，请核对原卷。', 'The question does not match the example. Check the original.'));
         return validateResult(result, req);
       }
       result.transcript = {
@@ -57,7 +57,7 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
       if (req.setup.task.reviewGuidance?.trim() &&
           req.setup.task.reviewGuidance.trim() !== DEMO_TASK.reviewGuidance) {
         result.priority = 'review';
-        result.notes.push(t('本批批阅要求已改变，请按当前要求复核原稿。', 'The review requirements have changed. Check the source against the current requirements.'));
+        result.notes.push(t('批阅要求已更改，请按新要求核对原卷。', 'The review requirements have changed. Check the source against the current requirements.'));
         return validateResult(result, req);
       }
       result.ink = f.marks.map((mark) => ({
@@ -90,7 +90,7 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
       } else {
         result.priority = 'review';
         result.scoreSpot = null;
-        result.notes.push(t('评分细则已变，请按当前批次规则人工评分。', 'The rubric has changed. Score this page manually using the current batch criteria.'));
+        result.notes.push(t('评分标准已更改，请按新标准给这页打分。', 'The rubric changed. Score this page using the new criteria.'));
       }
       signal?.throwIfAborted();
       return validateResult(result, req);

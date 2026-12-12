@@ -3,10 +3,10 @@ import { useEffect, useRef } from 'react';
 import { Files, ListOrdered, NotebookPen, ScrollText } from 'lucide-react';
 
 const deskViews = () => [
-  { id: 'library', label: t('批次', 'Batches'), name: t('批次目录', 'Batch library'), icon: Files, heading: '.directory h1, .directory h2' },
-  { id: 'queue', label: t('页序', 'Pages'), name: t('页序', 'Pages'), icon: ListOrdered, heading: '.rail-head h2' },
-  { id: 'paper', label: t('卷面', 'Paper'), name: t('扫描页', 'Scanned page'), icon: ScrollText, heading: '.desk-paper h2' },
-  { id: 'review', label: t('助手与复核', 'Review'), name: t('复核表单', 'Review form'), icon: NotebookPen, heading: '.desk-review h2' },
+  { id: 'library', label: t('作业', 'Work'), name: t('我的作业', 'My assignments'), icon: Files, heading: '.directory h1, .directory h2' },
+  { id: 'queue', label: t('页码', 'Pages'), name: t('页码', 'Pages'), icon: ListOrdered, heading: '.rail-head h2' },
+  { id: 'paper', label: t('卷面', 'Paper'), name: t('卷面', 'Paper'), icon: ScrollText, heading: '.desk-paper h2' },
+  { id: 'review', label: t('批阅', 'Review'), name: t('批阅', 'Review'), icon: NotebookPen, heading: '.desk-review h2' },
 ] as const;
 
 export type DeskScreen = ReturnType<typeof deskViews>[number]['id'];
@@ -54,12 +54,22 @@ export function MobileDeskNav({ screen, onScreen, page, total }: Props) {
       const focused = document.activeElement;
       const editing = focused instanceof HTMLElement && (focused.isContentEditable ||
         focused.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])'));
-      dock?.toggleAttribute('data-keyboard', editing && window.innerHeight - (viewport?.height ?? window.innerHeight) > 140);
+      const covered = Math.max(0, window.innerHeight - (viewport?.height ?? window.innerHeight));
+      const keyboard = editing && covered > 140 && window.matchMedia('(max-width: 780px)').matches;
+      dock?.toggleAttribute('data-keyboard', keyboard);
+      const root = document.documentElement.style;
+      if (keyboard) {
+        root.setProperty('--keyboard-height', covered + 'px');
+        requestAnimationFrame(() => {
+          if (focused === document.activeElement) focused.scrollIntoView({block: 'center', inline: 'nearest'});
+        });
+      } else root.removeProperty('--keyboard-height');
     }
     viewport.addEventListener('resize', syncKeyboard);
     document.addEventListener('focusin', syncKeyboard);
     document.addEventListener('focusout', syncKeyboard);
     return () => {
+      document.documentElement.style.removeProperty('--keyboard-height');
       viewport.removeEventListener('resize', syncKeyboard);
       document.removeEventListener('focusin', syncKeyboard);
       document.removeEventListener('focusout', syncKeyboard);

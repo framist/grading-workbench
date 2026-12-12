@@ -74,7 +74,7 @@ export function TemplateHistory({ batch }: { batch: Batch }) {
           {run.draft && (
             <details>
               <summary>{t('模型当次草案', 'Original model draft')}</summary>
-              <strong>{run.draft.title || t('题名待补', 'Title needed')}</strong>
+              <strong>{run.draft.title || t('待填写作业标题', 'Title needed')}</strong>
               <pre>{run.draft.prompt || t('题干待补', 'Prompt needed')}</pre>
               {run.draft.reviewGuidance && <p>{t('批阅要求 ·', 'Review guidance ·')} {run.draft.reviewGuidance}</p>}
               <ul>

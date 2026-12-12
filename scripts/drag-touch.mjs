@@ -65,6 +65,7 @@ export async function verifyDragTouch({browser,origin,root,output}) {
     await touch('touchMove',point(.37,.35));
     await contactPause(65);
     await touch('touchEnd');
+    await tools();
     await tapButton('选择');
     await target.waitFor();
     return box;
@@ -85,7 +86,7 @@ export async function verifyDragTouch({browser,origin,root,output}) {
   }
   const initial={x:.28,y:.29,x2:.37,y2:.35};
   try {
-    await page.goto(root);
+    await page.goto(root); await page.locator(".start-example").click();
     await sheet.waitFor();
     const firstBox=await drawCircle();
     const first=(await savedPages())[0];
@@ -109,7 +110,7 @@ export async function verifyDragTouch({browser,origin,root,output}) {
     const afterCancelInk=(await painted()).redHash;
     assert.equal(afterCancelInk,committedInk,'Touch cancellation must restore the original painted pixels');
     await tapButton('顺时针旋转 90 度');
-    await expectErrorNotification(page,'请先移除本页纸面批注和落分位置');
+    await expectErrorNotification(page,'请先移除本页的卷面批注和分数标记');
     await button('关闭提示').tap();
     assert.deepEqual((await savedPages())[0],moved);
 

@@ -17,6 +17,7 @@ interface Props {
 }
 
 export function Directory({ current, batches, busy, onOpen, onImport, onManage }: Props) {
+  const [open, setOpen] = useState(true);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(collapsedPreference) === 'true';
@@ -39,18 +40,20 @@ export function Directory({ current, batches, busy, onOpen, onImport, onManage }
     detail: t(`${batch.count} 页`, `${batch.count} ${batch.count === 1 ? 'page' : 'pages'}`) + ' · ' + (batch.title ? batch.fileName : t('本机 PDF', 'local PDF')),
   }));
   const groups = [
-    { label: t('内置批次', 'Built-in batches'), items: builtins.map(builtinDisplay), fixed: true },
-    { label: t('我的批次', 'My batches'), items: uploads, fixed: false },
+    { label: t('示例作业', 'Examples'), items: builtins.map(builtinDisplay), fixed: true },
+    { label: t('本机作业', 'Saved locally'), items: uploads, fixed: false },
   ];
   return (
-    <nav className="directory" aria-label={t('批次目录', 'Batch library')}>
+    <nav className="directory" aria-label={t('我的作业', 'My assignments')}>
       <header>
-        <h1><FolderOpen size={21} aria-hidden="true" />{t('批次目录', 'Batch library')}</h1>
+        <h1><button className="catalog-disclosure" aria-controls="assignments" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <FolderOpen size={18}/>{t('我的作业', 'My assignments')}<ChevronRight size={15}/>
+        </button></h1>
         <button type="button" className="outline upload-action" onClick={onImport} disabled={busy}>
-          <Upload size={16} /> {t('上传新批次', 'Upload batch')}
+          <Upload size={16} /> {t('导入作业', 'Import assignment')}
         </button>
       </header>
-      <div className="catalog-groups">
+      <div className="catalog-groups" id="assignments" hidden={!open}>
         {groups.map(({ label, items, fixed }) => (
           <section key={fixed ? 'builtins' : 'uploads'} aria-label={label} className={items.length ? undefined : 'empty-group'}>
             <h2>
@@ -58,7 +61,7 @@ export function Directory({ current, batches, busy, onOpen, onImport, onManage }
                 <button
                   type="button"
                   className="catalog-disclosure"
-                  aria-label={collapsed ? t('展开内置批次', 'Expand built-in batches') : t('收起内置批次', 'Collapse built-in batches')}
+                  aria-label={collapsed ? t('展开示例作业', 'Expand examples') : t('收起示例作业', 'Collapse examples')}
                   aria-expanded={!collapsed}
                   aria-controls="builtin-batch-list"
                   onClick={toggleBuiltins}
@@ -67,7 +70,7 @@ export function Directory({ current, batches, busy, onOpen, onImport, onManage }
                 </button>
               ) : label}
             </h2>
-            {items.length === 0 ? <p className="catalog-empty">{t('暂无上传', 'No uploads yet')}</p> : (
+            {items.length === 0 ? <p className="catalog-empty">{t('暂无作业', 'No uploads yet')}</p> : (
               <div
                 className={'catalog-list' + (fixed ? ' fixed-catalog' : '')}
                 id={fixed ? 'builtin-batch-list' : undefined}
@@ -92,7 +95,7 @@ export function Directory({ current, batches, busy, onOpen, onImport, onManage }
                           {fixed ? (
                             <>
                               <small className="catalog-detail">{item.detail}</small>
-                              <small className="catalog-short-detail">{item.key === EARLY ? item.detail : t('5 页 · 固定预设', '5 pages · sample results')}</small>
+                              <small className="catalog-short-detail">{item.key === EARLY ? item.detail : t('5 页 · 免费体验', '5 pages · sample results')}</small>
                             </>
                           ) : <small>{item.detail}</small>}
                         </span>
@@ -104,7 +107,7 @@ export function Directory({ current, batches, busy, onOpen, onImport, onManage }
                           className="catalog-manage"
                           disabled={busy}
                           aria-label={(fixed ? t('重置', 'Reset ') : t('删除', 'Delete ')) + item.title}
-                          title={fixed ? t('重置工作副本', 'Reset working copy') : t('删除本机批次', 'Delete local batch')}
+                          title={fixed ? t('重置样卷', 'Reset sample') : t('删除本机作业', 'Delete local assignment')}
                           onClick={() => onManage(item.key)}
                         >
                           {fixed ? <RotateCcw size={15} /> : <Trash2 size={15} />}

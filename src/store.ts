@@ -16,7 +16,7 @@ function read<T>(req: IDBRequest<T>): Promise<T> {
 function complete(tx: IDBTransaction) {
   return new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error(t('本地事务未完成。', 'The local storage operation did not finish.')));
+    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error(t('本机保存未完成，请检查浏览器可用空间。', 'Could not save. Check available browser storage.')));
   });
 }
 function database() {
@@ -125,7 +125,7 @@ export async function getSource(key: string): Promise<Source | null> {
     read<Blob | undefined>(tx.objectStore('sources').get(key)),
   ]);
   if (!batch && !blob) return null;
-  if (!batch || !blob) throw new Error(t('此批次的本地记录不完整。', 'The local record for this batch is incomplete.'));
+  if (!batch || !blob) throw new Error(t('这份作业的本机记录不完整，请重新导入。', 'The local copy is incomplete. Import the assignment again.'));
   return { batch, blob };
 }
 export interface BatchSummary {
@@ -173,7 +173,7 @@ export async function openOrCreate(key: string, batch: Batch, blob: Blob, expect
     tx.objectStore('settings').put(key, 'active');
   };
   await end;
-  if (removed) throw new Error(t('工作副本已在其他标签页删除或重置，请重新选择批次。', 'This working copy was deleted or reset in another tab. Select the batch again.'));
+  if (removed) throw new Error(t('作业已在其他标签页删除或重置，请重新选择。', 'This assignment was deleted or reset in another tab. Select it again.'));
   return value;
 }
 export async function save(key: string, before: Batch, next: Batch, resetPage = false) {
@@ -195,7 +195,7 @@ export async function save(key: string, before: Batch, next: Batch, resetPage = 
     if (resetPage) tx.objectStore('settings').delete('page:' + key);
   };
   await end;
-  if (conflict) throw new Error(t('此批次已在其他标签页更新，请刷新后继续。', 'Another tab updated this batch. Refresh to continue.'));
+  if (conflict) throw new Error(t('这份作业已在其他标签页更新，请刷新后继续。', 'Another tab updated this assignment. Refresh to continue.'));
 }
 // A transport that finishes while the original batch is closing may still return
 // a receipt. Only attach the numbers to a matching existing attempt, atomically.
@@ -237,7 +237,7 @@ async function remove(key: string, before: Batch) {
     };
   };
   await end;
-  if (conflict) throw new Error(t('此批次已有新进度，请刷新后重试。', 'More progress has been saved for this batch. Refresh and try again.'));
+  if (conflict) throw new Error(t('这份作业已有新进度，请刷新后重试。', 'Another tab saved new progress. Refresh and try again.'));
 }
 export async function resetBuiltin(key: string, before: Batch, fresh: Batch) {
   if (!builtin(key) || fresh.kind !== before.kind || fresh.id !== before.id)

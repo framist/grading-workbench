@@ -17,8 +17,7 @@
     z-index: 16;
     pointer-events: none;
     box-sizing: border-box;
-    border: 1px solid #759087;
-    border-top-width: 2px;
+    border: 1px solid var(--line);
     transform-origin: 50% 100%;
     animation: desk-sheet-out 140ms var(--desk-leave) both;
   }
@@ -88,7 +87,7 @@
     top: 2px;
     left: 2px;
     width: calc((100% - 4px) / 4);
-    border-top: 2px solid var(--desk-teal);
+    border-top: 2px solid var(--accent);
     pointer-events: none;
     transform: translateX(var(--tab-offset, 0%));
     transition: transform 265ms var(--desk-lift);

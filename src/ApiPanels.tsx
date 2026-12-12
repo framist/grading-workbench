@@ -44,12 +44,14 @@ type RequestPreferences = Pick<ApiConfig, 'model' | 'reasoningEffort' | 'service
 export function RequestSettingsPreview({ model, reasoningEffort, serviceSpeed }: RequestPreferences) {
   const speed = requestSpeed(model, serviceSpeed);
   const effort = requestEffort(model, reasoningEffort);
-  return <p>
-    {t('模型', 'Model')} {model} · {t('推理强度', 'Reasoning effort')} {effort ? t(...effortOptions[effort]) : t('模型默认', 'Model default')}
-    {' · '}{t('服务速度', 'Service speed')} {speedLabel(speed)}
+  return <>
+    <details className="request-settings"><summary>{t('查看 AI 设置', 'AI preferences')}</summary>
+    <span>{t('模型', 'Model')} {model} · {t('推理强度', 'Reasoning effort')} {effort ? t(...effortOptions[effort]) : t('模型默认', 'Model default')}
+    {' · '}{t('服务速度', 'Service speed')} {speedLabel(speed)}</span>
+    </details>
     {speed === 'fast' && t('（标准费率的 2 倍）', ' (2× the Standard rate)')}
     {speed === 'ultrafast' && <> · {t('按超快费率计费。', 'Ultrafast rates apply.')} <PricingLink /></>}
-  </p>;
+  </>;
 }
 
 export function CreditBalanceLabel({ balance }: { balance: CreditBalance }) {
@@ -114,8 +116,8 @@ function ConnectionForm({config, credit, onSave, onClear, allowPreferencesOnly =
   const canSave = managed ? !!credit.balance || !!code.trim()
     : valid || (saveWithoutKey && !!model.trim() && !modelInvalid);
   const missingConfig = managed ? '' : allowPreferencesOnly && config.key && !key.trim()
-    ? t('要移除现有 Key，请点「断开并清除 Key」。', 'Use “Disconnect and clear key” to remove the saved key.')
-    : !key.trim() && !saveWithoutKey ? t('请填写个人项目 Key 后启用。', 'Enter your project API key to enable the connection.')
+    ? t('要移除已保存的 Api Key，请点「断开并清除 Api Key」。', 'Use “Disconnect and clear key” to remove the saved key.')
+    : !key.trim() && !saveWithoutKey ? t('请先填写 Api Key，再启用连接。', 'Enter your project API key to enable the connection.')
     : !model.trim() ? t('请填写 OpenAI 模型 ID 后启用。', 'Enter an OpenAI model ID to continue.') : '';
 
   async function submit() {
@@ -166,7 +168,7 @@ function ConnectionForm({config, credit, onSave, onClear, allowPreferencesOnly =
           setSource(event.currentTarget.value === 'personal' ? 'personal' : 'managed');
         }}>
           <option value="managed">{t('站点额度', 'Site credits')}</option>
-          <option value="personal">{t('个人 Key', 'Personal API key')}</option>
+          <option value="personal">{t('Api Key（个人付费）', 'Personal API key')}</option>
         </select>
       </label>}
       {credit.status === 'error' && <div className="connection-test">
@@ -181,11 +183,10 @@ function ConnectionForm({config, credit, onSave, onClear, allowPreferencesOnly =
           <input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={128}
             value={code} onChange={event => { invalidate(); setCode(event.currentTarget.value); }} />
         </label>}
-        <p className="assist-hint">{t(`使用站点额度时由网站转发请求，模型固定为 ${DEFAULT_MODEL}。`,
-          `Site credits use ${DEFAULT_MODEL} through the website's server.`)}</p>
+        <p className="assist-hint">{t("由站点代为发送，按实际用量从卡密余额中扣费。","The site sends your requests and bills actual usage to your credits.")}</p>
       </> : <>
       <label className="reason-label">
-        {t('个人项目 Key', 'Project API key')}
+        {t('Api Key', 'API key')}
         <input
           type="password"
           autoComplete="off"
@@ -193,7 +194,7 @@ function ConnectionForm({config, credit, onSave, onClear, allowPreferencesOnly =
           spellCheck={false}
           maxLength={600}
           aria-invalid={keyInvalid || undefined}
-          aria-describedby={keyInvalid ? 'key-validation key-memory' : 'key-memory'}
+          aria-describedby={keyInvalid ? 'key-validation key-memory key-billing' : 'key-memory key-billing'}
           value={key}
           onChange={(e) => {
             invalidate();
@@ -201,68 +202,77 @@ function ConnectionForm({config, credit, onSave, onClear, allowPreferencesOnly =
           }}
         />
       </label>
+      <p className="assist-hint" id="key-billing">{t('由你的 OpenAI 项目付费。如果不勾选下方选项，刷新后需重新填写。', 'Your OpenAI project pays for usage. If you turn off remembering and save, you’ll need to re-enter the key after a refresh.')}</p>
       {keyInvalid && (
         <p id="key-validation" role="alert">
-          {t('Key 中含有空格，请重新粘贴。', 'The key contains spaces. Paste it again.')}
+          {t('Api Key 中含有空格，请重新粘贴。', 'The key contains spaces. Paste it again.')}
         </p>
       )}
       <label className="assist-check" id="key-memory">
         <input type="checkbox" checked={rememberKey} onChange={e => setRememberKey(e.currentTarget.checked)} />
-        {t('在此浏览器记住 Key', 'Remember key in this browser')}
+        {t('在此浏览器记住 Api Key', 'Remember key in this browser')}
       </label>
-      <label className="reason-label">
-        {t('OpenAI 模型 ID', 'OpenAI model ID')}
-        <input
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          maxLength={200}
-          aria-invalid={modelInvalid || undefined}
-          aria-describedby={modelInvalid ? 'model-validation' : undefined}
-          value={model}
-          placeholder={DEFAULT_MODEL}
-          onChange={(e) => {
-            invalidate();
-            setModel(e.target.value);
-          }}
-        />
-      </label>
-      {modelInvalid && (
-        <p id="model-validation" role="alert">
-          {t('请填写有效的模型 ID。', 'Enter a valid model ID.')}
-        </p>
-      )}
       </>}
-      <div className="model-options">
-        <label className="reason-label">
-          {t('推理强度', 'Reasoning effort')}
-          <select aria-label={t('推理强度', 'Reasoning effort')} aria-describedby="model-options-hint"
-            value={usingSol ? effort : 'auto'} disabled={!usingSol}
-            onChange={e => {
-              const next = e.target.value;
-              if (!validEffort(next)) return;
-              invalidate();
+      <details className="advanced-settings">
+        <summary>{t('高级设置', 'Advanced settings')}</summary>
+        {managed && <p>{t("站点使用的模型", "Site model")} · {DEFAULT_MODEL}</p>}
+        {!managed && (
+          <>
+            <label className="reason-label">
+              {t('OpenAI 模型 ID', 'OpenAI model ID')}
+              <input
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={200}
+                aria-invalid={modelInvalid || undefined}
+                aria-describedby={modelInvalid ? 'model-validation' : undefined}
+                value={model}
+                placeholder={DEFAULT_MODEL}
+                onChange={(e) => {
+                  invalidate();
+                  setModel(e.target.value);
+                }}
+              />
+            </label>
+            {modelInvalid && (
+              <p id="model-validation" role="alert">
+                {t('请填写有效的模型 ID。', 'Enter a valid model ID.')}
+              </p>
+            )}
+          </>
+        )}
+        <div className="model-options">
+          <label className="reason-label">
+            {t('推理强度', 'Reasoning effort')}
+            <select aria-label={t('推理强度', 'Reasoning effort')} aria-describedby="model-options-hint"
+              value={usingSol ? effort : 'auto'} disabled={!usingSol}
+              onChange={e => {
+                const next = e.target.value;
+                if (!validEffort(next)) return;
+                invalidate();
                 setEffort(next);
-            }}>
-            {usingSol ? EFFORTS.map(value => <option key={value} value={value}>{t(...effortOptions[value])}</option>)
-              : <option value="auto">{t('由模型决定', 'Model default')}</option>}
-          </select>
-        </label>
-        <label className="reason-label">
-          {t('服务速度', 'Service speed')}
-          <select aria-label={t('服务速度', 'Service speed')} aria-describedby="model-options-hint"
-            value={usingSol ? speed : DEFAULT_SPEED} disabled={!usingSol}
-            onChange={e => {
-              const next = e.target.value;
-              if (!validSpeed(next)) return;
-              invalidate();
+              }}>
+              {usingSol ? EFFORTS.map(value => <option key={value} value={value}>{t(...effortOptions[value])}</option>)
+                : <option value="auto">{t('由模型决定', 'Model default')}</option>}
+            </select>
+          </label>
+          <label className="reason-label">
+            {t('服务速度', 'Service speed')}
+            <select aria-label={t('服务速度', 'Service speed')} aria-describedby="model-options-hint"
+              value={usingSol ? speed : DEFAULT_SPEED} disabled={!usingSol}
+              onChange={e => {
+                const next = e.target.value;
+                if (!validSpeed(next)) return;
+                invalidate();
                 setSpeed(next);
-            }}>
-            {(usingSol ? SPEEDS : [DEFAULT_SPEED]).map(value =>
-              <option key={value} value={value}>{speedLabel(value)}</option>)}
-          </select>
-        </label>
-      </div>
+              }}>
+              {(usingSol ? SPEEDS : [DEFAULT_SPEED]).map(value =>
+                <option key={value} value={value}>{speedLabel(value)}</option>)}
+            </select>
+          </label>
+        </div>
+      </details>
       <p className="assist-hint" id="model-options-hint">
         {usingSol ? <>
           {speed === 'fast' && t('快速按标准费率的 2 倍计费。', 'Fast costs twice the standard rate.')}
@@ -280,9 +290,9 @@ function ConnectionForm({config, credit, onSave, onClear, allowPreferencesOnly =
         {displaySystemMessage(status)}
       </p>
       {!managed && <details className="run-history">
-        <summary>{t('如何选择模型与 Key', 'Choosing a model and API key')}</summary>
+        <summary>{t('如何选择模型与 Api Key', 'Choosing a model and API key')}</summary>
         <p>
-          {t('选择支持图像输入和结构化输出的模型。若 Key 无权查询模型，可直接启用。', 'Choose a model that supports image input and structured output. You can enable a key without permission to list models.')}
+          {t('选择支持图像输入和结构化输出的模型。如果 Api Key 没有查询模型的权限，可跳过测试，直接启用连接。', 'Choose a model that supports image input and structured output. You can enable a key without permission to list models.')}
         </p>
       </details>}
       {missingConfig && <p id="connection-hint" className="assist-hint action-hint"><span className="marker-text">{missingConfig}</span></p>}
@@ -297,7 +307,7 @@ function ConnectionForm({config, credit, onSave, onClear, allowPreferencesOnly =
         </button>}
         {!managed && config.key && (
           <button className="outline" type="button" disabled={saving} onClick={() => void save(() => onClear({...config, rememberKey, key:''}))}>
-            {t('断开并清除 Key', 'Disconnect and clear key')}
+            {t('断开并清除 Api Key', 'Disconnect and clear key')}
           </button>
         )}
         <button className="primary" disabled={saving || !canSave} aria-describedby={missingConfig ? 'connection-hint' : undefined}>
@@ -333,9 +343,9 @@ export function ReviewRequestPanel(props: ReviewRequestProps) {
   if (!batch.setup.confirmed) {
     return (
       <>
-        <p>{t('先确认本批次的任务与批阅规则，再选择批阅页。', 'Confirm the batch task and review rules, then select pages to review.')}</p>
+        <p>{t('先确认题目与批阅要求，再选择批阅页。', 'Confirm the task and grading instructions, then select pages to review.')}</p>
         <button className="primary" onClick={onSetup}>
-          {t('打开任务与模板', 'Open task and template')}
+          {t('打开题目与批阅要求', 'Open task and template')}
         </button>
       </>
     );
@@ -416,15 +426,15 @@ function AnswerSelection({ batch, doc, index: current, model, reasoningEffort, s
           <ParallelismSlider pages={indices.length} value={parallelism} onChange={onParallelismChange} />
           {viewed.length < indices.length && <p>{t('预览可核对页序和隐私遮挡，可跳过。', 'Preview to check page order and redactions, or skip it.')}</p>}
           <p>{creditBalance
-            ? t(`站点会将任务和所选 ${indices.length} 页的发送副本提交给 OpenAI，分别用于输入计数和生成结果，按实际用量从卡密扣费。`,
+            ? t(`站点会把题目、批阅要求和所选 ${indices.length} 页的副本发送给 OpenAI，用于计算用量和批阅。费用按实际用量从卡密余额扣除。`,
               `The site sends the task and ${indices.length} selected page ${indices.length === 1 ? 'copy' : 'copies'} to OpenAI for input counting and generation. Actual usage is charged to your site credits.`)
-            : t(`将任务和所选 ${indices.length} 页卷面发送至 OpenAI，按个人项目用量计费。`, `The task and ${indices.length} full ${indices.length === 1 ? 'page' : 'pages'} will be sent to OpenAI. Your OpenAI project is charged for usage.`)}</p>
+            : t(`将题目、批阅要求和所选 ${indices.length} 页卷面发送给 OpenAI，由你的 OpenAI 项目按用量付费。`, `The task and ${indices.length} full ${indices.length === 1 ? 'page' : 'pages'} will be sent to OpenAI. Your OpenAI project is charged for usage.`)}</p>
           {reviewRounds > 0 && <p>{t(`每页最多复核 ${reviewRounds} 轮，每轮另发带批注的整页图，保留遮挡并单独计费。`,
             `Up to ${reviewRounds} extra ${reviewRounds === 1 ? 'review' : 'reviews'} per page. Each sends the annotated page with its redactions and is billed separately.`)}</p>}
           {sendHint && <p className="assist-hint action-hint" id="send-page-hint" role="status"><span className="marker-text">{sendHint}</span></p>}
           <footer className="assist-actions">
             <button className="outline" onClick={onSetup}>
-              {t('调整批次任务', 'Edit batch task')}
+              {t('修改批阅要求', 'Edit instructions')}
             </button>
             <button className="primary" disabled={!ready} aria-describedby={sendHint ? 'send-page-hint' : undefined} onClick={send}>
               <ScanLine size={16} aria-hidden="true" />

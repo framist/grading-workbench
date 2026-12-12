@@ -1,11 +1,16 @@
 .site-settings .settings-project {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
   gap: .35rem .8rem; padding: .3rem 0 .85rem;
-  background: repeating-linear-gradient(90deg, var(--line) 0 3px, transparent 3px 7px) left bottom / 100% 1px no-repeat;
+  border-bottom: 1px solid var(--line);
 }
 .project-mark { width: 2.5rem; height: 2.5rem; transform: rotate(-5deg); }
 .settings-font-range { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.settings-font-range legend { padding: 0; margin-bottom: 5px; font-weight: 650; }
+.settings-font-range legend { padding: 0; margin-bottom: 5px; }
+.settings-options > div > label, .settings-font-range legend,
+.settings-options > .number-slider label, .settings-review-rounds label {
+  font: 600 .9rem/1.5 var(--ui-font);
+}
+.settings-font-range .number-slider-caption { font-size: .85rem; color: var(--muted); }
 .project-imprint { display: grid; gap: .22rem; justify-items: start; }
 .project-imprint strong {
   color: var(--deep); font-family: var(--serif);
@@ -65,4 +70,15 @@
 @media (min-width: 781px) {
   .immersive-desk:lang(en) .desk-brand { max-width: 100%; white-space: normal; }
   .immersive-desk:lang(en) .desk-brand > svg { flex-shrink: 0; }
+}
+
+.settings-help, .advanced-settings, .request-settings { margin: 12px 0; padding: 10px 12px; background: var(--panel); font-size: 14px; }
+.settings-help summary, .advanced-settings summary { color: var(--accent); font-weight: 600; }
+.settings-help[open] summary { margin-bottom: 12px; }
+.site-settings h3 { font: 650 16px/1.4 var(--ui-font); }
+.setup-form select { width: 100%; padding: 8px; border: 1px solid var(--line); color: var(--deep); background: white; }
+.setup-form .assist-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.model-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+@media (max-width: 440px) {
+  .site-settings .settings-options, .settings-font-range, .model-options { grid-template-columns: minmax(0,1fr); }
 }

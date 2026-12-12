@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 const button = (scope, name) => scope.getByRole('button', {name, exact: true});
-const screens = {批次目录:'library', 页序:'queue', 扫描页:'paper', 复核表单:'review'};
+const screens = {我的作业:'library', 页码:'queue', 卷面:'paper', 批阅:'review'};
 
 export const activeBatch = (page, title) =>
   page.locator('.catalog-open[aria-current="true"]').getByText(title, {exact: true}).waitFor({state:'attached'});
@@ -27,7 +27,8 @@ export async function switchScreen(page, title, method = 'tap') {
 }
 
 export async function placeInk(page, name, start, end, label) {
-  await page.getByRole('group', {name:'选取批注工具'}).getByRole('button', {name,exact:true}).click();
+  const tool = page.getByRole('group', {name:'选取批注工具'}).getByRole('button', {name,exact:true});
+  await tool.click();
   const paper = page.locator('.paper[data-ready="true"]');
   await paper.evaluate((el, [x,y]) => {
     const rect = el.getBoundingClientRect(), scroller = el.closest('.paper-scroll');
@@ -41,7 +42,30 @@ export async function placeInk(page, name, start, end, label) {
   await page.mouse.down();
   if (end) await page.mouse.move(...point(end), {steps:6});
   await page.mouse.up();
-  if (label) await page.getByLabel('落在纸上的文字', {exact:true}).fill(label);
+  if (label) await page.getByLabel('卷面显示的文字', {exact:true}).fill(label);
+}
+
+export async function checkToolStrip(page, mobile = false) {
+  const strip = await page.locator('#paper-tools').evaluate(bar => {
+    const bounds = bar.getBoundingClientRect();
+    const tools = [...bar.querySelectorAll('button[data-tool]')];
+    const rects = tools.map(tool => tool.getBoundingClientRect());
+    return {
+      count: tools.length,
+      names: tools.every(tool => tool.getAttribute('aria-label')),
+      rows: new Set(rects.map(rect => Math.round(rect.top))).size,
+      height: bounds.height,
+      width: bounds.width,
+      minTarget: Math.min(...rects.map(rect => Math.min(rect.width, rect.height))),
+      visible: rects.every(rect => rect.left >= bounds.left && rect.right <= bounds.right &&
+        rect.top >= bounds.top && rect.bottom <= bounds.bottom),
+    };
+  });
+  assert.equal(strip.count, 10);
+  assert.ok(strip.names && strip.visible, JSON.stringify(strip));
+  assert.equal(strip.rows, mobile ? 2 : 1);
+  assert.ok(strip.minTarget >= (mobile ? 44 : 30), JSON.stringify(strip));
+  assert.ok(strip.height <= (mobile ? 146 : 44), JSON.stringify(strip));
 }
 
 export async function inspectDesk(page, mobile) {
@@ -78,21 +102,16 @@ export async function inspectDesk(page, mobile) {
   assert.deepEqual(geometry.chrome, [], 'A full-width header or navigation precedes the paper');
   assert.equal(geometry.overflow, false);
   if (geometry.plainSurface) {
-    assert.equal(geometry.deskImage,'none','Contrast preferences must remove the decorative cloth');
+    assert.equal(geometry.deskImage,'none','High contrast keeps the desk background plain');
     for (const side of geometry.sideStyles)
       assert.equal(side.image,'none','Contrast preferences must remove the panel decoration');
   } else {
-    assert.match(geometry.deskImage, /url\(/, 'The entire desk shares the linen surface');
-    assert.equal(geometry.sideStyles[0].paint,geometry.sideStyles[1].paint,'Side panels must use the same flat wash');
+    if (mobile) assert.equal(geometry.deskImage, 'none');
+    else assert.match(geometry.deskImage, /desk-linen/, 'Desktop texture belongs on the desk only');
     for (const side of geometry.sideStyles) {
-      assert.equal(side.paint,'rgb(242, 244, 237)','Sidebar paper must be opaque');
-      if (mobile) {
-        assert.equal(side.image,'none');
-      } else {
-        assert.match(side.image,/paper-edge-(left|right)/,'Each desktop sidebar must have a torn paper edge');
-      }
-      assert.equal(side.opacity,'1','The panel color must not fade the controls or text');
-      assert.ok(side.left !== 'solid' && side.right !== 'solid','A solid rule splits the desk');
+      assert.equal(side.paint,'rgb(253, 253, 249)');
+      assert.equal(side.image,'none');
+      assert.equal(side.opacity,'1');
     }
     assert.equal(geometry.center.paint,'rgba(0, 0, 0, 0)','The workspace between the two sheets must expose the desk');
     assert.equal(geometry.sheetPaint,'rgb(255, 255, 255)','The original page should stay opaque white');
@@ -119,9 +138,9 @@ export async function inspectDesk(page, mobile) {
     assert.ok(library.width > 0 && paperColumn.width > library.width && paperColumn.width > review.width);
     assert.ok(library.right <= paperColumn.x + 2 && paperColumn.right <= review.x + 2, 'Columns are out of order');
     assert.ok([library,paperColumn,review].every(r => r.y < height * .08), 'Workspace columns start too low');
-    assert.equal(await button(page.locator('.desk-library'), '上传新批次').isVisible(), true);
-    assert.equal(await button(page.locator('.desk-library'), '网站设置').isVisible(), true);
-    assert.equal(await button(page.locator('.desk-review'), /^(处理本页|查看本页建议)$/).isVisible(), true);
+    assert.equal(await button(page.locator('.desk-library'), '导入作业').isVisible(), true);
+    assert.equal(await button(page.locator('.desk-library'), '设置').isVisible(), true);
+    assert.ok(await page.locator('.page-heading h2').isVisible());
     assert.equal(await page.locator('.desk-review').getByLabel('本页得分').isVisible(), true);
   }
   return {width, height, sheet, paperColumn, library, review};
@@ -197,4 +216,23 @@ export async function verifyOptionalMask(page, image) {
   await page.waitForFunction(data => document.querySelector('.page-mask-surface img')?.src === data,original);
   assert.ok(await add() === masked,'Reapplying the same rectangle must reproduce the same preview');
   await send.click({trial:true});
+}
+
+export async function showTranscript(page) {
+  const section = page.locator('details.assist-section').filter({has:page.locator('.transcript-box')});
+  await section.waitFor();
+  if (!await section.evaluate(el => el.open)) await section.locator('summary').click();
+  await page.getByLabel('识别出的作答文字', {exact:true}).waitFor();
+}
+
+export async function showSuggestions(page) {
+  const pane = page.locator('.suggestion-pane');
+  if (!await pane.isVisible()) await button(page, /^(查看本页建议|核对建议|查看批阅记录)$/).click();
+  await pane.waitFor();
+}
+
+export async function showEditor(page) {
+  const back = button(page, '返回我的批阅');
+  if (await back.isVisible()) await back.click();
+  await page.locator('#review-panel').waitFor({state:'attached'});
 }

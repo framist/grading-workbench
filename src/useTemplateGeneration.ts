@@ -10,7 +10,7 @@ import { FULL_PAGE, pageImageHash, pageInputKey } from './pageInput';
 import { displayAngle } from './model';
 import { reviseSetup } from './assistance';
 
-const changed = () => new Error(t('批次、模板或 API 配置已改变，请重新预览并起草。', 'The batch, template, or API settings have changed. Preview the inputs and draft again.'));
+const changed = () => new Error(t('作业、批阅要求或 AI 设置有变化，请重新核对发送内容再起草。', 'The assignment, instructions or AI settings changed. Check what will be sent before drafting again.'));
 const hashText = (s: string) => digest(new TextEncoder().encode(s).buffer);
 export function useTemplateGeneration(desk: Desk, connection: () => ModelConnection | null) {
   const pending = useRef<AbortController | null>(null);

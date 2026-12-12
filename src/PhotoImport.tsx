@@ -32,6 +32,7 @@ export function PhotoImport({ upload }: { upload: (file: File) => Promise<unknow
   const [capturing, setCapturing] = useState(true);
   const job = useRef<AbortController | null>(null);
   useEffect(() => () => job.current?.abort(), []);
+  const pageNumber = (selected ?? pages.length) + 1;
   const preview = draft ?? (selected === null ? null : pages[selected]);
 
   async function process(flat: HTMLCanvasElement) {
@@ -61,9 +62,9 @@ export function PhotoImport({ upload }: { upload: (file: File) => Promise<unknow
     if (draft) setDraft(page);
     else setPages(pages.map((old, i) => i === selected ? page : old));
   }
-  function done() {
+  function done(continueShooting = false) {
     if (draft) setPages([...pages, draft]);
-    setDraft(null); setSource(null); setSelected(null); setCapturing(false); setError('');
+    setDraft(null); setSource(null); setSelected(null); setCapturing(continueShooting); setError('');
   }
   function move(step: number) {
     if (selected === null) return;
@@ -77,7 +78,7 @@ export function PhotoImport({ upload }: { upload: (file: File) => Promise<unknow
     if (job.current) return;
     const ctl = new AbortController();
     job.current = ctl;
-    setError(''); setStatus(t('正在生成扫描批次…', 'Preparing scanned batch…'));
+    setError(''); setStatus(t('正在整理扫描页…', 'Preparing scans…'));
     try {
       const file = await scannedPDF(pages);
       ctl.signal.throwIfAborted();
@@ -89,6 +90,7 @@ export function PhotoImport({ upload }: { upload: (file: File) => Promise<unknow
     {status && <p role="status">{status}</p>}
     {error && <p role="alert" className="modal-warn">{error}</p>}
     {!status && (preview ? <>
+      <p className="scan-page-number">{t(`第 ${pageNumber} 页 · 核对方向和字迹`, `Page ${pageNumber} · Check orientation and handwriting`)}</p>
       <div className="scan-preview-box"><PageImage page={preview}/></div>
       <div className="scan-actions" role="group" aria-label={t('页面颜色', 'Page colors')}>
         <button className="outline" disabled={!preview.corrected} aria-pressed={preview.mode === 'corrected'} onClick={() => update({ ...preview, mode: 'corrected' })}>{t('自动校正', 'Auto correction')}</button>
@@ -102,7 +104,8 @@ export function PhotoImport({ upload }: { upload: (file: File) => Promise<unknow
           <button className="outline" disabled={selected === pages.length - 1} onClick={() => move(1)}>{t('后移一页', 'Move later')}</button>
           <button className="outline" onClick={() => { setPages(pages.filter((_, i) => i !== selected)); setSelected(null); setCapturing(pages.length === 1); }}>{t('删除此页', 'Remove page')}</button>
         </>}
-        <button className="primary" onClick={done}>{draft ? t('收下此页', 'Keep page') : t('完成调整', 'Done editing')}</button>
+        <button className="primary" onClick={() => done()}>{draft ? t('收下此页', 'Keep page') : t('完成调整', 'Done editing')}</button>
+        {draft && pages.length + 1 < MAX_PAGES && <button className="subtle" onClick={() => done(true)}>{t("收下并拍下一页", "Keep and scan next")}</button>}
       </div>
     </> : source ? <ScanCrop image={source} initialCorners={crop.current}
       onCrop={(flat, corners) => { crop.current = corners; void process(flat); }}
@@ -110,6 +113,7 @@ export function PhotoImport({ upload }: { upload: (file: File) => Promise<unknow
       : <>
         {capturing && pages.length < MAX_PAGES && <ScanCamera onImage={image => { crop.current = undefined; setSource(image); setError(''); }}/>}
         {!!pages.length && <>
+          <p className="scan-page-number">{t("点缩略图可旋转、调换顺序或删除。", "Tap a thumbnail to rotate, reorder or delete a page.")}</p>
           <ol className="scan-pages">{pages.map((page, i) => <li key={i}>
             <button className="outline" onClick={() => { setSelected(i); setCapturing(false); setError(''); }}
               aria-label={t(`编辑第 ${i+1} 页`, `Edit page ${i+1}`)}><PageImage page={page} thumb/><span>{i+1}</span></button>

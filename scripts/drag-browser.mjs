@@ -1,3 +1,4 @@
+import { showEditor } from './desk-layout.mjs';
 import assert from 'node:assert/strict';
 import {readFile, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -38,10 +39,11 @@ async function clearSelection(page,paper) {
 }
 
 export async function prepareReview(page,transport,root,reviewRounds,pageComment = null) {
-  await page.goto(root);
-  await button(page,'查看固定任务草案').waitFor();
+  await page.goto(root); await page.locator(".start-example").click();
+  await button(page,'查看样卷的批阅要求').waitFor();
   await configure(page,model);
-  await button(page,'网站设置').click();
+  await button(page,'设置').click();
+  await page.locator('.advanced-settings > summary').click();
   await field(page,'改词排版').selectOption('ai');
   if (reviewRounds !== undefined) {
     const slider = field(page,'AI 批注复核轮数');
@@ -50,14 +52,14 @@ export async function prepareReview(page,transport,root,reviewRounds,pageComment
   }
   await button(page,'关闭').click();
   await upload(page,'Move ink',await practicePages([1]));
-  await button(page,'设置任务与模板').click();
-  await field(page,'题名').fill('A Place to Learn');
-  await field(page,'完整题干').fill('Continue the garden story. Use the two printed paragraph starters.');
+  await button(page,'填写题目与批阅要求').click();
+  await field(page,'作业标题').fill('A Place to Learn');
+  await field(page,'题目原文').fill('Continue the garden story. Use the two printed paragraph starters.');
   await field(page,'批阅重点与例外').fill('Review only the handwritten continuation.');
   await button(page,'使用练习用 25 分细则').click();
-  await button(page,'确认任务、细则与模板').click();
+  await button(page,'确认批阅要求').click();
   const {setup}=await batchData(page,fileName);
-  await button(page,'开始 AI 批阅').click();
+  await button(page,'请 AI 先批').click();
   const preview=page.getByAltText('将发送的整页 JPEG');
   await preview.evaluate(img=>img.decode());
   const originalJPEG=await preview.getAttribute('src');
@@ -84,11 +86,11 @@ export async function prepareReview(page,transport,root,reviewRounds,pageComment
   }});
   await button(page,'批阅 1 页').click();
   await response.arrived;
-  await button(page,'采用所选项').click();
-  await button(page,'关闭').click();
+  await button(page,'采用所选建议').click();
+  await showEditor(page);
   await page.locator('.mark-card').getByText('bring → brought',{exact:true}).waitFor();
-  await button(page,'确认本页').last().click();
-  await button(page,'导出已确认批次').waitFor();
+  await button(page,/^(仅确认本页|确认本页)$/).last().click();
+  await button(page,'导出整份作业').waitFor();
 }
 
 export async function verifyDrag({browser,origin,root,output}) {
@@ -248,10 +250,10 @@ export async function verifyDrag({browser,origin,root,output}) {
     const renderedSource=await canvasLabelInk(ink,sourceLine);
     assert.equal(renderedSource.total,0);
     await paper.screenshot({path:resolve(output,'dragged-correction-and-score.png')});
-    await button(page,'确认本页').last().click();
+    await button(page,/^(仅确认本页|确认本页)$/).last().click();
     let layerHash;
-    for (const [action,name] of [['下载 PDF','annotated'],['下载套印','ink-only']]){
-      await button(page,'导出已确认批次').click();
+    for (const [action,name] of [['下载 PDF','annotated'],['仅导出红笔','ink-only']]){
+      await button(page,'导出整份作业').click();
       const wait=page.waitForEvent('download');
       await button(page,action).click();
       const file=await wait;

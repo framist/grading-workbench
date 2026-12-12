@@ -1,3 +1,4 @@
+import { showTranscript, showSuggestions, showEditor } from './desk-layout.mjs';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -5,8 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { activeBatch } from './desk-layout.mjs';
 
 const button = (page, name) => page.getByRole('button', {name, exact:true});
-const queue = page => page.getByRole('region', {name:'AI 批阅队列', exact:true});
-const phase = (page, value) => page.locator('[aria-label="AI 批阅队列"][data-phase="' + value + '"]').waitFor();
+const queue = page => page.getByRole('region', {name:'AI 批阅进度', exact:true});
+const phase = (page, value) => page.locator('[aria-label="AI 批阅进度"][data-phase="' + value + '"]').waitFor();
 const fakeKey = 'queue-local-test';
 const endpoint = 'https://api.openai.com/v1/responses';
 const usage = {
@@ -127,12 +128,18 @@ async function mockServer(ctx, origin, setStreamRoute) {
   };
 }
 
+async function revealUsage(page) {
+  const summaries = queue(page).locator('.queue-usage:not([open]) > summary');
+  while (await summaries.count()) await summaries.first().press('Enter');
+  await queue(page).locator('[data-metric=input]').first().waitFor();
+}
+
 async function assertInlineMeter(page) {
-  const meter = queue(page).locator('.queue-meter');
+  const meter = queue(page).locator('summary.queue-meter');
   assert.equal(await meter.getAttribute('aria-label'), '本页模型 Token 用量');
   const lines = await meter.locator(':scope > span').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().top));
-  assert.equal(lines.length,4);
-  assert.ok(Math.max(...lines) - Math.min(...lines) < 2, 'All four metrics fit on one line');
+  assert.equal(lines.length,2);
+  assert.ok(Math.max(...lines) - Math.min(...lines) < 2, 'The usage link and cost fit on one line');
   const detail = await meter.getAttribute('title');
   assert.match(detail,/输入/); assert.match(detail,/可见输出采样速率/);
 
@@ -141,7 +148,7 @@ async function assertInlineMeter(page) {
 async function choose(page, indices) {
   await page.getByRole('dialog').waitFor({state:'hidden'});
   const before = await readDemo(page);
-  await button(page,'开始 AI 批阅').click();
+  await button(page,'请 AI 先批').click();
   const selector = page.getByRole('group', {name:'批阅页码'});
   await button(page,'清空').click();
   assert.equal(await button(page,'批阅 0 页').isDisabled(), true);
@@ -179,15 +186,16 @@ async function writeSplit(response, packet, marker) {
 }
 
 async function openConnectedDemo(page,root,settings) {
-  await page.goto(root);
-  await activeBatch(page,'合成演示批次');
-  await button(page,'任务与模板').click();
-  if (await page.getByLabel('批次满分').inputValue() === '')
+  await page.goto(root); await page.locator(".start-example").click();
+  await activeBatch(page,'试批样卷');
+  await button(page,'题目与批阅要求').click();
+  if (await page.getByLabel('作业满分').inputValue() === '')
     await button(page,'使用练习用 25 分细则').click();
-  await button(page,'确认任务、细则与模板').click();
-  await button(page,'网站设置').click();
+  await button(page,'确认批阅要求').click();
+  await button(page,'设置').click();
+  await page.locator('.advanced-settings > summary').click();
   await page.getByRole('slider',{name:'AI 批注复核轮数'}).press('Home');
-  await page.getByLabel('个人项目 Key').fill(fakeKey);
+  await page.getByLabel('Api Key', { exact: true }).fill(fakeKey);
   if (settings) {
     await page.getByLabel('推理强度',{exact:true}).selectOption(settings.effort);
     await page.getByLabel('服务速度',{exact:true}).selectOption(settings.speed);
@@ -217,9 +225,10 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     await phase(page,'waiting');
     assert.deepEqual(mock.calls,[0]);
     assert.equal(await queue(page).count(), 1);
+    await revealUsage(page);
     const metric = name => queue(page).locator('[data-metric="' + name + '"]');
     assert.equal(await metric('input').innerText(), '—');
-    assert.match(await queue(page).locator('.queue-meter').getAttribute('title'), /已发送/);
+    assert.match(await queue(page).locator('summary.queue-meter').getAttribute('title'), /已发送/);
     assert.equal(await metric('output').innerText(), '—');
     assert.equal(await metric('rate').innerText(), '— tok/s');
     await assertInlineMeter(page);
@@ -263,20 +272,21 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     assert.doesNotMatch(await page.locator('body').innerText(),new RegExp(pendingText+'|'+privateReasoning));
 
     // View the same live queue on the workbench without opening another request.
-    await button(page,'关闭').click();
+    await showEditor(page);
     await phase(page,'receiving');
     assert.equal(await queue(page).count(),1);
-    await button(page,'收起内置批次').click();
+    await button(page,'收起示例作业').click();
     await page.getByRole('button',{name:/^第 2 页，/}).click();
     assert.match(await queue(page).locator('.queue-current').innerText(), /第 1 页/);
     assert.deepEqual(mock.calls,[0]);
-    await button(page,'展开内置批次').click();
+    await button(page,'展开示例作业').click();
     await page.screenshot({path:resolve(output,'queue-stream-desktop.png')});
     first.end(sse('response.completed',{response:envelope('completed',text)}));
     const {res:second} = await b();
     await phase(page,'waiting');
     assert.deepEqual(mock.calls,[0,2]);
     // A completed response with missing usage still produces a usable review.
+    await revealUsage(page);
     second.write(sse('response.created',{response:{status:'in_progress',usage:{input_tokens:32}}}));
     await metric('input').filter({hasText:'32'}).waitFor();
     second.end(sse('response.completed',{response:{...envelope('completed',result(start.context,'A volunteer helped me measure the boards, but the wet wood was too heavy.'),false),usage:{input_tokens:0}}}));
@@ -291,8 +301,9 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     assert.equal(runs[0].usage.estimate.nanoUSD,10480000);
     assert.equal(runs[1].usage,null);
     assert.equal(runs[1].reportedInput,0);
+    await revealUsage(page);
     assert.equal(await metric('input').innerText(),'0');
-    assert.match(await queue(page).locator('.queue-meter').getAttribute('title'),/费用未知/);
+    assert.match(await queue(page).locator('summary.queue-meter').getAttribute('title'),/费用未知/);
 
     // Incomplete and disconnected replies have different accounting evidence.
     for (const metered of [true,false]) {
@@ -315,24 +326,26 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
       runs = (await readDemo(page)).runs;
       assert.equal(runs.at(-1).status,'failed');
       assert.equal(runs.at(-1).usage?.estimate?.nanoUSD ?? null,metered ? 10480000 : null);
+      await revealUsage(page);
       if (metered) {
         assert.equal((await metric('input').innerText()).replaceAll(',',''), '2080');
         assert.equal(await metric('output').innerText(),'680');
-        const meter = queue(page).locator('.queue-meter');
+        const meter = queue(page).locator('summary.queue-meter');
         assert.match(await meter.getAttribute('title'), /缓存读取 400/);
-        await meter.press('Enter');
         await queue(page).getByText('缓存读取 400 token',{exact:true}).waitFor();
         await meter.press('Enter');
+        await queue(page).getByText('缓存读取 400 token',{exact:true}).waitFor({state:'hidden'});
+        await revealUsage(page);
         assert.equal(await metric('cost').innerText(),'$0.01048');
-        assert.match(await queue(page).locator('.queue-meter').getAttribute('title'), /回执的输出 token，含推理/);
+        assert.match(await queue(page).locator('summary.queue-meter').getAttribute('title'), /回执的输出 token，含推理/);
         assert.equal(await metric('rate').innerText(), '— tok/s');
       } else {
         assert.equal(await metric('input').innerText(), '341');
         assert.equal(runs.at(-1).reportedInput,341);
         assert.equal(await metric('output').innerText(), '≈' + est(pendingText));
-        assert.match(await queue(page).locator('.queue-meter').getAttribute('title'), /费用未知/);
+        assert.match(await queue(page).locator('summary.queue-meter').getAttribute('title'), /费用未知/);
       }
-      await button(page,'关闭').click();
+      await showEditor(page);
     }
 
     // A terminal cancellation from the service can have a billable receipt.
@@ -348,12 +361,12 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     assert.equal(await metric('cost').innerText(),'$0.01048');
     await page.getByText('已保存到本机',{exact:true}).waitFor({state:'attached'});
     assert.deepEqual((await readDemo(page)).runs.slice(-2).map(r=>r.status), ['cancelled','cancelled']);
-    await button(page,'关闭').click();
+    await showEditor(page);
 
     // Mobile user stops in flight via keyboard. The selected second page must never be sent.
     await page.setViewportSize({width:390,height:844});
     await page.emulateMedia({reducedMotion:'reduce'});
-    await button(page,'复核表单').click();
+    await button(page,'批阅').click();
     const next = await choose(page,[0,1]);
     const active = mock.expect(0,next.images[0],next.context);
     await next.send.click();
@@ -362,13 +375,14 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     res.write(sse('response.output_text.delta',{delta:pendingText}));
     await phase(page,'receiving');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false);
-    await button(page,'关闭').click();
-    await button(page,'扫描页').click();
+    await showEditor(page);
+    await button(page,'卷面').click();
     const mobileProgress = button(page,'查看批阅进度');
     assert.match(await mobileProgress.innerText(),/第 1 页.*完成 0 \/ 2/s);
     await page.screenshot({path:resolve(output,'queue-paper-mobile.png')});
     await mobileProgress.click();
     await phase(page,'receiving');
+    await revealUsage(page);
     await delay(300);
     res.write(sse('response.output_text.delta',{delta:'这也是合成增量，仅用于模拟采样。'}));
     await metric('rate').filter({hasText:/[1-9]/}).waitFor();
@@ -377,7 +391,7 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
       if (section.getAnimations({subtree:true}).some(a => a.playState === 'running'))
         throw Error('Queue motion still runs under reduced motion');
     });
-    const stop = button(queue(page),'停止队列');
+    const stop = button(queue(page),'停止批阅');
     await page.setViewportSize({width:320,height:720});
     await page.emulateMedia({reducedMotion:'reduce',forcedColors:'active'});
     assert.ok(await page.evaluate(() => matchMedia('(forced-colors: active)').matches));
@@ -435,7 +449,7 @@ export async function verifyBatchAdoption({browser, origin, root, setStreamRoute
   const mock = await mockServer(ctx,origin,setStreamRoute);
   const page = await ctx.newPage();
   const field = name => page.getByLabel(name,{exact:true});
-  const bulk = n => button(page,`采用所有页建议（${n} 页）`);
+  const bulk = n => button(page,`批量采用所选建议（${n} 页）`);
   try {
     await openConnectedDemo(page,root);
     const {images,context,send} = await choose(page,[0,1,2,3]);
@@ -447,27 +461,30 @@ export async function verifyBatchAdoption({browser, origin, root, setStreamRoute
       res.end(sse('response.completed',{response:envelope('completed',result(context,original(i)))}));
     }
     await bulk(4).waitFor();
-    await field('备注或处理理由').fill('本页由教师另行评阅。');
+    await page.locator('.decision-note summary').click();
+    await field('备注或退回理由').fill('本页由教师另行评阅。');
     await button(page,'退回本页建议').click();
+    await button(page,'下一页').click();
     await bulk(3).waitFor();
-
-    await button(page,'下页').click();
-    await field('采用分数值').fill('17.5');
-    await field('采用并核对转写').uncheck();
+    await showTranscript(page);
+    await field('要采用的分数').fill('17.5');
+    await field('采用这段作答文字').uncheck();
     await button(page,'下页').click();
     const edited = 'The teacher checked this transcription against page three.';
-    await field('建议转写').fill(edited);
+    await showTranscript(page);
+    await field('识别出的作答文字').fill(edited);
     await field('采用分数').uncheck();
     await button(page,'上页').click();
-    assert.equal(await field('采用分数值').inputValue(),'17.5');
-    assert.equal(await field('采用并核对转写').isChecked(),false);
+    await showTranscript(page);
+    assert.equal(await field('要采用的分数').inputValue(),'17.5');
+    assert.equal(await field('采用这段作答文字').isChecked(),false);
     await bulk(3).click();
     await bulk(3).waitFor({state:'detached'});
-    await button(page,'关闭').click();
+    await showEditor(page);
     await page.getByText('已保存到本机',{exact:true}).waitFor();
 
     await page.reload();
-    await activeBatch(page,'合成演示批次');
+    await activeBatch(page,'试批样卷');
     assert.equal(await field('本页得分').inputValue(),'17.5');
     const {pages,runs} = await readDemo(page);
     assert.deepEqual(runs.map(r=>r.decision.status),['rejected','adopted','adopted','adopted']);
@@ -478,10 +495,10 @@ export async function verifyBatchAdoption({browser, origin, root, setStreamRoute
     assert.deepEqual(pages.map(p=>p.score),[null,17.5,null,context.maximum,null]);
     assert.ok(pages.every(p=>p.approvedRevision===null));
     assert.equal(pages[4].aid.decision,null);
-    await button(page,/^(处理本页|查看本页建议)$/).click();
-    assert.equal(await page.getByRole('button',{name:/采用所有页建议/}).count(),0);
-    await button(page,'关闭').click();
-    await button(page,'导出批次').click();
+    await showSuggestions(page);
+    assert.equal(await page.getByRole('button',{name:/批量采用所选建议/}).count(),0);
+    await showEditor(page);
+    await button(page,'导出作业').click();
     await page.getByText(/还有 5 页待确认/).waitFor();
     assert.ok(await button(page,'下载 PDF').isDisabled());
     mock.assertClean();
@@ -497,7 +514,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
   page.on('pageerror',error => errors.push(error.message));
   const row = i => queue(page).locator(`.queue-page-row[data-source-index="${i}"]`);
   const log = i => queue(page).locator(`.queue-log li[data-source-index="${i}"]`);
-  const limit = () => page.getByRole('dialog').getByRole('slider',{name:'并行页数',exact:true});
+  const limit = () => page.getByRole('slider',{name:'同时批阅的页数',exact:true});
   const firstSettings={effort:'xhigh',speed:'fast'}, nextSettings={effort:'xhigh',speed:'ultrafast'};
   const finish = (response,index,context,actualTier='default') => {
     const completed = envelope('completed',result(context,`I helped the gardener on day ${index + 1}.`));
@@ -524,6 +541,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     const [a,b] = await Promise.all([request[0](),request[1]()]);
     await row(0).and(page.locator('[data-phase="waiting"]')).waitFor();
     await row(1).and(page.locator('[data-phase="waiting"]')).waitFor();
+    await revealUsage(page);
     a.res.write(sse('response.created',{response:{status:'in_progress',usage:{input_tokens:176,output_tokens:99}}}));
     await row(0).locator('[data-metric="input"]').filter({hasText:'176'}).waitFor();
     assert.equal(await row(1).locator('[data-metric="input"]').innerText(),'—');
@@ -535,12 +553,13 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     assert.deepEqual([...mock.calls].sort(),[0,1]);
     // A saved speed change applies on the next authorization. Remaining pages of this
     // five-page dispatch must still use the original speed, effort and proof layout.
-    await button(page,'关闭').click();
-    await button(page,'网站设置').click();
+    await showEditor(page);
+    await button(page,'设置').click();
+  await page.locator('.advanced-settings > summary').click();
     await page.getByRole('combobox',{name:'改词排版',exact:true}).selectOption('frontend');
     await page.getByLabel('服务速度',{exact:true}).selectOption(nextSettings.speed);
     await button(page,'启用连接').click();
-    await button(page,/^(处理本页|查看本页建议)$/).click();
+    assert.equal(await queue(page).count(),1);
     assert.deepEqual([...mock.calls].sort(),[0,1]);
     a.res.write(sse('response.output_text.delta',{delta:'A'.repeat(32)}));
     b.res.write(sse('response.output_text.delta',{delta:'B'.repeat(68)}));
@@ -592,7 +611,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     });
 
     // A disconnected in-flight page does not dispatch subsequent pages, or discard its peer's billable reply.
-    await button(page,'关闭').click();
+    await showEditor(page);
     const second = await choose(page,[0,1,2]);
     await limit().press('ArrowRight');
     const x = mock.expect(0,second.images[0],second.context,nextSettings);
@@ -618,7 +637,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
 
     // An effort change cancels an existing authorization. Even if the two in-flight
     // responses arrive afterward, only their usage may be retained, never their review.
-    await button(page,'关闭').click();
+    await showEditor(page);
     const third = await choose(page,[0,2,4]);
     assert.equal(await limit().inputValue(),'2');
     const late={...nextSettings,lateJSON:true};
@@ -627,11 +646,11 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await page.evaluate(()=>{ window.__lateQueueReceipt=true; });
     await third.send.click();
     const open = await Promise.all([m(),n()]);
-    await button(page,'关闭').click();
-    await button(page,'网站设置').click();
+    await showEditor(page);
+    await button(page,'设置').click();
+  await page.locator('.advanced-settings > summary').click();
     await page.getByLabel('推理强度',{exact:true}).selectOption('max');
     await button(page,'启用连接').click();
-    await button(page,/^(处理本页|查看本页建议)$/).click();
     const cancelled = await savedRound(8,['cancelled','cancelled','cancelled']);
     assert.ok(cancelled.every(run => !run.result && !run.usage));
     assert.ok(cancelled.every(run => run.serviceSpeed===nextSettings.speed && run.reasoningEffort===nextSettings.effort));
@@ -645,7 +664,7 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     await log(2).getByText(/\$0\.02096/).waitFor();
     assert.deepEqual(mock.calls.slice(7).sort(),[0,2]);
     await page.reload();
-    await activeBatch(page,'合成演示批次');
+    await activeBatch(page,'试批样卷');
     const restoredBatch=await readDemo(page);
     const restored = restoredBatch.runs;
     assert.deepEqual(restored.map(r=>r.sent),[true,true,true,true,true,true,true,false,true,true,false]);
@@ -653,11 +672,12 @@ export async function verifyConcurrentQueue({browser, origin, root, output, setS
     assert.deepEqual(restored.slice(8).map(r=>r.usage?.serviceTier ?? null),['fast','fast',null]);
     assert.equal(JSON.stringify(restoredBatch).includes(staleText),false);
     assert.ok(restoredBatch.pages.every(p=>p.score===null && p.marks.length===0 && !p.aid.decision));
-    await button(page,'网站设置').click();
+    await button(page,'设置').click();
+  await page.locator('.advanced-settings > summary').click();
     assert.equal(await page.getByLabel('推理强度',{exact:true}).inputValue(),'max');
     assert.equal(await page.getByLabel('服务速度',{exact:true}).inputValue(),nextSettings.speed);
     await page.getByRole('slider',{name:'AI 批注复核轮数'}).press('Home');
-  await page.getByLabel('个人项目 Key').fill(fakeKey);
+  await page.getByLabel('Api Key', { exact: true }).fill(fakeKey);
     await button(page,'启用连接').click();
     await choose(page,[0,1]);
     assert.equal(await limit().inputValue(),'2');

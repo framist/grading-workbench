@@ -35,11 +35,11 @@ const editorMessages = {
   pageScan: () => t('此页检查失败，可换页或使用教师资料。', 'This page could not be checked. Choose another page or use teacher materials.'),
   restored: () => t('上次 AI 草案已撤回，已恢复此前的审阅内容。', 'The last AI draft was withdrawn. Your previous draft has been restored.'),
   adopted: () => t('草案已载入。', 'Draft loaded.'),
-  kept: () => t('已保留原任务。', 'Original task kept.'),
+  kept: () => t('已保留原来的要求。', 'Original task kept.'),
   cancelled: () => t('已取消起草。', 'Drafting cancelled.'),
-  missingTask: () => t('题名或题干待补，请在任务草案中填写。', 'Enter a title and the full prompt in the task draft.'),
-  invalidMaximum: () => t('满分待核，请填写 1 至 150 的整数。', 'Enter a whole number between 1 and 150 for the maximum score.'),
-  missingCriteria: () => t('请补充分项细则，或选择练习用细则。', 'Add rubric criteria or choose the practice rubric.'),
+  missingTask: () => t('请填写作业标题和题目原文。', 'Enter a title and the full prompt in the task draft.'),
+  invalidMaximum: () => t('请填写作业满分，范围为 1 至 150 的整数。', 'Enter a whole number between 1 and 150 for the maximum score.'),
+  missingCriteria: () => t('请补充评分标准，或选择练习用细则。', 'Add rubric criteria or choose the practice rubric.'),
 };
 function editorMessage(key: string) {
   if (Object.hasOwn(editorMessages, key)) return editorMessages[key as keyof typeof editorMessages]();
@@ -139,7 +139,7 @@ function TemplateEditor({
   const [scans, setScans] = useState<Record<number, ScanReport>>({});
   const [choosingPage, setChoosingPage] = useState(true);
   const [scanError, setScanError] = useState('');
-  const [aiOpen, setAiOpen] = useState(true);
+  const [aiOpen, setAiOpen] = useState(false);
   const [materials, setMaterials] = useState('');
   const [includePage, setIncludePage] = useState(true);
   const [preview, setPreview] = useState<PageInputPreview | null>(null);
@@ -249,12 +249,12 @@ function TemplateEditor({
     : editingMask ? t('请先应用或取消参考页的遮挡。', 'Apply or cancel the reference-page redaction first.')
     : plan.blank ? t('请换一张有内容的参考页，或只用教师资料起草。', 'Choose a reference page with content or draft from teacher materials only.')
     : scanError && !scans[sourceIndex] ? t('参考页检查未完成，请更换来源页，或只用教师资料起草。', 'The reference page could not be checked. Choose another page or use teacher materials only.')
-    : !input || choosingPage || !scans[sourceIndex] ? t('请待参考页检查和整页预览完成。', 'Wait for the page check and full-page preview to finish.') : '';
+    : !input || choosingPage || !scans[sourceIndex] ? t('正在检查参考页，请等整页预览显示后再起草。', 'Wait for the page check and full-page preview to finish.') : '';
   const sendHint = sourceHint || (creditBalance?.availableNanoUsd === 0
     ? new SiteCreditError('insufficient_balance').message : '');
   const canSend = connected && !sendHint;
-  const confirmHint = pending ? t('起草完成后可审阅并确认任务。', 'You can review and confirm the task once drafting finishes.')
-    : proposal ? t('请先将 AI 草案放入审阅区，或选择「保留原任务」。', 'Move the AI draft to the editor or choose “Keep original task.”')
+  const confirmHint = pending ? t('AI 正在起草，完成后请核对并确认批阅要求。', 'You can review and confirm the task once drafting finishes.')
+    : proposal ? t('请选择「使用这份草案」或「保留原来的要求」，再确认批阅要求。', 'Choose “Use this draft” or “Keep my instructions” before confirming.')
     : editingMask ? t('请先应用或取消参考页的遮挡。', 'Apply or cancel the reference-page redaction first.') : '';
   async function generate() {
     if (!canSend || requested.current) return;
@@ -324,9 +324,9 @@ function TemplateEditor({
 
   const total = draft.criteria.reduce((sum, c) => sum + c.weight, 0);
   const statusTag = {
-    teacher: t('已保存任务', 'Saved task'),
-    fixed: t('固定草案', 'Preset draft'),
-    manual: t('待起草', 'No draft yet'),
+    teacher: t('已保存', 'Saved task'),
+    fixed: t('样卷要求', 'Preset draft'),
+    manual: t('待填写', 'To complete'),
     model: t('AI 草案 · 待确认', 'AI draft · Awaiting confirmation'),
   }[origin];
   return (
@@ -335,20 +335,20 @@ function TemplateEditor({
         <div>
           <span className="tpl-tag">{statusTag}</span>
           <h3>
-            {origin === 'manual' && !draft.title ? t('新建批次任务', 'New batch task') : draft.title || t('审阅本批任务', 'Review batch task')}
+            {origin === 'manual' && !draft.title ? t('填写本次作业的要求', 'Assignment instructions') : draft.title || t('核对作业要求', 'Check assignment instructions')}
           </h3>
         </div>
         <div className="tpl-intro-tools">
           {!aiOpen && !proposal && (
             <button
-              className={origin === 'manual' ? 'primary' : 'outline'}
+              className="outline"
               type="button"
               onClick={() => {
                 invalidate();
                 setAiOpen(true);
               }}
             >
-              <Sparkles size={16} /> {t('查看起草材料', 'View source materials')}
+              <Sparkles size={16} /> {t('让 AI 帮我填写', 'Draft with AI')}
             </button>
           )}
           <label className="tpl-check">
@@ -363,17 +363,18 @@ function TemplateEditor({
         </div>
       </div>
 
+      {batch.setup.confirmed && <p className="tpl-caption">{t('更改题目或批阅要求后，每页都需要重新确认。','Changing the task or grading instructions requires confirming every page again.')}</p>}
       <p className="tpl-caption">
         {!scoring && t('导出时隐藏分数。', 'Scores are hidden in exports.')}
         {batch.setup.confirmed && scoring !== (batch.setup.scoringEnabled !== false) &&
           t(' 更改评分模式后，各页需重新确认。', ' Changing the scoring mode requires confirming each page again.')}
       </p>
       {proposal && (
-        <section className="tpl-proposal" ref={resultBox} tabIndex={-1} aria-label={t('生成的任务草案', 'Generated task draft')}>
+        <section className="tpl-proposal" ref={resultBox} tabIndex={-1} aria-label={t('生成的题目与要求', 'Generated task draft')}>
           <span className="tpl-tag">{t('AI 助手草案 · 待审阅', 'AI draft · Ready for review')}</span>
-          <h3>{proposal.draft.title || t('题名待补', 'Title needed')}</h3>
+          <h3>{proposal.draft.title || t('待填写作业标题', 'Title needed')}</h3>
           <p className="tpl-prompt">{proposal.draft.prompt || t('题干待补', 'Prompt needed')}</p>
-          {proposal.draft.reviewGuidance && <p>{t('批阅重点与例外 ·', 'Review priorities and exceptions ·')} {proposal.draft.reviewGuidance}</p>}
+          {proposal.draft.reviewGuidance && <p>{t('批阅重点与例外 ·', 'What to focus on ·')} {proposal.draft.reviewGuidance}</p>}
           {scoring && (
             <p>
               {proposal.draft.maximum === null ? t('满分待核', 'Maximum score needs confirmation') : t(`满分 ${proposal.draft.maximum} 分`, `Maximum ${proposal.draft.maximum} points`)} ·{' '}
@@ -405,7 +406,7 @@ function TemplateEditor({
           ))}
           <div className="tpl-actions">
             <button type="button" className="primary" onClick={acceptProposal}>
-              {t('将草案放入审阅区', 'Move draft to editor')}
+              {t('使用这份草案', 'Use this draft')}
             </button>
             <button
               type="button"
@@ -415,14 +416,14 @@ function TemplateEditor({
                 setStatus('kept');
               }}
             >
-              {t('保留原任务', 'Keep original task')}
+              {t('保留原来的要求', 'Keep my instructions')}
             </button>
           </div>
         </section>
       )}
 
       <div className="tpl-layout">
-        {includePage && <section className="tpl-source" aria-label={t('模板来源', 'Template source')}>
+        {aiOpen && includePage && <section className="tpl-source" aria-label={t('模板来源', 'Template source')}>
           <div className="tpl-section-head">
             <h3>
               <ScanLine size={16} /> {t('参考页', 'Reference page')}
@@ -510,7 +511,7 @@ function TemplateEditor({
                     onConnect();
                   }}
                 >
-                  {t('配置 AI 助手', 'Configure AI assistant')}
+                  {t('设置 AI 连接', 'Set up AI access')}
                 </button>
               ) : (
                 <>
@@ -521,7 +522,7 @@ function TemplateEditor({
                     aria-describedby={sendHint ? 'template-source-hint' : undefined}
                     onClick={() => void generate()}
                   >
-                    <Sparkles size={15} /> {pending ? t('正在起草…', 'Drafting…') : t('起草任务模板', 'Draft task template')}
+                    <Sparkles size={15} /> {pending ? t('正在起草…', 'Drafting…') : t('发送并起草', 'Send and draft')}
                   </button>
                   <button
                     className="tpl-link"
@@ -531,7 +532,7 @@ function TemplateEditor({
                       onConnect();
                     }}
                   >
-                    {t('配置 AI 助手', 'Configure AI assistant')}
+                    {t('设置 AI 连接', 'Set up AI access')}
                   </button>
                 </>
               )}
@@ -554,68 +555,70 @@ function TemplateEditor({
             </section>
           )}
 
-          <section className="tpl-review" ref={review} tabIndex={-1} aria-label={t('任务审阅区', 'Task editor')}>
-            <h3>
-              <FileText size={16} /> {t('任务草案', 'Task draft')}
-            </h3>
-            {draft.uncertainties.length > 0 && (
-              <ul className="tpl-warnings">
-                {draft.uncertainties.map((s, i) => (
-                  <li key={i}>{s}</li>
-                ))}
-              </ul>
-            )}
-            <div className="tpl-title-grid">
-              <label>
-                {t('题名', 'Task title')}
-                <input
-                  aria-label={t('题名', 'Task title')}
-                  value={draft.title}
-                  maxLength={120}
-                  onChange={(e) => changeDraft({ title: e.target.value })}
-                />
-              </label>
-              {scoring && (
+          <section className="tpl-review" ref={review} tabIndex={-1} aria-label={t('核对题目与要求', 'Task editor')}>
+            <div className="tpl-questions">
+              <h3>
+                <FileText size={16} /> {t('题目与要求', 'Task and instructions')}
+              </h3>
+              {draft.uncertainties.length > 0 && (
+                <ul className="tpl-warnings">
+                  {draft.uncertainties.map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ul>
+              )}
+              <div className="tpl-title-grid">
                 <label>
-                  {t('批次满分', 'Maximum score for this batch')}
+                  {t('作业标题', 'Task title')}
                   <input
-                    type="number"
-                    min="1"
-                    max="150"
-                    step="1"
-                    value={draft.maximum ?? ''}
-                    placeholder={t('待核', 'To verify')}
-                    onChange={(e) =>
-                      changeDraft({ maximum: e.target.value === '' ? null : e.target.valueAsNumber })
-                    }
+                    aria-label={t('作业标题', 'Task title')}
+                    value={draft.title}
+                    maxLength={120}
+                    onChange={(e) => changeDraft({ title: e.target.value })}
                   />
                 </label>
+                {scoring && (
+                  <label>
+                    {t('作业满分', 'Maximum score')}
+                    <input
+                      type="number"
+                      min="1"
+                      max="150"
+                      step="1"
+                      value={draft.maximum ?? ''}
+                      placeholder={t('待核', 'To verify')}
+                      onChange={(e) =>
+                        changeDraft({ maximum: e.target.value === '' ? null : e.target.valueAsNumber })
+                      }
+                    />
+                  </label>
+                )}
+              </div>
+              {scoring && draft.maximumEvidence && origin === 'model' && (
+                <p className="tpl-caption">{t('满分依据 ·', 'Draft maximum score evidence ·')} {draft.maximumEvidence}</p>
               )}
+              <label>
+                {t('题目原文', 'Full prompt')}
+                <textarea
+                  aria-label={t('题目原文', 'Full prompt')}
+                  rows={4}
+                  maxLength={4000}
+                  value={draft.prompt}
+                  onChange={(e) => changeDraft({ prompt: e.target.value })}
+                />
+              </label>
+              <label>
+                {t('批阅重点与例外', 'What to focus on')}
+                <textarea aria-label={t('批阅重点与例外', 'What to focus on')} rows={2} maxLength={1500}
+                  value={draft.reviewGuidance ?? ''}
+                  placeholder={t('例如保留印刷原句，侧重论证与例证', 'For example, preserve printed starters and focus on arguments and supporting evidence')}
+                  onChange={e => changeDraft({ reviewGuidance: e.target.value })} />
+              </label>
             </div>
-            {scoring && draft.maximumEvidence && origin === 'model' && (
-              <p className="tpl-caption">{t('草案满分依据 ·', 'Draft maximum score evidence ·')} {draft.maximumEvidence}</p>
-            )}
-            <label>
-              {t('完整题干', 'Full prompt')}
-              <textarea
-                aria-label={t('完整题干', 'Full prompt')}
-                rows={4}
-                maxLength={4000}
-                value={draft.prompt}
-                onChange={(e) => changeDraft({ prompt: e.target.value })}
-              />
-            </label>
-            <label>
-              {t('批阅重点与例外', 'Review priorities and exceptions')}
-              <textarea aria-label={t('批阅重点与例外', 'Review priorities and exceptions')} rows={2} maxLength={1500}
-                value={draft.reviewGuidance ?? ''}
-                placeholder={t('例如保留印刷原句，侧重论证与例证', 'For example, preserve printed starters and focus on arguments and supporting evidence')}
-                onChange={e => changeDraft({ reviewGuidance: e.target.value })} />
-            </label>
             {scoring && (
-              <>
+              <div className="tpl-rubric">
                 <div className="tpl-section-head">
-                  <h4>{t('分项细则', 'Rubric criteria')}</h4>
+                  <h4>{t('评分标准', 'Scoring criteria')}</h4>
                   <span>{draft.criteria.length ? t(`合计 ${total} 分`, `Total: ${total} points`) : t('待补', 'Missing')}</span>
                 </div>
                 {draft.criteria.map((c, i) => (
@@ -696,28 +699,22 @@ function TemplateEditor({
                     </button>
                   )}
                 </div>
-              </>
+              </div>
             )}
           </section>
         </div>
       </div>
 
-      {!aiOpen && error && (
-        <p role="alert" className="tpl-error">
-          {editorMessage(error)}
-        </p>
-      )}
-      <p className="tpl-live" role="status" aria-live="polite">
-        {status && editorMessage(status)}
-      </p>
-      {confirmHint && <p id="template-confirm-hint" className="assist-hint action-hint"><span className="marker-text">{confirmHint}</span></p>}
       <footer className="tpl-footer">
+        {!aiOpen && error && <p role="alert" className="tpl-error">{editorMessage(error)}</p>}
+        <p className="tpl-live" role="status" aria-live="polite">{status && editorMessage(status)}</p>
+        {confirmHint && <p id="template-confirm-hint" className="assist-hint action-hint"><span className="marker-text">{confirmHint}</span></p>}
         <button type="button" className="outline" onClick={onClose}>
-          {t('关闭草案', 'Close draft')}
+          {t('取消', 'Cancel')}
         </button>
         <button type="submit" className="primary" disabled={!!confirmHint} aria-describedby={confirmHint ? 'template-confirm-hint' : undefined}>
           <Check size={16} />
-          {scoring ? t('确认任务、细则与模板', 'Confirm task, rubric and template') : t('确认任务与模板', 'Confirm task and template')}
+          {t('确认批阅要求', 'Confirm grading instructions')}
         </button>
       </footer>
     </form>

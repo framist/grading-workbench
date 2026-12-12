@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import { pageWorkflow } from './pageWorkflow.ts';
 import { PaperTooltip, PaperTooltipProvider } from './PaperTooltip';
 import {
   useEffect,
@@ -57,6 +58,7 @@ export interface PaperProof {
   placements: ReadonlyMap<string, InkPlacement>;
 }
 interface PaperProps {
+  previewHost: (element: HTMLDivElement | null) => void;
   doc: DocumentView;
   p: Page;
   batch: Batch;
@@ -79,8 +81,8 @@ interface ReviewProps {
   selected: string | null;
   onSelect: (id: string | null) => void;
   change: (patch: Partial<Page>) => void;
-  onApprove: () => void;
-  onSetup: () => void;
+  onApprove: (advance: boolean) => void;
+  onExport: () => void;
   unavailable: string;
   onReopen: () => void;
   onAssistant: () => void;
@@ -89,7 +91,6 @@ interface ReviewProps {
   next: () => void;
   interact: boolean;
   ready: boolean;
-  panelHidden: boolean;
 }
 export const ICONS = {
   select: MousePointer2,
@@ -173,21 +174,25 @@ export function PageRail({
   index,
   onSelect,
   onNext,
-  panelHidden,
+  queueActive,
 }: {
   doc: DocumentView;
   batch: Batch;
   index: number;
   onSelect: (n: number) => void;
   onNext: () => void;
-  panelHidden: boolean;
+  queueActive: boolean;
 }) {
   const n = batch.pages.filter((p) => approved(p, batch)).length;
+  const list = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  }, [index]);
   return (
-    <aside className={'rail panel' + (panelHidden ? ' mobile-hide' : '')} aria-label={t("批次页序", "Batch pages")}>
+    <aside className="rail panel" aria-label={t("作业页码", "Assignment pages")}>
       <div className="rail-head">
         <h2>
-          {t("批次页序", "Batch pages")}
+          {t("作业页码", "Assignment pages")}
         </h2>
       </div>
       <div className="progress-row">
@@ -199,10 +204,9 @@ export function PageRail({
       </div>
       <progress value={n} max={batch.pages.length} aria-label={t("复核进度", "Review progress")} />
       <PaperTooltipProvider delayDuration={300}>
-      <ol className="page-list">
+      <ol ref={list} className="page-list">
         {batch.pages.map((p, i) => {
-          const status = approved(p, batch) ? 'approved' : 'pending';
-          const statusLabel = status === 'approved' ? t('已确认', 'Confirmed') : t('待复核', 'Awaiting review');
+          const {state: status, label: statusLabel} = pageWorkflow(batch, p, queueActive);
           const pageNo = String(i + 1).padStart(2, '0');
           const result = jobDisplay(batch, i)?.result;
           const reason = result && result.priority !== 'normal' ? priorityReason(result) : undefined;
@@ -246,7 +250,7 @@ export function PageRail({
           onClick={onNext}
           disabled={n === batch.pages.length}
         >
-          <ArrowRight size={16} /> {t("跳到待复核", "Next page to review")}
+          <ArrowRight size={16} /> {t("跳到待批页", "Next page to review")}
         </button>
       </div>
     </aside>
@@ -254,6 +258,7 @@ export function PageRail({
 }
 
 export function Paper({
+  previewHost,
   doc,
   p,
   batch,
@@ -316,7 +321,7 @@ export function Paper({
         }
       } catch (e) {
         if (active) {
-          onError(t('本页渲染失败：', 'Page rendering failed: ') + messageOf(e));
+          onError(t('无法显示本页。', 'Page rendering failed: ') + messageOf(e));
           onReady(false);
         }
       }
@@ -433,7 +438,11 @@ export function Paper({
     onSelect(target.kind==='score' ? null : target.id);
   }
   function start(e: PointerEvent<HTMLDivElement>) {
-    if (disabled || !ready || e.button !== 0 || !e.isPrimary || drag.current || pointer.current) return;
+    if (!ready || e.button !== 0 || !e.isPrimary || drag.current || pointer.current) return;
+    if (disabled) {
+      if (tool === 'select') startPan(e);
+      return;
+    }
     const a = at(e);
     if (tool === 'select') {
       const button = (e.target as Element).closest<HTMLButtonElement>('.ink-move-target');
@@ -551,6 +560,7 @@ export function Paper({
             aria-hidden="true"
             style={{ visibility: ready ? 'visible' : 'hidden' }}
           />
+          <div className="preview-host" ref={previewHost} />
           {tool==='select' && ready && !disabled && targets.map(target=>{
             const {x,y,x2,y2}=target.bounds;
             const mark=p.marks.find(m=>m.id===target.id);
@@ -591,7 +601,7 @@ export function Paper({
           )}</span>}
           {!ready && (
             <div className="paper-loading" role="status">
-              <LoaderCircle className="spin" size={22} /> {t("正在渲染纸面", "Rendering page…")}
+              <LoaderCircle className="spin" size={22} /> {t("正在显示原卷", "Rendering page…")}
             </div>
           )}
         </div>
@@ -620,7 +630,7 @@ function MarkCard({
   const Icon = ICONS[m.kind];
   const modelCorrection = m.labelLocation !== undefined || !!m.sourceBox;
   const hint = modelCorrection ? correctionPlacementHint(m, placement, selected) : '';
-  const labelTitle = m.kind === 'comment' ? t('卷面总评', 'Page comment') : modelCorrection ? t('改词文字', 'Correction text') : t('落在纸上的文字', 'Text on paper');
+  const labelTitle = m.kind === 'comment' ? t('卷面总评', 'Page comment') : modelCorrection ? t('改词文字', 'Correction text') : t('卷面显示的文字', 'Text on paper');
   return (
     <div className={'mark-card' + (selected ? ' mark-active' : '')}>
       <button
@@ -663,7 +673,7 @@ function MarkCard({
             </label>
           )}
           <label>
-            {t("教师备注（仅在工作台显示）", "Teacher note (workbench only)")}
+            {t("批注备注（不导出）", "Private note (not exported)")}
             <textarea
               maxLength={300}
               rows={2}
@@ -688,7 +698,7 @@ export function Review({
   onSelect,
   change,
   onApprove,
-  onSetup,
+  onExport,
   unavailable,
   onReopen,
   onAssistant,
@@ -697,9 +707,10 @@ export function Review({
   next,
   interact,
   ready,
-  panelHidden,
 }: ReviewProps) {
   const isApproved = approved(p, batch);
+  const remaining = batch.pages.filter(page => !approved(page, batch)).length;
+  const workflow = pageWorkflow(batch, p, queueActive);
   const [scoreText, setScoreText] = useState(p.score === null ? '' : String(p.score));
   useEffect(() => {
     setScoreText(p.score === null ? '' : String(p.score));
@@ -714,26 +725,23 @@ export function Review({
   const suggestionStatus = p.aid.decision && (!job || job.basis.attemptId === p.aid.decision.attemptId)
     ? reviewLabel(p.aid.decision.status) : job ? reviewLabel(job.status) : '';
   const gate = gateMessage(batch, p, queueActive);
-  const scoreHint = scoreInvalid ? t(`请输入 0–${batch.maxScore} 分，步长 0.5。`, `Enter a score from 0 to ${batch.maxScore} in steps of 0.5.`)
+  const scoreHint = scoreInvalid ? t(`请输入 0–${batch.maxScore} 分，可按 0.5 分递增。`, `Enter a score from 0 to ${batch.maxScore} in steps of 0.5.`)
     : scoring && p.score === null ? t("请填写本页得分。", "Enter a score for this page.") : '';
-  const setupNeeded = !!gate && !batch.setup.confirmed;
-  const reviewSuggestion = !!gate && !scoreInvalid && !!job && ['queued','running','ready'].includes(job.status);
+  const reviewSuggestion = workflow.state === 'suggestions';
   const showScoreHint = scoreInvalid || (scoreRequested && !!scoreHint);
-  const approvalHint = unavailable || (!ready ? t("正在准备卷面，请待原页显示后确认。", "Wait for the original page to load before confirming.") : '')
-    || (setupNeeded || reviewSuggestion ? gate : scoreHint || gate);
+  const approvalHint = unavailable || (!ready ? t("正在准备卷面，请等原卷显示后再确认。", "Wait for the original page to load before confirming.") : '')
+    || scoreHint;
   const hintAtField = showScoreHint && approvalHint === scoreHint;
   const showFooterHint = !!approvalHint && !hintAtField && (approvalHint !== scoreHint || scoreRequested);
-  function confirmPage() {
+  function confirmPage(advance: boolean) {
     if (!interact || !ready) return;
-    if (setupNeeded) return onSetup();
-    if (reviewSuggestion) return onAssistant();
+    if (gate) return;
     if (scoreHint) {
       setScoreRequested(true);
       scoreField.current?.focus();
       return;
     }
-    if (gate) return onAssistant();
-    onApprove();
+    onApprove(advance);
   }
   function updateScore(v: string) {
     setScoreText(v);
@@ -745,20 +753,11 @@ export function Review({
   }
   return (
     <aside
-      className={'review panel' + (panelHidden ? ' mobile-hide' : '')}
-      aria-label={t("复核表单", "Review form")}
+      className="review panel"
+      aria-label={t("我的批阅", "My review")}
       id="review-panel"
       tabIndex={-1}
     >
-      <div className="review-head">
-        <div className="title-line">
-          <h2>{t("教师复核", "Teacher review")}</h2>
-          <span className={`status-pill ${isApproved ? 'confirmed' : ''}`}>
-            {isApproved ? <Check size={13} /> : <span className="status-dot" />}
-            {isApproved ? t("已确认", "Confirmed") : t("待复核", "Awaiting review")}
-          </span>
-        </div>
-      </div>
       <div className="review-body">
         {scoring && (
           <div className="score-card">
@@ -789,12 +788,12 @@ export function Review({
           </div>
         )}
         {showScoreHint && <p id="teacher-score-hint" className="field-error action-hint" role="alert"><span className="marker-text">{scoreHint}</span></p>}
-        <div className="assistant-inline" aria-live="polite">
+        {!reviewSuggestion && (job || p.aid.decision) && <div className="assistant-inline">
           <button className="outline compact" type="button" onClick={onAssistant} disabled={!interact}>
-            {job?.result || p.aid.decision ? t("查看本页建议", "View page suggestions") : t("处理本页", "Review this page")}
+            {job?.result ? t("查看本页建议", "View page suggestions") : t("查看批阅记录", "Review history")}
           </button>
-          {suggestionStatus && <span>{suggestionStatus}</span>}
-        </div>
+          <span>{suggestionStatus}</span>
+        </div>}
         {scoring && p.aid.criterionScores && (
           <details className="score-breakdown">
             <summary>{t("已采用分项", "Accepted criterion scores")}</summary>
@@ -809,7 +808,7 @@ export function Review({
         )}
         <div className="marks-head">
           <h3>
-            {t("纸面批注", "Paper annotations")} <small>{String(markCount).padStart(2, '0')}</small>
+            {t("卷面批注", "On-page annotations")} <small>{String(markCount).padStart(2, '0')}</small>
           </h3>
           {scoring && p.scoreSpot && (
             <button
@@ -817,9 +816,9 @@ export function Review({
               type="button"
               disabled={!interact}
               onClick={() => change({ scoreSpot: null })}
-              aria-label={t("取消纸面落分", "Remove score from paper")}
+              aria-label={t("移除卷面分数", "Remove score from paper")}
             >
-              {t("移除落分", "Remove score placement")}
+              {t("移除卷面分数", "Remove score placement")}
             </button>
           )}
         </div>
@@ -847,10 +846,10 @@ export function Review({
         </div>
         <details className="teacher-transcript">
           <summary>
-            {t("教师转写", "Teacher transcript")}{p.aid.transcript && <small> {t("· 已录入", "· Recorded")}</small>}
+            {t("学生作答文字", "Student response")}{p.aid.transcript && <small> {t("· 已录入", "· Recorded")}</small>}
           </summary>
           <textarea
-            aria-label={t("教师转写", "Teacher transcript")}
+            aria-label={t("学生作答文字", "Student response")}
             rows={5}
             maxLength={8000}
             value={p.aid.transcript}
@@ -859,9 +858,9 @@ export function Review({
           />
         </details>
         <label className="overall">
-          {t('工作台备注', 'Workbench notes')}
+          {t('给自己看的备注', 'Private notes')}
           <textarea
-            aria-label={t('工作台备注', 'Workbench notes')}
+            aria-label={t('给自己看的备注', 'Private notes')}
             rows={2}
             value={p.comment}
             maxLength={300}
@@ -871,7 +870,7 @@ export function Review({
         </label>
       </div>
       <div className="review-foot">
-        {!isApproved && showFooterHint && (
+        {!isApproved && !gate && showFooterHint && (
           <p id="approval-hint" className="approval-hint action-hint"><span className="marker-text">{approvalHint}</span></p>
         )}
         {isApproved ? (
@@ -879,26 +878,22 @@ export function Review({
             <button className="outline compact" type="button" disabled={!interact} onClick={onReopen}>
               {t("重新打开", "Reopen")}
             </button>
-            <button
-              className="primary"
-              type="button"
-              onClick={next}
-              disabled={batch.pages.every((v) => approved(v, batch))}
-            >
-              <CheckCheck size={16} /> {t("下一待复核页", "Next page to review")}
-            </button>
+            {remaining > 0
+              ? <button className="primary" type="button" disabled={!interact} onClick={next}><CheckCheck size={16}/>{t('下一待批页', 'Next pending page')}</button>
+              : <button className="primary" type="button" disabled={!interact} onClick={onExport}>{t('导出整份作业', 'Export all pages')}</button>}
           </div>
-        ) : (
-          <button
-            className="primary wide"
-            type="button"
-            id="confirm-teacher-page"
-            onClick={confirmPage}
-            aria-describedby={hintAtField ? 'teacher-score-hint' : showFooterHint ? 'approval-hint' : undefined}
-            disabled={!interact || !ready}
-          >
-            <Check size={19} /> {t("确认本页", "Confirm page")}
-          </button>
+        ) : !gate && (
+          <>
+            <button className="primary wide" type="button" id="confirm-teacher-page"
+              onClick={() => confirmPage(remaining > 1)}
+              aria-describedby={hintAtField ? 'teacher-score-hint' : showFooterHint ? 'approval-hint' : undefined}
+              disabled={!interact || !ready}>
+              <Check size={19}/>
+              {remaining > 1 ? t('确认并批下一页', 'Confirm and continue') : t('确认本页', 'Confirm page')}
+            </button>
+            {remaining > 1 && <button type="button" className="tiny wide" disabled={!interact || !ready}
+              onClick={() => confirmPage(false)}>{t('仅确认本页', 'Confirm this page only')}</button>}
+          </>
         )}
       </div>
     </aside>
@@ -910,13 +905,11 @@ export function Modal({
   onClose,
   children,
   wide = false,
-  footerRef,
 }: {
   name: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
-  footerRef?: (node: HTMLDivElement | null) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -968,7 +961,6 @@ export function Modal({
         </header>
         {children}
       </div>
-      {footerRef && <div className="modal-footer" ref={footerRef} />}
     </dialog>
   );
 }

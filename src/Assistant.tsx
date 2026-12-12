@@ -1,9 +1,8 @@
 import { displaySystemMessage, t } from './i18n';
 import { correctionCaption, correctionPlacementHint, decisionReason, localEvidenceText, reviewLabel } from './reviewLabels';
-import type { RenderTask } from 'pdfjs-dist';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Check, ScanLine } from 'lucide-react';
+import { Check, LocateFixed, ScanLine } from 'lucide-react';
 import type { InkSuggestion, ScanReport } from './provider-contract';
 import type {
   Batch,
@@ -16,10 +15,9 @@ import type {
 } from './types';
 import { countAdoptablePages, suggestionChoices, suggestionDraftKey, suggestionInkChoices, type SuggestionDraft, type SuggestionDrafts } from './batchAdoption.ts';
 import { approved, displaySize, scoreOk, toolLabel } from './model.ts';
-import { makeRender } from './pdf.ts';
 import { drawInk } from './ink.ts';
 import { ensureInkFont, hasChineseInk } from './inkFontLoader.ts';
-import { needsInkLayout, PAPER_WIDTH, type InkPlacement } from './inkLayout.ts';
+import { needsInkLayout, type InkPlacement } from './inkLayout.ts';
 import { getInkSurface } from './inkSurface.ts';
 
 function EvidenceList({ evidence }: { evidence: ScanReport['evidence'] }) {
@@ -36,6 +34,8 @@ function EvidenceList({ evidence }: { evidence: ScanReport['evidence'] }) {
 }
 type SuggestionProps = {
   footer: HTMLDivElement | null;
+  previewHost: HTMLDivElement | null;
+  onLocate: () => void;
   drafts: SuggestionDrafts;
   hasOnlineQueue: boolean;
   batch: Batch;
@@ -45,12 +45,10 @@ type SuggestionProps = {
   queue: Progress | null;
   onRun: () => void;
   onStop: () => void;
-  onDecide: (s: Disposition, o: ReviewOptions) => boolean;
+  onDecide: (s: Disposition, o: ReviewOptions, selectedMark: string | null) => boolean;
   onAdoptAll: () => void;
   onPrev: () => void;
   onNext: () => void;
-  onClose: () => void;
-  onSetup: () => void;
 };
 
 export function SuggestionPanel(props: SuggestionProps) {
@@ -68,6 +66,8 @@ export function SuggestionPanel(props: SuggestionProps) {
 
 function PageSuggestions({
   footer,
+  previewHost,
+  onLocate,
   drafts,
   hasOnlineQueue,
   batch,
@@ -81,13 +81,11 @@ function PageSuggestions({
   onAdoptAll,
   onPrev,
   onNext,
-  onClose,
-  onSetup,
 }: SuggestionProps) {
   const result =
     job?.status === 'ready' && batch.setup.revision === job.basis.contextRevision ? job.result : null;
   const online = !!result && result.provider !== 'offline-assistant-v1';
-  const source = online ? t("本轮 AI 建议", "AI suggestions for this run") : batch.kind === 'demo' ? t("合成固定建议", "Preset demo suggestions") : t("扫描质量", "Scan quality");
+  const source = online ? t("本轮 AI 建议", "AI suggestions for this run") : batch.kind === 'demo' ? t("样卷建议", "Preset demo suggestions") : t("扫描质量", "Scan quality");
   const decision = p.aid.decision?.contextRevision === batch.setup.revision ? p.aid.decision : null;
   const decidedThisRound = !!decision && (!job || decision.attemptId === job.basis.attemptId);
   const frozen = approved(p, batch);
@@ -99,6 +97,7 @@ function PageSuggestions({
     const prior = drafts.get(pageKey);
     return prior && prior.attempt === attempt ? prior.draft : {};
   });
+  const [focus, setFocus] = useState<string | null>(null);
   const [verifiedPreview, setVerifiedPreview] = useState<PreviewDrawing | null>(null);
   const inkChoices = useMemo(() => suggestionInkChoices(p, result, draft.ink, usable), [p, result, draft.ink, usable]);
   const {scoreAvailable, transcriptAvailable, capacity, marksToAdd, previewInk, canPlaceScore,
@@ -110,7 +109,7 @@ function PageSuggestions({
   const previewRequest = useMemo(() => ({ doc, p, ink: previewInk, score: paperScore, scoreSpot: paperSpot, max: batch.maxScore }),
     [doc, p, previewInk, paperScore, paperSpot, batch.maxScore]);
   const verified = verifiedPreview?.request === previewRequest ? verifiedPreview : null;
-  const previewReady = !!verified;
+  const previewReady = !!verified && !!previewHost;
   function editDraft(patch: SuggestionDraft) {
     const next = { ...draft, ...patch };
     setDraft(next);
@@ -118,16 +117,17 @@ function PageSuggestions({
   }
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const [needsReason, setNeedsReason] = useState(false);
-  const adoptionHint = invalid === 'empty' ? t("请勾选要采用的建议，或选择保留人工批阅。", "Select suggestions to apply, or keep your own review.")
+  const adoptionHint = invalid === 'empty' ? t("请勾选要采用的建议，或选择保留我的批阅。", "Select suggestions to apply, or keep your own review.")
     : invalid === 'score'
-      ? t(`请填写 0–${batch.maxScore} 分的采用分数，步长 0.5。`, `Enter a score from 0 to ${batch.maxScore} in steps of 0.5.`)
-    : invalid === 'transcript' ? t("请补全所选转写，或取消采用转写。", "Complete the selected transcript or deselect it.")
+      ? t(`请填写 0–${batch.maxScore} 之间的分数，可打半分。`, `Enter a score from 0 to ${batch.maxScore} in steps of 0.5.`)
+    : invalid === 'transcript' ? t("请补全作答文字，或取消勾选「采用这段作答文字」。", "Complete the selected transcript or deselect it.")
     : (include.ink.length > 0 || include.scoreSpot) && !previewReady ? t("请等待所选批注的预览。", "Wait for the selected annotations to appear in the preview.")
     : '';
   const showDecision = !!decision && (decidedThisRound || !result);
   const busy = job?.status === 'queued' || job?.status === 'running';
   function decide(status: Disposition, options: ReviewOptions) {
-    if (onDecide(status, options) && attempt) drafts.delete(pageKey);
+    const selected = status === 'adopted' && focus && include.ink.includes(focus) ? focus : null;
+    if (onDecide(status, options, selected) && attempt) drafts.delete(pageKey);
   }
   function adopt() {
     if (!usable || adoptionHint) return;
@@ -151,12 +151,12 @@ function PageSuggestions({
   return (
     <div className="suggestion-pane">
       <div className="assist-heading suggestions-page">
-        <h3>{t(`第 ${p.sourceIndex + 1} 页`, `Page ${p.sourceIndex + 1}`)}</h3>
+
         {result && <span className="assist-tag">{source}</span>}
-        {adoptable > 0 && (
+        {adoptable > 1 && (
           <button type="button" className="outline compact" onClick={onAdoptAll}
-            title={t('按各页勾选采用。已处理的页会跳过。', 'Apply each page’s selections. Pages already handled are skipped.')}>
-            {t(`采用所有页建议（${adoptable} 页）`, `Apply all suggestions (${adoptable} ${adoptable === 1 ? 'page' : 'pages'})`)}
+            title={t('只采用各页已勾选的建议，跳过已处理的页面。', 'Apply each page’s selections. Pages already handled are skipped.')}>
+            {t(`批量采用所选建议（${adoptable} 页）`, `Apply selected suggestions across pages (${adoptable} ${adoptable === 1 ? 'page' : 'pages'})`)}
           </button>
         )}
         <button
@@ -188,12 +188,10 @@ function PageSuggestions({
           {decision.reason !== '教师选择人工批阅' && ` · ${decisionReason(decision)}`}
         </p>
       )}
-      {frozen && <p className="assist-hint">{t("本页已确认，回到教师复核可重新打开。", "This page is confirmed. Reopen it in Teacher review.")}</p>}
-      {!result && !frozen && !busy && !showDecision && (!batch.setup.confirmed || batch.kind !== 'demo') && (
+      {frozen && <p className="assist-hint">{t("本页已确认。返回我的批阅后可重新打开。", "This page is confirmed. Return to your review to reopen it.")}</p>}
+      {!result && !frozen && !busy && !showDecision && batch.kind !== 'demo' && (
         <p>
-          {!batch.setup.confirmed
-            ? t("先确认本批次任务。", "Confirm the batch task first.")
-            : t("本页暂无 AI 建议。", "No AI suggestions for this page.")}
+          {t("本页暂无 AI 建议。", "No AI suggestions for this page.")}
         </p>
       )}
       {!frozen && !result && !showDecision && batch.kind === 'demo' && !(hasOnlineQueue && queue) && (
@@ -201,21 +199,22 @@ function PageSuggestions({
           <button
             type="button"
             className="outline"
-            onClick={batch.setup.confirmed ? onRun : onSetup}
+            onClick={onRun}
             disabled={!!queue}
           >
             <ScanLine size={16} />
-            {!batch.setup.confirmed
-              ? t("打开任务与模板", "Open task and template")
-              : t("载入样例建议", "Load sample suggestions")}
+            {t("载入样例建议", "Load sample suggestions")}
           </button>
           {queue && !hasOnlineQueue && (
             <button type="button" className="outline" onClick={onStop}>
-              {t("停止队列", "Stop queue")}
+              {t("停止批阅", "Stop grading")}
             </button>
           )}
         </div>
       )}
+      {result?.taskMatch && result.taskMatch !== "match" && <p className="modal-warn" role="status">
+        {t("请核对这页是否答了同一道题，再决定如何批阅。", "Check that this page answers the same prompt before grading.")}
+      </p>}
       {notes && notes.length > 0 && (
         <ul className="proposal-notes">
           {notes.map((n, i) => (
@@ -226,12 +225,14 @@ function PageSuggestions({
       {batch.setup.scoringEnabled !== false && result?.grade && (
         <section className="assist-section" aria-label={t("分数与分项依据", "Score and supporting evidence")}>
           <div className="assist-heading">
-            <h3>{t("分数与分项依据", "Score and supporting evidence")}</h3>
+            <h3>{t("建议得分", "Suggested score")}</h3>
             <strong>
-              {t('建议', 'Suggested')} {result.grade.score} / {batch.maxScore}
+              {result.grade.score} / {batch.maxScore}
             </strong>
           </div>
-          {online && <p>{result.grade.review}</p>}
+          <details className="score-breakdown">
+            <summary>{t('查看评分依据', 'See scoring rationale')}</summary>
+            {online && <p>{result.grade.review}</p>}
           <ul className="evidence-list rubric-evidence">
             {result.grade.breakdown.map((c) => {
               const item = batch.setup.rubric.find((r) => r.id === c.id);
@@ -245,6 +246,7 @@ function PageSuggestions({
               );
             })}
           </ul>
+          </details>
           <div className="assist-heading">
             <label className="assist-check">
               <input
@@ -259,7 +261,7 @@ function PageSuggestions({
               <input
                 className="suggested-score"
                 type="number"
-                aria-label={t("采用分数值", "Score to apply")}
+                aria-label={t("要采用的分数", "Score to apply")}
                 value={humanScore}
                 min="0"
                 max={batch.maxScore}
@@ -277,46 +279,58 @@ function PageSuggestions({
                 checked={include.scoreSpot}
                 onChange={() => toggle('scoreSpot')}
               />
-              {online ? t('采用建议的纸面落分位置', 'Use suggested score position')
-                : t('在样张的分数格落下该分数', 'Place the score in the sample score box')}
+              {online ? t('把分数标在建议位置', 'Use suggested score position')
+                : t('在样卷的分数格里标分', 'Place the score in the sample score box')}
             </label>
           )}
         </section>
       )}
       {result && (result.ink.length > 0 || (batch.setup.scoringEnabled !== false && result.grade && result.scoreSpot)) && (
-        <section className="assist-section" aria-label={t("原位批注", "On-page suggestions")}>
+        <section className="assist-section" aria-label={t("卷面批注", "On-page suggestions")}>
           <div className="assist-heading">
-            <h3>{result.ink.length ? t("原位批注", "On-page suggestions") : t("纸面落分预览", "Score placement preview")}</h3>
+            <h3>{result.ink.length ? t("卷面批注", "On-page suggestions") : t("卷面分数预览", "Score placement preview")}</h3>
             <span>{result.ink.length > 0 && t(`${result.ink.length} 条建议`, `${result.ink.length} suggestion${result.ink.length === 1 ? '' : 's'}`)}</span>
           </div>
-          <InkPreview request={previewRequest} onReady={setVerifiedPreview} />
+          {previewHost && <InkPreview request={previewRequest} host={previewHost}
+            focused={result.ink.find(item => item.mark.id === focus)?.mark} onReady={setVerifiedPreview} />}
           {result.ink.map(({ mark, reason }) => {
             const applied = p.marks.find(item => item.id === mark.id);
             const actual = applied ?? mark;
-            const hint = correctionPlacementHint(actual, verified?.placements?.get(mark.id));
+            const hint = correctionPlacementHint(actual, verified?.placements?.get(mark.id), focus === mark.id);
             return (
-              <label key={mark.id} className="assist-check annotation-option">
-                <input
-                  type="checkbox"
-                  disabled={
-                    !usable ||
-                    !!applied ||
-                    (!include.ink.includes(mark.id) && (!previewReady || include.ink.length >= capacity))
-                  }
-                  checked={include.ink.includes(mark.id)}
-                  onChange={() => toggleMark(mark.id)}
-                />
-                <span>
+              <div key={mark.id} className="assist-check annotation-option" data-focused={focus === mark.id}>
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={
+                      !usable ||
+                      !!applied ||
+                      (!include.ink.includes(mark.id) && (!previewReady || include.ink.length >= capacity))
+                    }
+                    aria-label={t('采用 ', 'Apply ') + correctionCaption(mark, toolLabel(mark.kind))}
+                    checked={include.ink.includes(mark.id)}
+                    onChange={() => toggleMark(mark.id)}
+                  />
+                </label>
+                <button type="button" className="locate-mark" aria-pressed={focus === mark.id}
+                  onClick={event => {
+                    const button = event.currentTarget;
+                    setFocus(focus === mark.id ? null : mark.id);
+                    onLocate();
+                    // Keep the selected suggestion in view as the phone sheet collapses.
+                    requestAnimationFrame(() => button.scrollIntoView({block: 'nearest'}));
+                  }}>
+                  <LocateFixed size={15} aria-hidden="true"/>
                   <strong>
                     {toolLabel(mark.kind)} · {correctionCaption(mark, t('笔迹', 'Mark'))}
                   </strong>
-                  {(reason || applied) && <small>{reason}{applied && t('（复核中已有此处批注）', ' (this passage already has an annotation)')}</small>}
+                  {(reason || applied) && <small>{reason}{applied && t('（这里已有批注）', ' (this passage already has an annotation)')}</small>}
                   {applied && applied.label !== mark.label && <small>{applied.label
                     ? t(`当前批注文字为「${applied.label}」。`, `Current annotation text: “${applied.label}”.`)
                     : t('当前批注没有改词文字。', 'The current annotation has no correction text.')}</small>}
                   {hint && <small className="placement-hint">{hint}</small>}
-                </span>
-              </label>
+                </button>
+              </div>
             );
           })}
           {marksToAdd.length > capacity && (
@@ -325,10 +339,8 @@ function PageSuggestions({
         </section>
       )}
       {result?.transcript && (
-        <section className="assist-section">
-          <div className="assist-heading">
-            <h3>{t("作答转写", "Response transcript")}</h3>
-          </div>
+        <details className="assist-section">
+          <summary>{t("学生作答文字", "Student response")} · {include.transcript ? t('已勾选','Selected') : t('未勾选','Not selected')}</summary>
           <label className="assist-check">
             <input
               type="checkbox"
@@ -336,18 +348,18 @@ function PageSuggestions({
               checked={include.transcript}
               onChange={() => toggle('transcript')}
             />
-            {t("采用并核对转写", "Use and verify transcript")}{p.aid.transcript ? t("（已有教师转写）", " (teacher transcript already recorded)") : ''}
+            {t("采用这段作答文字", "Use this student response")}{p.aid.transcript ? t("（已有学生作答文字）", " (teacher transcript already recorded)") : ''}
           </label>
           <textarea
             className="transcript-box"
             readOnly={!usable || !include.transcript}
-            aria-label={t("建议转写", "Suggested transcript")}
+            aria-label={t("识别出的作答文字", "Suggested transcript")}
             rows={3}
             maxLength={8000}
             value={edited}
             onChange={(e) => editDraft({ edited: e.target.value })}
           />
-        </section>
+        </details>
       )}
       {result && scanIssues.length > 0 && (
         <details className="assist-section" open={!hasContent || undefined}>
@@ -357,9 +369,10 @@ function PageSuggestions({
       )}
       {batch.setup.confirmed && !frozen && !showDecision && (
         <>
+          <details className="decision-note" open={needsReason || undefined}>
+          <summary>{t("备注或退回理由", "Note or reason for rejection")}</summary>
           <label className="reason-label">
-            {t("备注或处理理由", "Note or reason")}
-            <textarea
+            <textarea aria-label={t("备注或退回理由", "Note or reason for rejection")}
               maxLength={300}
               rows={1}
               value={reason}
@@ -367,10 +380,11 @@ function PageSuggestions({
               ref={reasonField}
               aria-invalid={needsReason && !reason.trim()}
               aria-describedby={needsReason && !reason.trim() ? 'reject-hint' : undefined}
-              placeholder={t("退回时请填写理由", "Give a reason when rejecting suggestions")}
+              placeholder={t("退回建议时必填", "Give a reason when rejecting suggestions")}
             />
           </label>
           {needsReason && !reason.trim() && <p id="reject-hint" className="assist-hint action-hint" role="alert"><span className="marker-text">{t("请填写退回理由。", "Enter a reason for rejecting the suggestions.")}</span></p>}
+          </details>
           {usable && adoptionHint && <p id="adoption-hint" className="assist-hint action-hint" role="status"><span className="marker-text">{adoptionHint}</span></p>}
           {footer && createPortal(<footer className="assist-actions assistant-apply">
             <button
@@ -378,7 +392,7 @@ function PageSuggestions({
               className="outline"
               onClick={() => decide('manual', { reason: reason.trim() || '教师选择人工批阅' })}
             >
-              {t("保留人工批阅", "Keep teacher review")}
+              {t("保留我的批阅", "Keep my grading")}
             </button>
             {result && (
               <button
@@ -388,7 +402,7 @@ function PageSuggestions({
                 onClick={() => {
                   if (reason.trim()) return decide('rejected', { reason });
                   setNeedsReason(true);
-                  reasonField.current?.focus();
+                  requestAnimationFrame(() => reasonField.current?.focus());
                 }}
               >
                 {t("退回本页建议", "Reject page suggestions")}
@@ -403,18 +417,11 @@ function PageSuggestions({
                 onClick={adopt}
               >
                 <Check size={16} />
-                {t("采用所选项", "Apply selected items")}
+                {t("采用所选建议", "Apply selected suggestions")}
               </button>
             )}
           </footer>, footer)}
         </>
-      )}
-      {(showDecision || frozen) && (
-        <footer className="assist-actions">
-          <button type="button" className="primary" onClick={onClose}>
-            {t("回到教师复核", "Back to teacher review")} <ArrowRight size={16} />
-          </button>
-        </footer>
       )}
     </div>
   );
@@ -430,118 +437,64 @@ interface PreviewRequest {
 }
 interface PreviewDrawing {
   request: PreviewRequest;
-  paper: HTMLCanvasElement;
   placements: Map<string, InkPlacement> | null;
-  layoutHeight: number;
 }
 
-function InkPreview({ request, onReady }: {
+// This transparent proof replaces the committed ink visually only. It cannot be saved or exported.
+function InkPreview({request, host, focused, onReady}: {
   request: PreviewRequest;
+  host: HTMLDivElement;
+  focused?: InkSuggestion['mark'];
   onReady: (drawing: PreviewDrawing | null) => void;
 }) {
-  const { doc, p, ink, score, scoreSpot, max } = request;
-  const preview = useRef<HTMLCanvasElement>(null);
-  const [drawing, setDrawing] = useState<PreviewDrawing | null>(null);
-  const [focus, setFocus] = useState('');
-  const [failed, setFailed] = useState<PreviewRequest | null>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const target = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const current = drawing?.request === request ? drawing : null;
-  const error = failed === request;
-  const focused = ink.find(item => item.mark.id === focus)?.mark;
-  const mark = focused && (p.marks.find(item => item.id === focus) ?? focused);
-
-  const placementHint = mark && correctionPlacementHint(mark, current?.placements?.get(mark.id), true);
-
-  useEffect(() => {
-    let active = true;
-    let task: RenderTask | undefined;
-    setFailed(null);
-    setDrawing(null);
+  useLayoutEffect(() => {
+    let current = true;
+    const layer = canvas.current!;
+    layer.hidden = true;
+    setFailed(false);
     onReady(null);
-    (async () => {
-      const src = await doc.pdf.getPage(p.sourceIndex + 1);
-      if (!active) return;
-      const paper = document.createElement('canvas');
-      const size = displaySize(p);
-      task = makeRender(src, paper, p, 1700 / Math.max(size.width, size.height));
+    async function paint() {
+      const {doc, p, ink, score, scoreSpot, max} = request;
       const existing = new Set(p.marks.map(mark => mark.id));
       const marks = [...p.marks, ...ink.map(item => item.mark).filter(mark => !existing.has(mark.id))];
-      await Promise.all([task.promise, ensureInkFont(hasChineseInk(marks))]);
-      if (!active) return;
+      await ensureInkFont(hasChineseInk(marks));
       const surface = marks.some(needsInkLayout) ? await getInkSurface(doc.pdf, p) : null;
-      if (!active) return;
-      const placements = drawInk(
-        paper.getContext('2d')!, paper.width, paper.height,
-        { marks, score, scoreSpot, privacyMasks: p.privacyMasks }, max, { surface },
-      );
-      setDrawing({ request, paper, placements,
-        layoutHeight: PAPER_WIDTH * (surface ? surface.height / surface.width : paper.height / paper.width) });
-    })().catch(() => {
-      if (active) setFailed(request);
-    });
-    return () => {
-      active = false;
-      task?.cancel();
-    };
-  }, [request, doc, p, ink, score, scoreSpot, max, onReady, attempt]);
+      if (!current) return;
+      const size = displaySize(p);
+      layer.width = Math.ceil(size.width * 2);
+      layer.height = Math.ceil(size.height * 2);
+      const placements = drawInk(layer.getContext('2d')!, layer.width, layer.height,
+        {marks, score, scoreSpot, privacyMasks: p.privacyMasks}, max, {surface});
+      layer.hidden = false;
+      onReady({request, placements});
+    }
+    void paint().catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [request, host, attempt, onReady]);
 
+  const box = focused?.sourceBox ?? focused;
   useLayoutEffect(() => {
-    const canvas = preview.current;
-    if (!canvas || !current) return;
-    const { paper, placements, layoutHeight } = current;
-    let left = 0, top = 0, right = 1, bottom = 1;
-    if (mark) {
-      const anchor = mark.sourceBox ?? mark;
-      const placed = placements?.get(mark.id);
-      const bounds = [anchor, mark];
-      for (const text of [placed?.label, placed?.tag]) {
-        if (!text) continue;
-        const box = text.bounds;
-        bounds.push({x: box.x / PAPER_WIDTH, x2: box.x2 / PAPER_WIDTH, y: box.y / layoutHeight, y2: box.y2 / layoutHeight});
-      }
-      left = Math.max(0, Math.min(...bounds.map(b => Math.min(b.x, b.x2))) - 0.04);
-      top = Math.max(0, Math.min(...bounds.map(b => Math.min(b.y, b.y2))) - 0.035);
-      right = Math.min(1, Math.max(...bounds.map(b => Math.max(b.x, b.x2)), left + 0.20) + 0.04);
-      bottom = Math.min(1, Math.max(...bounds.map(b => Math.max(b.y, b.y2))) + 0.05);
-    }
-    const x = Math.floor(left * paper.width), y = Math.floor(top * paper.height);
-    canvas.width = Math.ceil(right * paper.width) - x;
-    canvas.height = Math.ceil(bottom * paper.height) - y;
-    const context = canvas.getContext('2d');
-    if (context) {
-      context.drawImage(paper, x, y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
-      onReady(current);
-    } else {
-      setFailed(request);
-      onReady(null);
-    }
-  }, [current, mark, onReady, request]);
+    if (!box) return;
+    const frame = requestAnimationFrame(() => target.current?.scrollIntoView({block:'center', inline:'center'}));
+    return () => cancelAnimationFrame(frame);
+  }, [box, host]);
 
-  return (
-    <figure className="assist-proposal-preview">
-      <label>
-        {t("预览批注位置", "Preview annotation location")}
-        <select value={mark?.id ?? ''} onChange={(event) => setFocus(event.target.value)}>
-          <option value="">{t("整页", "Full page")}</option>
-          {ink.map(({ mark }, i) => (
-            <option key={mark.id} value={mark.id}>
-              {t(`第 ${i + 1} 条`, `Suggestion ${i + 1}`)} · {toolLabel(mark.kind)}{mark.excerpt && ` · ${mark.excerpt}`}
-            </option>
-          ))}
-        </select>
-      </label>
-      {current && !error && <canvas ref={preview} aria-label={t("原位批注预览", "On-page annotation preview")} />}
-      {placementHint && <figcaption>{placementHint}</figcaption>}
-      {error ? (
-        <div role="status">
-          {t("原稿预览加载失败。", "The original page preview could not be loaded.")}{' '}
-          <button type="button" className="outline compact" onClick={() => setAttempt((v) => v + 1)}>
-            {t("重新加载预览", "Reload preview")}
-          </button>
-        </div>
-      ) : (
-        !current && <span role="status">{t("正在加载原稿…", "Loading original page…")}</span>
-      )}
-    </figure>
-  );
+  return <>
+    {createPortal(<>
+      <canvas className="proposal-ink" ref={canvas} aria-label={t('卷面批注预览', 'Preview suggestions')} />
+      {box && <div ref={target} className="proposal-location" style={{
+        left: Math.min(box.x, box.x2) * 100 + '%', top: Math.min(box.y, box.y2) * 100 + '%',
+        width: Math.abs(box.x2 - box.x) * 100 + '%', height: Math.abs(box.y2 - box.y) * 100 + '%',
+      }}/>}
+    </>, host)}
+    {failed && <p role="alert">{t('暂时无法预览批注。','Could not preview marks.')}
+      <button className="outline compact" type="button" onClick={() => setAttempt(a => a+1)}>
+        {t('重新加载预览', 'Reload preview')}
+      </button>
+    </p>}
+  </>;
 }

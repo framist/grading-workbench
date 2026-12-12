@@ -13,15 +13,16 @@ export async function verifyRangeGestures({ browser, origin, root, output }) {
     return route.abort();
   });
   try {
-    await page.goto(root);
-    await activeBatch(page, '合成演示批次');
-    await button('任务与模板').click();
-    if (await page.getByLabel('批次满分').inputValue() === '') await button('使用练习用 25 分细则').click();
-    await button('确认任务、细则与模板').click();
-    await button('网站设置').click();
-    await page.getByLabel('个人项目 Key').fill('local-ui-test');
+    await page.goto(root); await page.locator(".start-example").click();
+    await activeBatch(page, '试批样卷');
+    await button('题目与批阅要求').click();
+    if (await page.getByLabel('作业满分').inputValue() === '') await button('使用练习用 25 分细则').click();
+    await button('确认批阅要求').click();
+    await button('设置').click();
+  await page.locator('.advanced-settings > summary').click();
+    await page.getByLabel('Api Key', { exact: true }).fill('local-ui-test');
     await button('启用连接').click();
-    await button('开始 AI 批阅').click();
+    await button('请 AI 先批').click();
     const picker = page.getByRole('group', { name: '批阅页码' });
     const check = n => picker.getByRole('checkbox', { name: '选择第 ' + n + ' 页', exact: true });
     const preview = picker.getByRole('spinbutton', {name:'预览页码'});

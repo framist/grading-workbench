@@ -93,7 +93,7 @@ export function validModel(id: string) {
   return /^[a-z0-9][a-z0-9._:-]{0,199}$/i.test(id) && !/^sk-/i.test(id);
 }
 function checkCredentials(key: string, model: string) {
-  if (!key.trim() || /\s/.test(key.trim())) throw new Error(t('请填写有效的个人项目 Key。', 'Enter a valid project API key.'));
+  if (!key.trim() || /\s/.test(key.trim())) throw new Error(t('请填写有效的 Api Key。', 'Enter a valid project API key.'));
   if (!validModel(model) || model === key.trim()) throw new Error(t('请检查模型 ID。', 'Check the model ID.'));
 }
 const options: RequestInit = {
@@ -162,8 +162,8 @@ async function call(
 function httpError(status: number, metadata = false, speed: ServiceSpeed = DEFAULT_SPEED) {
   const messages: Record<number, string> = {
     400: t('请求格式或模型参数不兼容。', 'The request format or model parameters are incompatible.'),
-    401: t('Key 无效或已失效。', 'The API key is invalid or has expired.'),
-    403: metadata ? t('缺少模型元数据权限。限权 Key 仍可尝试已获授权的批阅。', 'The key lacks permission to read model metadata. A restricted key may still be authorized for review requests.') : t('项目权限不足。', 'The project has insufficient permissions.'),
+    401: t('Api Key 无效或已过期，请检查后重新填写。', 'This API key is invalid or expired. Check it and enter it again.'),
+    403: metadata ? t('缺少模型元数据权限。权限受限的 Api Key 仍可尝试已获授权的批阅。', 'The key lacks permission to read model metadata. A restricted key may still be authorized for review requests.') : t('项目权限不足。', 'The project has insufficient permissions.'),
     404: metadata ? t('模型不可见或 ID 有误；此检查无法判断 Responses 权限。', 'The model is unavailable to this project or the ID is incorrect. This check cannot verify Responses access.') : t('当前项目找不到指定模型。', 'The model was not found in this project.'),
     429: t('达到频率或额度限制，请稍后重试。', 'The request hit a rate or quota limit. Try again later.'),
   };
@@ -332,7 +332,7 @@ export async function gradePage(
   settings: GradeOptions = {},
 ) {
   if (!req.setup.confirmed || !wholePage(req.setup.region) || !validPageImage(image))
-    throw new Error(t('批阅需要已确认的批次任务和有效整页图像。', 'Review requires a confirmed batch task and a valid full-page image.'));
+    throw new Error(t('请确认题目与批阅要求，并检查整页预览后再批阅。', 'Confirm the grading instructions and check the full-page preview before grading.'));
   const scoring = req.setup.scoringEnabled !== false;
   const layout = req.proofLayout ?? 'frontend';
   const correctionFontRange = req.correctionFontRange && {...req.correctionFontRange};

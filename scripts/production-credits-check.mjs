@@ -91,26 +91,28 @@ try {
   });
 
   await page.goto(site.href, { waitUntil: 'domcontentloaded' });
-  await activeBatch(page, '合成演示批次');
+  await button('先试批一份').click();
+  await activeBatch(page, '试批样卷');
   await paperReady();
   assert.equal(await page.locator('.sheet-index').innerText(), '01 / 05');
   assert.equal((await session(401)).error.code, 'login_required');
 
   stage = 'preparing the confirmed demo task';
-  await button('任务与模板').click();
-  if (!(await field('完整题干').inputValue()).trim()) {
-    await field('题名').fill('Practice');
-    await field('完整题干').fill('Continue the school garden story beginning On Friday, the rain finally stopped.');
+  await button('题目与批阅要求').click();
+  if (!(await field('题目原文').inputValue()).trim()) {
+    await field('作业标题').fill('Practice');
+    await field('题目原文').fill('Continue the school garden story beginning On Friday, the rain finally stopped.');
   }
-  if (await field('批次满分').inputValue() === '') await button('使用练习用 25 分细则').click();
-  await button('确认任务、细则与模板').click();
+  if (await field('作业满分').inputValue() === '') await button('使用练习用 25 分细则').click();
+  await button('确认批阅要求').click();
 
   stage = 'signing in with the test card';
-  await button('网站设置').click();
+  await button('设置').click();
   const rounds = page.getByRole('slider', { name: 'AI 批注复核轮数', exact: true });
   await rounds.press('Home');
   assert.equal(await rounds.inputValue(), '0');
   assert.equal(await field('费用来源').inputValue(), 'managed');
+  await page.locator('.advanced-settings > summary').click();
   await field('推理强度').selectOption('low');
   await field('服务速度').selectOption('default');
   await field('卡密').fill(cardCode);
@@ -130,7 +132,7 @@ try {
   }
 
   stage = 'streaming one synthetic page';
-  await button('开始 AI 批阅').click();
+  await button('请 AI 先批').click();
   await page.getByAltText('将发送的整页 JPEG').evaluate(image => image.decode());
   assert.equal(gradingRequests, 0);
   assert.equal(blockedGradingRequests, 0);
@@ -162,7 +164,7 @@ try {
   assert.equal(await page.locator('.sheet-index').innerText(), '02 / 05');
 
   stage = 'signing out';
-  await button('网站设置').click();
+  await button('设置').click();
   await button('退出卡密').click();
   await field('卡密').waitFor();
   assert.equal((await session(401)).error.code, 'login_required');

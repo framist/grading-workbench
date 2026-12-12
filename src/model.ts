@@ -23,11 +23,11 @@ export const MIN_PAGES = 1;
 export const MAX_PAGES = 120;
 export const MAX_MB = 140;
 export const PAGE_COMMENT_ID = 'page-comment';
-export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '删除号', note: '文字', caret: '插入号', refine: '润色虚线', praise: '好词好句波浪线', comment: '总评' };
-export const BASE_TOOLS = { select: '选择', ...MARK_KINDS, score: '落分' };
+export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '删除号', note: '文字', caret: '插入号', refine: '润色虚线', praise: '波浪线', comment: '总评' };
+export const BASE_TOOLS = { select: '选择', ...MARK_KINDS, score: '标分' };
 const toolNames: Record<keyof typeof BASE_TOOLS, string> = {
   select: 'Select', underline: 'Underline', circle: 'Circle', strike: 'Deletion cross',
-  note: 'Text note', comment: 'Page comment', caret: 'Insertion mark', refine: 'Style suggestion', praise: 'Praise wavy underline', score: 'Place score',
+  note: 'Text note', comment: 'Page comment', caret: 'Insertion mark', refine: 'Style suggestion', praise: 'Wavy underline', score: 'Place score',
 };
 export function toolLabel(id: keyof typeof BASE_TOOLS) {
   return t(BASE_TOOLS[id], toolNames[id]);
@@ -182,7 +182,7 @@ export function setPrivacyMasks(batch: Batch, index: number, masks: Region[]): B
 export function rotatePage(batch: Batch, index: number): Batch {
   const p = batch.pages[index];
   // An existing paper mark is not silently remapped to a different orientation.
-  need(p.marks.length === 0 && p.scoreSpot === null, displaySystemMessage('请先移除本页纸面批注和落分位置，再调整方向。'));
+  need(p.marks.length === 0 && p.scoreSpot === null, displaySystemMessage('请先移除本页的卷面批注和分数标记，再调整方向。'));
   return changePage(batch, index, {
     angle: (p.angle + 90) % 360,
     checked: false,
@@ -249,7 +249,7 @@ export function applyProposal(batch: SourceBatch & ReviewSettings, idx: number, 
   const spot = scoring ? proposal.scoreSpot ?? null : null;
   need(
     !spot || validScoreSpot(spot, displaySize(p).height/displaySize(p).width, proposal.score),
-    displaySystemMessage('建议落分位置无效。'),
+    displaySystemMessage('建议的标分位置无效，请在卷面上重新选位置。'),
   );
   const proposed = changePage(batch, idx, {
     ...(scoring ? { score: proposal.score, scoreSpot: spot } : {}),
@@ -272,7 +272,7 @@ export function validateBinding(batch: SourceBatch, sourceId: string, pageInfos:
       Number.isInteger(batch.maxScore) &&
       batch.maxScore >= 1 &&
       batch.maxScore <= 150,
-    displaySystemMessage('此批次与当前 PDF 不匹配，无法处理。'),
+    displaySystemMessage('这份作业与当前 PDF 不匹配，请重新选择原卷。'),
   );
   batch.pages.forEach((p, i) => {
     if (p.privacyMasks !== undefined) validatePrivacyMasks(p.privacyMasks);
@@ -306,7 +306,7 @@ export function exportManifest(batch: Batch, sourceId: string, infos: PageGeomet
   need(['annotated', 'red'].includes(mode), displaySystemMessage('不支持的导出格式。'));
   validateBinding(batch, sourceId, infos);
   const remaining = batch.pages.filter((p) => !approved(p, batch));
-  need(!remaining.length, t(`还有 ${remaining.length} 页未确认，不能导出批次。`, `Confirm the remaining ${remaining.length} page(s) to export.`));
+  need(!remaining.length, t(`还有 ${remaining.length} 页未确认，请逐页确认后再导出。`, `Confirm the remaining ${remaining.length} page(s) to export.`));
   return structuredClone({
     id: batch.id,
     revision: batch.revision,

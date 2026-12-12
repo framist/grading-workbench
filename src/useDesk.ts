@@ -1,6 +1,6 @@
 import { t } from './i18n.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { builtin, EARLY, freshBatch, prepare, readAsset, SYNTHETIC, digest } from './catalog';
+import { builtin, EARLY, freshBatch, prepare, readAsset, digest } from './catalog';
 import {
   type BatchSummary,
   deleteUpload,
@@ -13,9 +13,9 @@ import {
   save,
   rememberPage,
 } from './store';
-import { checkStoredAssist, withAssist } from './assistance.ts';
-import { validateBinding } from './model.ts';
-import { messageOf, type Batch, type DocumentView } from './types';
+import { checkStoredAssist, gateMessage, withAssist } from './assistance.ts';
+import { pageApproval, validateBinding } from './model.ts';
+import { messageOf, type Batch, type DocumentView, type Page } from './types';
 
 export interface Session {
   key: string;
@@ -27,7 +27,7 @@ export function useDesk() {
     live = useRef<Session | null>(null);
   const [batches, setBatches] = useState<BatchSummary[]>([]),
     [index, setIndex] = useState(0);
-  const [busy, setBusy] = useState(t('正在恢复批次…', 'Restoring batch…')),
+  const [busy, setBusy] = useState(t('正在打开上次的作业…', 'Restoring assignment…')),
     [pending, setPending] = useState(0),
     [blocked, setBlocked] = useState(false);
   const [notice, setNotice] = useState<{ id: number; text: string; error: boolean } | null>(null);
@@ -75,13 +75,35 @@ export function useDesk() {
     await writes.current;
     return !failed.current;
   }
+  async function confirm(page: Page, queueActive: boolean) {
+    const i = page.sourceIndex;
+    if (!commit(batch => {
+      if (batch.pages[i] !== page) throw new Error(t('这页有修改，请重新核对。', 'This page changed. Check it again.'));
+      const blocker = gateMessage(batch, page, queueActive);
+      if (blocker) throw new Error(blocker);
+      return pageApproval(batch, i);
+    })) return false;
+
+    const approval = live.current!.batch.pages[i];
+    if (await flush()) return true;
+    // A failed write locks this copy. Undo only this optimistic check, keeping
+    // the teacher's edits and any later changes to other pages visible.
+    const latest = live.current;
+    if (latest?.batch.pages[i] === approval) {
+      const pages = latest.batch.pages.slice();
+      pages[i] = page;
+      live.current = { ...latest, batch: { ...latest.batch, pages } };
+      setSession(live.current);
+    }
+    return false;
+  }
   async function open(key: string, file?: File) {
     let unowned: DocumentView | undefined;
     try {
       const stored = await getSource(key),
         item = builtin(key);
       const blob = stored?.blob ?? file ?? (item ? await (await readAsset(item.asset)).blob() : null);
-      if (!blob) throw new Error(t('本机没有此批次。', 'This batch is not on this device.'));
+      if (!blob) throw new Error(t('在这个浏览器里找不到这份作业，请重新导入。', 'This assignment is missing from this browser. Import it again.'));
       const data = await prepare(key, blob, file?.name ?? item?.title ?? '', stored?.batch);
       unowned = data.doc;
       if (!item && key !== data.doc.id) throw new Error(t('上传文件与存储来源不匹配。', 'The uploaded file does not match the stored source.'));
@@ -127,12 +149,12 @@ export function useDesk() {
   }
   useEffect(() => {
     alive.current = true;
-    void operation(t('正在恢复批次…', 'Restoring batch…'), async () => {
+    void operation(t('正在打开上次的作业…', 'Restoring assignment…'), async () => {
       setBatches(await listBatches());
       const url = new URL(location.href),
         linked = url.searchParams.get('batch') === 'early';
-      const active = linked ? EARLY : ((await getSetting<string>('active')) ?? SYNTHETIC);
-      await open(active);
+      const active = linked ? EARLY : await getSetting<string>('active');
+      if (active) await open(active);
       if (linked) {
         url.searchParams.delete('batch');
         history.replaceState(null, '', url);
@@ -145,13 +167,13 @@ export function useDesk() {
     };
   }, []);
   function select(key: string) {
-    if (key !== live.current?.key || failed.current) void operation(t('正在打开批次…', 'Opening batch…'), () => open(key));
+    if (key !== live.current?.key || failed.current) void operation(t('正在打开作业…', 'Opening assignment…'), () => open(key));
   }
   function upload(file: File) {
-    return operation(t('正在核对上传的 PDF…', 'Checking uploaded PDF…'), async () => {
+    return operation(t('正在读取 PDF…', 'Checking uploaded PDF…'), async () => {
       if (file.size > 140 * 1024 * 1024 || !file.size) throw new Error(t('请选择不超过 140 MB 的 PDF。', 'Choose a PDF of up to 140 MB.'));
       await open(await digest(await file.arrayBuffer()), file);
-      notify(t('批次已导入。', 'Batch imported.'));
+      notify(t('作业已导入。', 'Assignment imported.'));
     });
   }
   function choose(page: number) {
@@ -168,7 +190,7 @@ export function useDesk() {
   function remove(key: string) {
     const current = live.current;
     if (current?.key !== key) return;
-    void operation(t('正在更新本机批次…', 'Updating local batch…'), async () => {
+    void operation(t('正在更新本机作业…', 'Updating assignment…'), async () => {
       if (failed.current) throw new Error(t('保存冲突，请刷新后重试。', 'Save conflict. Refresh and try again.'));
       const before = live.current!.batch;
       if (builtin(key)) {
@@ -184,7 +206,6 @@ export function useDesk() {
       setSession(null);
       setIndex(0);
       setBatches(await listBatches());
-      await open(SYNTHETIC);
     });
   }
   return {
@@ -199,6 +220,7 @@ export function useDesk() {
     notify,
     live,
     commit,
+    confirm,
     cancel,
     operation,
     flush,

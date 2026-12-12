@@ -7,6 +7,7 @@ import {
   assistedNew,basisFor,basisCurrent,checkStoredAssist,reviseSetup,suggestSetup,suggestedRubric,
   setJob,gateMessage,decide,jobDisplay,markedChange,validateResult,withAssist
 } from '../src/assistance.ts';
+import {pageWorkflow, nextPending} from '../src/pageWorkflow.ts';
 import {analyzeScan} from '../src/scan.ts';
 import {offlineProvider,runQueue} from '../src/provider.ts';
 import { countAdoptablePages, planBatchAdoption, suggestionDraftKey } from '../src/batchAdoption.ts';
@@ -37,12 +38,12 @@ test('scoring draft is exactly budget-balanced for all totals; meaningful prompt
   for(let max=1;max<=150;max++)assert.equal(suggestedRubric(max).reduce((a,c)=>a+c.weight,0),max);
   const report=suggestedRubric(25,'Survey','Describe a survey with data.');
   assert.match(report[0].guidance,/数据/);
-  assert.throws(()=>reviseSetup(create('upload'),suggestSetup({kind:'upload',maxScore:25})),/真实题名/);
+  assert.throws(()=>reviseSetup(create('upload'),suggestSetup({kind:'upload',maxScore:25})),/作业标题和题目原文/);
   const draft = suggestSetup({kind:'demo',maxScore:25});
   const legacy = reviseSetup(create(), {...draft,region:{x:.8,y:.7,x2:.1,y2:.2}});
   assert.deepEqual(legacy.setup.region,{x:0,y:0,x2:1,y2:1});
   assert.ok(reviseSetup(create(), {task:draft.task,rubric:draft.rubric}).setup.confirmed);
-  assert.match(gateMessage(create(),create().pages[0]),/先在/);
+  assert.match(gateMessage(create(),create().pages[0]),/请先确认这份作业的批阅要求/);
 });
 test('adoption records a reason but never overwrites teacher scores, verifies orientation, or auto-approves',async()=>{
   const b=setupBatch(), {next,result}=await reply(b,0);
@@ -294,4 +295,29 @@ test('bulk adoption skips invalid or cancelled selections but ignores drafts fro
     assert.equal(countAdoptablePages(next, drafts), 2);
     assert.equal(planBatchAdoption(next, drafts).adopted, 2);
   }
+});
+
+test('page state follows the teacher decision and distinguishes a live request from an interruption',async()=>{
+  const state = (batch, live=false) => pageWorkflow(batch,batch.pages[0],live).state;
+  assert.equal(state(create()),'setup');
+  const batch=setupBatch();
+  assert.equal(state(batch),'start');
+  const queued=setJob(batch,0,basisFor(batch,0,'pending'),'queued');
+  assert.equal(state(queued,true),'working');
+  assert.equal(state(queued),'problem');
+  const {next}=await reply(batch,0);
+  assert.equal(state(next),'suggestions');
+  const adopted=decide(next,0,'adopted',{selections:{score:true,scoreValue:19}});
+  assert.equal(state(adopted),'editing');
+  assert.equal(state(pageApproval(adopted,0)),'approved');
+});
+
+test('continuing at the last page wraps around and revisits a changed page',()=>{
+  let batch=setupBatch();
+  for(const i of [1,0]) {
+    batch=decide(batch,i,'manual',{reason:'核对完成'});
+    batch=pageApproval(markedChange(batch,i,{score:17}),i);
+    assert.equal(nextPending(batch,i),i===1?0:null);
+  }
+  assert.equal(nextPending(markedChange(batch,0,{score:16}),1),0);
 });
