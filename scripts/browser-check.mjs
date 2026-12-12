@@ -103,6 +103,17 @@ async function verifySidebarWidths(browser, root) {
     const measured = () => page.evaluate(() => ['desk-library','desk-paper','desk-review']
       .map(id => Math.round(document.getElementById(id).getBoundingClientRect().width)));
     const initial = await measured();
+    async function checkDividers() {
+      const column = await page.locator('.desk-paper').boundingBox();
+      const scroll = await page.locator('.paper-scroll').boundingBox();
+      for (const [handle, edge] of [[left, column.x], [right, column.x + column.width]]) {
+        const box = await handle.boundingBox();
+        assert.ok(Math.abs(box.x + box.width / 2 - edge) < 1, 'Resize grips must sit on the column boundaries');
+        assert.equal(await handle.evaluate(el => getComputedStyle(el, '::after').borderRadius), '0px');
+      }
+      assert.ok(scroll.x + scroll.width <= (await right.boundingBox()).x, 'The resize handle must leave the scrollbar usable');
+    }
+    await checkDividers();
     async function drag(handle, dx) {
       const box = await handle.boundingBox();
       const x = box.x + box.width/2, y = box.y + box.height/2;
@@ -113,6 +124,7 @@ async function verifySidebarWidths(browser, root) {
     await drag(right,-71);
     const changed = [initial[0]+65, initial[1]-136, initial[2]+71];
     assert.deepEqual(await measured(),changed);
+    await checkDividers();
     await page.reload();
     await activeBatch(page,'试批样卷');
     assert.deepEqual(await measured(),changed);
@@ -127,6 +139,7 @@ async function verifySidebarWidths(browser, root) {
     await left.press('End'); await right.press('End');
     const narrow = await measured();
     assert.ok(narrow[1]>=350 && narrow.reduce((sum,v)=>sum+v,0)===790);
+    await checkDividers();
     await checkToolStrip(page);
     const caret = page.getByRole('button',{name:'插入号',exact:true});
     await caret.focus();
@@ -537,6 +550,7 @@ try {
     sidebars: () => verifySidebarWidths(browser,root),
     notifications: () => verifyNotifications({browser,root}),
     settings: () => verifySiteSettings({browser,origin,root,output}),
+    themes: async () => (await import('./desk-themes-browser.mjs')).verifyDeskThemes({browser,root,output,verifyDeskContrast}),
     blockers: () => verifyBlockerHints({browser,origin,root,output}),
     motion: () => verifyMotion({browser,origin,root}),
     desk: () => verifyDesk(browser,root),

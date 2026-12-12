@@ -4,6 +4,9 @@
   font-family: var(--ui-font);
   font-synthesis: none;
   --desk: #edf0eb;
+  --desk-wash: #eff1e9a8;
+  --desk-glass: rgb(239 243 238 / 64%);
+  --desk-scroll-thumb: rgb(82 105 98 / 45%);
   --panel: #f3f5f1;
   --field: #ffffff;
   --paper: #fff;
@@ -23,7 +26,8 @@
   --warn: #79501a;
   --warn-soft: #fff6da;
   --line: #c8d2cc;
-  --quiet-rule: #dee4de;
+  --section-rule: 1px solid var(--line);
+  --row-rule: 1px dashed var(--line);
   --control-edge: #758580;
   --focus: #316d90;
   --divider-grip: #758580;
@@ -37,7 +41,7 @@ body { margin: 0; min-width: 300px; min-height: 100dvh; background: var(--desk);
 /* The weave is confined to the desk, never the sheet or the exported ink. */
 @media (min-width: 781px) and (prefers-contrast: no-preference) and (forced-colors: none) {
   .immersive-desk, .start-page {
-    background: linear-gradient(#eff1e9a8, #eff1e9a8), url('./desk-linen.webp') center top / 294px auto repeat, var(--desk);
+    background: linear-gradient(var(--desk-wash), var(--desk-wash)), url('./desk-linen.webp') center top / 294px auto repeat, var(--desk);
   }
 }
 button, input, textarea, select { font: inherit; accent-color: var(--accent); }
@@ -82,7 +86,7 @@ progress::-moz-progress-bar { background: var(--bookmark); }
 .page-list { list-style: none; padding: 0; overflow: auto; min-height: 0; flex: 1; }
 .page-card {
   width: 100%; min-height: 56px; display: flex; align-items: center; gap: 11px; text-align: left;
-  border: 0; border-bottom: 1px solid var(--quiet-rule); position: relative; background: transparent; padding: 6px 9px;
+  border: 0; border-bottom: var(--row-rule); position: relative; background: transparent; padding: 6px 9px;
 }
 .page-card:not(.current):hover { background: var(--accent-soft); }
 .page-card.current { background: var(--accent-soft); color: var(--accent); }
@@ -97,7 +101,7 @@ progress::-moz-progress-bar { background: var(--bookmark); }
 .state.approved { color: var(--green); }
 .state.approved i { background: currentColor; }
 .current-arrow { color: var(--accent); flex-shrink: 0; }
-.rail-foot, .review-foot { padding: 10px 13px; border-top: 1px solid var(--line); }
+.rail-foot, .review-foot { padding: 10px 13px; border-top: var(--section-rule); }
 .paper { position: relative; isolation: isolate; width: 100%; background: var(--paper); user-select: none; outline: 1px solid rgb(92 99 94 / 22%); box-shadow: var(--paper-contact); }
 .paper-draw { cursor: crosshair; touch-action: none; }
 .paper-select { cursor: grab; }
@@ -109,7 +113,7 @@ progress::-moz-progress-bar { background: var(--bookmark); }
 .status-pill .status-dot { width: 6px; height: 6px; background: transparent; border: 1px solid currentColor; }
 .status-pill.confirmed { background: var(--green-soft); color: var(--green); }
 .review-body { flex: 1; min-height: 0; padding-block: 12px; }
-.score-card { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+.score-card { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px; padding: 0 0 10px; border-bottom: var(--section-rule); }
 .score-card label { font-size: 15px; font-weight: 750; }
 .score-card small { display: block; margin-top: 4px; font-size: 13px; color: var(--green); }
 .score-field { display: flex; align-items: baseline; flex: none; margin-inline-start: auto; gap: 4px; white-space: nowrap; }
@@ -121,16 +125,17 @@ input[type=checkbox] { width: 17px; height: 17px; margin: 2px 0 0; flex-shrink: 
 .marks-head h3 { font-size: 15px; }
 .marks-head small { color: var(--muted); font: 600 12px/1 var(--ui-font); padding-left: 3px; }
 .mark-stack { display: grid; }
-.mark-card { min-width: 0; border-bottom: 1px solid var(--quiet-rule); }
-.mark-card:first-child { border-top: 1px solid var(--quiet-rule); }
+.mark-card { min-width: 0; border-bottom: var(--row-rule); }
+.mark-card:first-child { border-top: var(--row-rule); }
 .mark-card.mark-active { background: var(--tint); box-shadow: inset 2px 0 var(--rose); }
 .mark-title { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; text-align: left; border: 0; background: transparent; padding: 7px; font-size: 14px; }
 .mark-title:hover { background: var(--tint); }
-.mark-title > span:nth-child(2) { min-width: 0; flex: 1; }
+.mark-title > span { min-width: 0; flex: 1; }
 .mark-title strong, .mark-title small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mark-title small, .mark-title > svg { color: var(--muted); }
+.mark-title small, .mark-title > svg:last-child { color: var(--muted); }
 .mark-title small { font-size: 13px; }
-.mark-icon { display: grid; place-items: center; width: 25px; height: 25px; flex-shrink: 0; color: var(--rose); }
+.mark-icon { color: var(--rose); }
+.mark-title .mark-icon { margin: 4px; }
 .mark-card p { color: var(--muted); margin: 0 8px 8px 39px; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .mark-edit { padding: 1px 8px 8px; }
 .mark-edit label, .overall { display: block; margin-top: 7px; font-size: 14px; font-weight: 650; }
@@ -169,7 +174,7 @@ textarea { resize: vertical; }
 .modal-warn, .modal-good { padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); }
 .modal-warn { color: var(--warn); background: var(--warn-soft); border-color: var(--sun); }
 .modal-good { display: flex; align-items: center; gap: 6px; border-color: var(--green); color: var(--green); background: var(--green-soft); }
-.export-option { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--quiet-rule); }
+.export-option { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 12px 0; border-top: var(--row-rule); }
 .export-option > svg { color: var(--accent); }
 .export-option strong, .export-option small { display: block; }
 .export-option strong { font-size: 15px; }
@@ -177,7 +182,11 @@ textarea { resize: vertical; }
 .modal-number, .modal-label { display: block; }
 .modal-label { margin-bottom: 3px; font-size: 14px; }
 .modal-number { width: 100px; padding: 5px 8px; margin-bottom: 12px; border: 1px solid var(--line); background: var(--field); }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* A clipped label at its static position can extend the document past a scrolling panel. */
+.visually-hidden {
+  position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 }

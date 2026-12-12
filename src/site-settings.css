@@ -1,12 +1,12 @@
 .site-settings .settings-project {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
   gap: .35rem .8rem; padding: .3rem 0 .85rem;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--section-rule);
 }
 .project-mark { width: 2.5rem; height: 2.5rem; transform: rotate(-5deg); }
 .settings-font-range { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.settings-font-range legend { padding: 0; margin-bottom: 5px; }
-.settings-options > div > label, .settings-font-range legend,
+.settings-options legend { padding: 0; margin-bottom: 5px; }
+.settings-options > div > label, .settings-options legend,
 .settings-options > .number-slider label, .settings-review-rounds label {
   font: 600 .9rem/1.5 var(--ui-font);
 }
@@ -27,7 +27,7 @@
 .project-action svg { flex: none; }
 .project-action:is(:hover, :focus-visible) span { text-decoration: underline; text-underline-offset: .16em; }
 .project-tutorial-toggle[aria-expanded='true'] .project-tutorial-chevron { rotate: 180deg; }
-.project-tutorial { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--line); }
+.project-tutorial { grid-column: 1 / -1; min-width: 0; border-top: var(--row-rule); }
 @media (prefers-reduced-motion: no-preference) {
   .project-source svg:last-child { transition: translate 160ms cubic-bezier(.2,.8,.2,1); }
   .project-source:is(:hover, :focus-visible) svg:last-child { translate: 2px -2px; }
@@ -48,12 +48,12 @@
   .project-source svg:last-child { display: none; }
 }
 @media (forced-colors: active) {
-  .site-settings .settings-project { border-bottom: 1px dashed CanvasText; }
+  .site-settings .settings-project { border-bottom-color: CanvasText; }
   .project-action { text-decoration: underline; }
 }
 .site-settings .settings-options {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
-  margin: 1rem 0; padding-bottom: 1rem; border-bottom: 1px solid var(--line);
+  margin: 1rem 0; padding-bottom: 1rem; border-bottom: var(--section-rule);
 }
 .settings-options > div { display: grid; gap: 4px; align-content: end; font-size: .9rem; }
 .settings-proof-layout, .settings-review-rounds { grid-column: 1 / -1; }

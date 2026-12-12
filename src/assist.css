@@ -23,7 +23,7 @@
 .assist-actions { margin-top: 12px; }
 .assist-actions.left { justify-content: flex-start; }
 
-.assist-section { padding: 9px 0; border-top: 1px solid var(--line); margin-top: 7px; min-width: 0; }
+.assist-section { padding: 9px 0; border-top: var(--section-rule); margin-top: 7px; min-width: 0; }
 .assist-section h3, .suggestion-pane h3 { font-weight: 700; font-size: 15px; line-height: 1.45; color: var(--deep); }
 .assist-section label, .reason-label, .coordinates-form label { display: block; font-size: 14px; font-weight: 600; color: var(--deep); margin: 6px 0; }
 .assist-section input:not([type=checkbox]), .assist-section textarea, .reason-label input, .reason-label textarea,

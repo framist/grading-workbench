@@ -1,10 +1,10 @@
-.desk-review { grid-area: review; background: var(--sheet); border-left: 1px solid var(--line); display: flex; flex-direction: column; font-size: 14px; overflow-wrap: anywhere; }
-.page-heading { display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; align-items: center; padding: 13px var(--inset); min-height: 58px; border-bottom: 1px solid var(--quiet-rule); }
+.desk-review { grid-area: review; background: var(--sheet); border-left: var(--section-rule); display: flex; flex-direction: column; font-size: 14px; overflow-wrap: anywhere; }
+.page-heading { display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; align-items: center; padding: 13px var(--inset); min-height: 58px; border-bottom: var(--section-rule); }
 .page-heading h2 { font: 650 18px/1.4 var(--ui-font); }
 .status-pill[data-state=approved] { background: var(--green-soft); color: var(--green); }
 .status-pill[data-state=suggestions], .status-pill[data-state=problem] { background: var(--warn-soft); }
-.review-scroll { min-height: 0; flex: 1; overflow: auto; padding: var(--inset); scrollbar-width: thin; }
-.workflow-next { padding-bottom: 14px; border-bottom: 1px solid var(--line); display: grid; gap: 10px; margin-bottom: 14px; }
+.review-scroll { min-height: 0; flex: 1; overflow: auto; padding: var(--inset); overscroll-behavior: contain; }
+.workflow-next { padding-bottom: 14px; border-bottom: var(--section-rule); display: grid; gap: 10px; margin-bottom: 14px; }
 .workflow-next h3 { font: 650 15px/1.5 var(--ui-font); }
 .workflow-next p { color: var(--muted); line-height: 1.65; }
 .workflow-next .subtle { background: transparent; border: none; }
@@ -13,7 +13,7 @@
 .score-field input[aria-invalid=true] { border-color: var(--rose); }
 .score-field input:focus { outline: 2px solid var(--accent); }
 .review-body { padding-top: 0; }
-.review-foot:not(:empty), .decision-footer:not(:empty) { padding: 12px var(--inset); border-top: 1px solid var(--line); background: var(--sheet); }
+.review-foot:not(:empty), .decision-footer:not(:empty) { padding: 12px var(--inset); border-top: var(--section-rule); background: var(--sheet); }
 .review-foot:not(:empty) { position: sticky; bottom: calc(-1 * var(--inset)); margin: 0 calc(-1 * var(--inset)); z-index: 1; }
 .review-foot .tiny { margin-top: 4px; }
 .assistant-apply { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
@@ -27,13 +27,17 @@
 .suggestion-pane .assist-heading { gap: 6px; }
 .suggestion-pane .assist-heading > strong { color: var(--accent); font-size: 19px; }
 .assist-check input { accent-color: var(--accent); }
-.assist-section .annotation-option { align-items: stretch; gap: 0; padding: 0; border-bottom: 1px solid var(--quiet-rule); }
+.assist-section .annotation-option { align-items: stretch; gap: 0; padding: 0; margin: 0; border-top: var(--row-rule); }
 .annotation-option:not([data-focused=true]):hover { background: var(--panel); }
 .annotation-option[data-focused=true] { background: var(--warn-soft); box-shadow: inset 3px 0 var(--sun); }
 .assist-section .annotation-option label { display: grid; align-items: center; margin: 0; padding: 9px; cursor: pointer; }
-.locate-mark { position: relative; text-align: left; flex: 1; min-width: 0; padding: 10px 24px 10px 0; border: 0; background: transparent; line-height: 1.6; }
-.locate-mark svg { position: absolute; right: 7px; top: 13px; color: var(--accent); }
-.locate-mark small { display: block; color: var(--muted); font-size: 13px; }
+.locate-mark {
+  display: grid; grid-template-columns: 18px minmax(0,1fr) 15px; column-gap: 6px;
+  text-align: left; flex: 1; min-width: 0; padding: 10px 7px 10px 0; border: 0; background: transparent; line-height: 1.6;
+}
+.locate-mark > svg { height: 1.6em; }
+.locate-mark > svg:not(.mark-icon) { color: var(--accent); }
+.locate-mark small { grid-column: 2 / -1; color: var(--muted); font-size: 13px; }
 .locate-mark:hover strong { color: var(--accent); }
 .suggestions-page .assist-tag { margin-right: auto; }
 .suggestions-page button[title] { order: 1; width: 100%; }

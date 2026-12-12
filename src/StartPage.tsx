@@ -9,7 +9,7 @@ interface StartProps {
   onOpen(key: string): void;
   onPDF(): void;
   onScan(): void;
-  onSettings(help: boolean): void;
+  onSettings(): void;
 }
 
 export function Brand() {
@@ -53,8 +53,8 @@ export function StartPage({batches, onOpen, onPDF, onScan, onSettings}: StartPro
   return <main className="start-page">
     <header>
       <Brand />
-      <button className="subtle" onClick={() => onSettings(true)}><CircleHelp size={18}/>{t('新手帮助','Help')}</button>
-      <button className="subtle" onClick={() => onSettings(false)}><Settings2 size={18}/>{t('设置','Settings')}</button>
+      <button className="subtle" onClick={onSettings}><CircleHelp size={18}/>{t('新手帮助','Help')}</button>
+      <button className="subtle" onClick={onSettings}><Settings2 size={18}/>{t('设置','Settings')}</button>
     </header>
     <div className="start-content">
       <div className="welcome-copy">

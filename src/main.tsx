@@ -20,6 +20,7 @@ import { PaperTooltip, PaperTooltipProvider } from './PaperTooltip';
 import { StartPage } from './StartPage';
 import { nextPending, pageWorkflow } from './pageWorkflow.ts';
 import { DeskFrame } from './DeskFrame';
+import { initializeDeskTheme } from './deskThemes';
 import { DeskLibrary } from './DeskLibrary';
 import { Notifications } from './Notifications';
 import { SiteSettings } from './SiteSettings';
@@ -33,7 +34,8 @@ import { useAssistant } from './useAssistant';
 import { ConnectionPanel, ReviewRequestPanel } from './ApiPanels';
 import { TemplatePanel } from './TemplatePanel';
 import { TemplateHistory } from './TemplateHistory';
-import { ICONS, Modal, PageRail, Paper, Review, type PaperProof } from './Workspace';
+import { Modal, PageRail, Paper, Review, type PaperProof } from './Workspace';
+import { ToolIcon } from './ToolIcon';
 import { SuggestionPanel } from './Assistant';
 import { planBatchAdoption, suggestionDraftKey, type SuggestionDrafts } from './batchAdoption';
 import { RunHistory } from './RunHistory';
@@ -109,7 +111,6 @@ function App() {
   const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
   const [reviewMode, setReviewMode] = useState<'auto' | 'suggestions' | 'edit'>('auto');
   const [expanded, setExpanded] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [decisionFooter, setDecisionFooter] = useState<HTMLDivElement | null>(null);
   const unavailable = desk.blocked ? t('作业未保存。请先记下本页修改，再刷新核对。', 'Changes could not be saved. Note your edits before refreshing.') : busy ? displaySystemMessage(busy) : busy;
@@ -418,7 +419,7 @@ function App() {
     <>
       {!session && !busy && <StartPage batches={desk.batches} onOpen={desk.select}
         onPDF={() => file.current?.click()} onScan={() => setModal('scan')}
-        onSettings={help => { setHelpOpen(help); setModal('site-settings'); }} />}
+        onSettings={() => setModal('site-settings')} />}
       {session && <DeskFrame busy={!!busy} screen={screen} resizable>
         <DeskLibrary
           current={session.key}
@@ -434,7 +435,6 @@ function App() {
           toolsAvailable={!!batch}
           canEdit={interact}
           onSettings={() => {
-            setHelpOpen(false);
             setAfterConnect(null);
             setModal('site-settings');
           }}
@@ -520,7 +520,7 @@ function App() {
                     aria-expanded={paperToolsOpen}
                     onClick={() => setPaperToolsOpen((open) => !open)}
                   >
-                    <PenLine size={15} />
+                    {tool === 'select' ? <PenLine className="mark-icon" size={15} /> : <ToolIcon tool={tool} size={15} />}
                     {tool === 'select' ? t('批注', 'Annotate') : <span className="active-tool">{toolLabel(tool)}</span>}
                   </button>
                   <button
@@ -550,10 +550,9 @@ function App() {
               <div id="paper-tools" className="toolbar" role="group" aria-label={t('批注工具', 'Annotation tools')}>
                 <PaperTooltipProvider delayDuration={300}>
                   <div className="ink-tools" role="group" aria-label={t('选取批注工具', 'Select an annotation tool')}>
-                    {Object.keys(BASE_TOOLS).map(id => {
-                      const label = toolLabel(id as Tool);
+                    {(Object.keys(BASE_TOOLS) as Tool[]).map(id => {
+                      const label = toolLabel(id);
                       if (id === 'score' && batch.setup.scoringEnabled === false) return null;
-                      const Icon = ICONS[id as Tool];
                       return (
                         <PaperTooltip key={id} side="top" text={id === 'select' ? t('选择并拖动纸面批注', 'Select and drag annotations on the page') : label}>
                           <button
@@ -568,13 +567,13 @@ function App() {
                                 return;
                               }
                               setReviewMode('edit');
-                              setTool(id as Tool);
+                              setTool(id);
                               setPaperToolsOpen(false);
                               setSelection(null);
                             }}
                             disabled={!interact}
                           >
-                            <Icon size={17} />
+                            <ToolIcon tool={id} />
                             <span>{label}</span>
                           </button>
                         </PaperTooltip>
@@ -755,7 +754,6 @@ function App() {
       )}
       {modal === 'site-settings' && (
         <SiteSettings
-          helpOpen={helpOpen}
           config={ai.preferencesReady ? ai.config.current : undefined}
           credit={ai.credit}
           queueActive={!!ai.queue?.active}
@@ -909,4 +907,5 @@ function App() {
     </>
   );
 }
+initializeDeskTheme();
 createRoot(document.getElementById('root')!).render(<App />);

@@ -7,6 +7,7 @@ import { MAX_REVIEW_PARALLELISM } from './reviewQueue';
 import { MAX_REVIEW_ROUNDS } from './reviewRounds';
 import { MAX_CORRECTION_PT, MIN_CORRECTION_PT, type CorrectionFontRange } from './correctionFont';
 import { NumberSlider } from './NumberSlider';
+import { DeskThemePicker } from './DeskThemePicker';
 import { hasTutorialVideos, TutorialPanel } from './TutorialPanel';
 import { Modal } from './Workspace';
 import { normalizeProofLayout, proofLayoutLabel, type ProofLayout } from './proofLayout';
@@ -14,7 +15,6 @@ import type { CreditActions } from './useSiteCredits';
 import './site-settings.css';
 
 interface SiteSettingsProps {
-  helpOpen: boolean;
   config?: ApiConfig;
   credit: CreditActions;
   proofLayout: ProofLayout;
@@ -30,43 +30,45 @@ interface SiteSettingsProps {
   onClose(): void;
 }
 
-export function SiteSettings({ helpOpen, config, credit, correctionFontRange, onFontRangeChange, proofLayout, onProofLayoutChange, parallelism, reviewRounds, onReviewRoundsChange, queueActive, onParallelismChange, onSave, onClose }: SiteSettingsProps) {
+export function SiteSettings({ config, credit, correctionFontRange, onFontRangeChange, proofLayout, onProofLayoutChange, parallelism, reviewRounds, onReviewRoundsChange, queueActive, onParallelismChange, onSave, onClose }: SiteSettingsProps) {
   const locale = useLocale();
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const tutorialId = useId();
   return (
     <Modal name={t('设置', 'Settings')} onClose={onClose}>
       <div className="site-settings">
-        <details className="settings-help" open={helpOpen || undefined}>
+        <details className="settings-help" open onToggle={event => {
+          if (!event.currentTarget.open) setTutorialOpen(false);
+        }}>
           <summary>{t('帮助与关于', 'Help and about')}</summary>
           <p>{t('先导入作业，确认题目和批阅要求。选好批阅方式后，逐页核对并确认，最后导出。','Import pages and confirm the assignment instructions. Choose how to grade, check each page, then export.')}</p>
-          {hasTutorialVideos && <p className="assist-hint">{t('视频使用旧版界面，部分按钮的名称和位置已有变化。','The video shows an earlier version. Some controls have moved or been renamed.')}</p>}
-        <section className="settings-project" aria-label={t('关于批阅台', 'About Grading Workbench')}>
-          <img className="project-mark" src={import.meta.env.BASE_URL + 'favicon.svg'} alt="" width="42" height="42" />
-          <div className="project-imprint">
-            <strong>{t('批阅台', 'Grading Workbench')}</strong>
-            <span>v{version} · {t('开发者', 'Made by')} <a href="https://github.com/framist" target="_blank" rel="noopener noreferrer">framist</a></span>
-          </div>
-          <div className="project-actions">
-            {hasTutorialVideos && <button type="button" className="project-action project-tutorial-toggle"
-              aria-expanded={tutorialOpen} aria-controls={tutorialId} onClick={() => setTutorialOpen(open => !open)}>
-              <CirclePlay size={15} aria-hidden="true" />
-              <span>{t('新手视频', 'Video guide')}</span>
-              <ChevronDown size={13} className="project-tutorial-chevron" aria-hidden="true" />
-            </button>}
-            <a className="project-action project-source" href="https://github.com/framist/grading-workbench" target="_blank" rel="noopener noreferrer">
-              <GitFork size={15} aria-hidden="true" />
-              <span>{t('GitHub 仓库', 'GitHub repository')}</span>
-              <ArrowUpRight size={13} aria-hidden="true" />
-            </a>
-          </div>
-          {hasTutorialVideos && <div className="project-tutorial" id={tutorialId} hidden={!tutorialOpen}>
-            {tutorialOpen && <TutorialPanel />}
-          </div>}
-        </section>
+          <section className="settings-project" aria-label={t('关于批阅台', 'About Grading Workbench')}>
+            <img className="project-mark" src={import.meta.env.BASE_URL + 'favicon.svg'} alt="" width="42" height="42" />
+            <div className="project-imprint">
+              <strong>{t('批阅台', 'Grading Workbench')}</strong>
+              <span>v{version} · {t('开发者', 'Made by')} <a href="https://github.com/framist" target="_blank" rel="noopener noreferrer">framist</a></span>
+            </div>
+            <div className="project-actions">
+              {hasTutorialVideos && <button type="button" className="project-action project-tutorial-toggle"
+                aria-expanded={tutorialOpen} aria-controls={tutorialId} onClick={() => setTutorialOpen(open => !open)}>
+                <CirclePlay size={15} aria-hidden="true" />
+                <span>{t('新手视频', 'Video guide')}</span>
+                <ChevronDown size={13} className="project-tutorial-chevron" aria-hidden="true" />
+              </button>}
+              <a className="project-action project-source" href="https://github.com/framist/grading-workbench" target="_blank" rel="noopener noreferrer">
+                <GitFork size={15} aria-hidden="true" />
+                <span>{t('GitHub 仓库', 'GitHub repository')}</span>
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </a>
+            </div>
+            {hasTutorialVideos && <div className="project-tutorial" id={tutorialId} hidden={!tutorialOpen}>
+              {tutorialOpen && <TutorialPanel />}
+            </div>}
+          </section>
         </details>
         <h3>{t('常用设置','General')}</h3>
         <div className="settings-options">
+          <DeskThemePicker />
           <div>
             <label htmlFor="site-language">{t('网站语言', 'Website language')}</label>
             <select id="site-language" value={locale} onChange={event => setLocale(event.currentTarget.value === 'en' ? 'en' : 'zh')}>

@@ -3,6 +3,7 @@ import { t } from './i18n';
 import './tutorial.css';
 
 const videoDirectory = import.meta.env.VITE_GRADING_TUTORIAL_BASE_URL;
+const published = import.meta.env.GRADING_PUBLISHED_TUTORIALS;
 
 export const hasTutorialVideos = !!videoDirectory;
 
@@ -37,7 +38,12 @@ export function TutorialPanel() {
       </button>)}
     </div>
     <video key={device} ref={player} aria-label={title(device)} src={url} controls playsInline preload="none"
+      poster={published ? new URL(`${device}-cover.png`, videoDirectory).href : undefined}
       onError={() => setFailed(true)} />
+    {published && <span className="assist-hint">
+      {device === 'mobile' ? t('45 秒', '45 seconds') : t('1 分 20 秒', '1 min 20 sec')}
+      {' · '}{t('实卷已脱敏，AI 批阅结果为模拟示例。', 'The videos use anonymized work and simulated AI feedback.')}
+    </span>}
     {failed && <div className="tutorial-error" role="status">
       <span>{t('播放器暂时无法加载视频。', 'The player could not load this video.')}</span>
       <a href={url} target="_blank" rel="noopener noreferrer">{t('直接打开视频', 'Open video directly')}</a>

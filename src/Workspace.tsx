@@ -18,18 +18,11 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
-  Circle,
   LoaderCircle,
-  MessageSquareText,
-  MousePointer2,
-  PenLine,
   Trash2,
-  Type,
-  Underline,
-  createLucideIcon,
   X,
 } from 'lucide-react';
+import { ToolIcon } from './ToolIcon';
 import { approved, correctionBounds, displaySize, scoreOk, toolLabel } from './model.ts';
 import { jobDisplay, gateMessage } from './assistance.ts';
 import { makeRender } from './pdf.ts';
@@ -92,20 +85,6 @@ interface ReviewProps {
   interact: boolean;
   ready: boolean;
 }
-export const ICONS = {
-  select: MousePointer2,
-  underline: Underline,
-  praise: createLucideIcon('PraiseWave', [['path', { d: 'M2 15q2.5-6 5 0t5 0t5 0t5 0', key: 'wave' }]]),
-  refine: createLucideIcon('DashedUnderline', [
-    ['path', { d: 'M6 4v5a6 6 0 0 0 12 0V4M3 20h4m3 0h4m3 0h4', key: 'line' }],
-  ]),
-  caret: ChevronUp,
-  circle: Circle,
-  strike: X,
-  note: Type,
-  comment: MessageSquareText,
-  score: PenLine,
-};
 function scoreOriginLabel(origin: Page['aid']['scoreOrigin']) {
   if (origin === 'preset') return t('样例评分', 'Sample score');
   if (origin === 'model') return t('采自 AI 建议', 'From AI suggestion');
@@ -257,6 +236,40 @@ export function PageRail({
   );
 }
 
+// The header can wrap and the phone toolbar can open, close or disappear in review mode.
+function observePaperBars(viewport: HTMLElement) {
+  const stage = viewport.closest('.desk-paper');
+  const head = stage?.querySelector<HTMLElement>('.stage-head');
+  const tools = stage?.querySelector<HTMLElement>('.toolbar');
+  const sheet = viewport.querySelector<HTMLElement>('.paper');
+  if (!head || !tools || !sheet) return;
+
+  const updateOverlap = () => {
+    const paper = sheet.getBoundingClientRect();
+    const overHead = paper.top < head.getBoundingClientRect().bottom;
+    const overTools = paper.bottom > tools.getBoundingClientRect().top;
+    head.toggleAttribute('data-over-paper', overHead);
+    tools.toggleAttribute('data-over-paper', overTools);
+  };
+  const measure = () => {
+    const top = head.getBoundingClientRect().height;
+    const bottom = tools.getBoundingClientRect().height;
+    const scrollbar = viewport.offsetHeight - viewport.clientHeight;
+    viewport.style.setProperty('--head-height', top + 'px');
+    viewport.style.setProperty('--tools-height', bottom + 'px');
+    tools.style.setProperty('--horizontal-scrollbar', scrollbar + 'px');
+    updateOverlap();
+  };
+  const observer = new ResizeObserver(measure);
+  for (const element of [head, tools, sheet, viewport]) observer.observe(element);
+  viewport.addEventListener('scroll', updateOverlap);
+  measure();
+  return () => {
+    observer.disconnect();
+    viewport.removeEventListener('scroll', updateOverlap);
+  };
+}
+
 export function Paper({
   previewHost,
   doc,
@@ -300,6 +313,9 @@ export function Paper({
     ? surfacePage.surface : null;
   const needsChinese = hasChineseInk(p.marks);
   const needsSurface = p.marks.some(needsInkLayout) || tool === 'caret' || tool === 'refine' || tool === 'praise';
+  useLayoutEffect(() => {
+    if (shell.current) return observePaperBars(shell.current);
+  }, []);
   useEffect(() => {
     let active = true,
       task: RenderTask | undefined;
@@ -627,7 +643,6 @@ function MarkCard({
   onDelete: () => void;
   disabled: boolean;
 }) {
-  const Icon = ICONS[m.kind];
   const modelCorrection = m.labelLocation !== undefined || !!m.sourceBox;
   const hint = modelCorrection ? correctionPlacementHint(m, placement, selected) : '';
   const labelTitle = m.kind === 'comment' ? t('卷面总评', 'Page comment') : modelCorrection ? t('改词文字', 'Correction text') : t('卷面显示的文字', 'Text on paper');
@@ -642,9 +657,7 @@ function MarkCard({
         aria-description={correctionCaption(m, '') || undefined}
         title={toolLabel(m.kind)}
       >
-        <span className="mark-icon">
-          <Icon size={15} />
-        </span>
+        <ToolIcon tool={m.kind} />
         <span>
           <strong>{correctionCaption(m, toolLabel(m.kind))}</strong>
         </span>

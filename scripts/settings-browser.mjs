@@ -6,9 +6,16 @@ export async function verifySiteSettings({browser,origin,root,output}) {
   const page = await browser.newPage({viewport:{width:1280,height:900},serviceWorkers:'block',reducedMotion:'reduce'});
   page.setDefaultTimeout(9000);
   const external = [];
+  const tutorials = 'https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/';
+  const covers = ['desktop','mobile'].map(device => tutorials + device + '-cover.png');
+  const requestedCovers = [];
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin === origin || ['data:','blob:'].includes(url.protocol)) return route.continue();
+    if (covers.includes(url.href) && route.request().resourceType() === 'image') {
+      requestedCovers.push(url.href);
+      return route.fulfill({path:resolve('dist/favicon.svg'),contentType:'image/svg+xml'});
+    }
     external.push(url.origin);
     return route.abort();
   });
@@ -16,11 +23,19 @@ export async function verifySiteSettings({browser,origin,root,output}) {
   const field = name => page.getByLabel(name,{exact:true});
   const testKey = 'local-settings-fixture';
   try {
-    await page.goto(root); await page.locator(".start-example").click();
+    const help = page.locator('.settings-help');
+    await page.goto(root);
+    await button('新手帮助').click();
+    await button('新手视频').waitFor();
+    assert.equal(await help.evaluate(el => el.open),true);
+    await help.locator('summary').click();
+    assert.equal(await help.evaluate(el => el.open),false);
+    await page.keyboard.press('Escape');
+    await page.locator(".start-example").click();
     await activeBatch(page,'试批样卷');
     await activateByKeyboard(page,button('设置'));
     await page.locator('.advanced-settings > summary').click();
-    await page.locator('.settings-help > summary').click();
+    assert.equal(await help.evaluate(el => el.open),true);
     const language = field('网站语言');
     assert.equal(await language.inputValue(),'zh');
     const layout = field('改词排版');
@@ -42,17 +57,34 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     assert.equal(await page.getByRole('link',{name:'GitHub 仓库'}).getAttribute('href'),'https://github.com/framist/grading-workbench');
 
     const dialog = page.getByRole('dialog',{name:'设置'});
-    const tutorial = dialog.locator('.project-tutorial');
+    const tutorial = help.locator('.project-tutorial');
     const guide = dialog.getByRole('button',{name:'新手视频',exact:true});
     assert.equal(await guide.getAttribute('aria-expanded'),'false');
     assert.equal(await guide.getAttribute('aria-controls'),await tutorial.getAttribute('id'));
     assert.equal(await tutorial.locator('video').count(),0);
+    assert.deepEqual(requestedCovers,[]);
+    const checkVideo = async device => {
+      const video = tutorial.locator('video');
+      assert.equal(await video.getAttribute('src'),tutorials + device + '.mp4');
+      assert.equal(await video.getAttribute('poster'),tutorials + device + '-cover.png');
+      assert.equal(await video.getAttribute('preload'),'none');
+    };
+    const desktopCover = page.waitForResponse(covers[0]);
     await guide.press('Enter');
     assert.equal(await guide.getAttribute('aria-expanded'),'true');
     assert.equal(await dialog.getByRole('button',{name:'电脑版',exact:true}).getAttribute('aria-pressed'),'true');
-    assert.match(await tutorial.locator('video').getAttribute('src'),/\/desktop\.mp4$/);
+    await checkVideo('desktop');
+    assert.ok((await desktopCover).ok());
+    const mobileCover = page.waitForResponse(covers[1]);
     await dialog.getByRole('button',{name:'手机版',exact:true}).click();
-    assert.match(await tutorial.locator('video').getAttribute('src'),/\/mobile\.mp4$/);
+    await checkVideo('mobile');
+    assert.ok((await mobileCover).ok());
+    assert.deepEqual(requestedCovers,covers);
+    await help.locator('summary').click();
+    await tutorial.locator('video').waitFor({state:'detached'});
+    await help.locator('summary').click();
+    assert.equal(await guide.getAttribute('aria-expanded'),'false');
+    await guide.click();
     await guide.click();
     await tutorial.locator('video').waitFor({state:'detached'});
     assert.equal(await guide.getAttribute('aria-expanded'),'false');
@@ -145,7 +177,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     const brandFits = await page.locator('.desk-brand').evaluate(el =>
       el.getBoundingClientRect().right <= el.closest('.desk-library').getBoundingClientRect().right);
     assert.ok(brandFits,'The translated brand should fit in the narrow desktop sidebar');
-    await page.locator('.settings-help > summary').click();
+    assert.equal(await help.evaluate(el => el.open),true);
     const englishGuide = button('Video guide');
     await page.setViewportSize({width:480,height:720});
     const imprint = await page.locator('.project-imprint').boundingBox();
@@ -157,6 +189,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     assert.ok(await page.getByRole('link',{name:'GitHub repository'}).isVisible());
     await englishGuide.click();
     assert.equal(await button('Mobile').getAttribute('aria-pressed'),'true');
+    await checkVideo('mobile');
     const fits = await page.locator('.site-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1);
     assert.ok(fits,'The expanded guide should fit in 320px English site settings');
     await englishGuide.click();

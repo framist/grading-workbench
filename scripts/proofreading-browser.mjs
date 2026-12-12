@@ -27,7 +27,7 @@ export async function verifyProofreadingTools({ browser, root, output }) {
 
     const place = (...args) => placeInk(page, ...args);
     await place('下划线', [50.5, 57], [58.5, 57], 'finished');
-    await place('润色虚线', [35, 59.5], [42.5, 59.5], 'across');
+    await place('虚线', [35, 59.5], [42.5, 59.5], 'across');
     // Exercise the deletion gesture in the blank margin without changing a student's word.
     await place('删除号', [70, 95.5], [74, 95.5]);
     const row = button('编辑删除号批注');
@@ -44,12 +44,12 @@ export async function verifyProofreadingTools({ browser, root, output }) {
     await page.getByText('已保存到本机',{exact:true}).waitFor();
     await page.reload();
     await paper.waitFor();
-    for (const name of ['插入号', '下划线', '润色虚线', '波浪线']) await button('编辑' + name + '批注').waitFor();
+    for (const name of ['插入号', '下划线', '虚线', '波浪线']) await button('编辑' + name + '批注').waitFor();
     assert.equal(await page.locator('.mark-card').count(), 4);
     await tool('选择').click();
     // These three dense lines place their words in the margin. Click real painted pixels,
     // not a guessed CSS label position, and verify the corresponding edit card opens.
-    for (const [row, kind] of [[.541, '插入号'], [.564, '下划线'], [.589, '润色虚线']]) {
+    for (const [row, kind] of [[.541, '插入号'], [.564, '下划线'], [.589, '虚线']]) {
       const inkPoint = await paper.locator('.paper-ink').evaluate((canvas, row) => {
         const { width, height } = canvas;
         const top = Math.floor((row-.008)*height), bottom = Math.ceil((row+.008)*height);

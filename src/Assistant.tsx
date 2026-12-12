@@ -3,6 +3,7 @@ import { correctionCaption, correctionPlacementHint, decisionReason, localEviden
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, LocateFixed, ScanLine } from 'lucide-react';
+import { ToolIcon } from './ToolIcon';
 import type { InkSuggestion, ScanReport } from './provider-contract';
 import type {
   Batch,
@@ -296,6 +297,8 @@ function PageSuggestions({
           {result.ink.map(({ mark, reason }) => {
             const applied = p.marks.find(item => item.id === mark.id);
             const actual = applied ?? mark;
+            const kindLabel = toolLabel(mark.kind);
+            const caption = correctionCaption(mark, '');
             const hint = correctionPlacementHint(actual, verified?.placements?.get(mark.id), focus === mark.id);
             return (
               <div key={mark.id} className="assist-check annotation-option" data-focused={focus === mark.id}>
@@ -307,12 +310,13 @@ function PageSuggestions({
                       !!applied ||
                       (!include.ink.includes(mark.id) && (!previewReady || include.ink.length >= capacity))
                     }
-                    aria-label={t('采用 ', 'Apply ') + correctionCaption(mark, toolLabel(mark.kind))}
+                    aria-label={t('采用 ', 'Apply ') + (caption || kindLabel)}
                     checked={include.ink.includes(mark.id)}
                     onChange={() => toggleMark(mark.id)}
                   />
                 </label>
                 <button type="button" className="locate-mark" aria-pressed={focus === mark.id}
+                  title={t(`在卷面上定位${kindLabel}批注`, `Locate on page · ${kindLabel}`)}
                   onClick={event => {
                     const button = event.currentTarget;
                     setFocus(focus === mark.id ? null : mark.id);
@@ -320,10 +324,10 @@ function PageSuggestions({
                     // Keep the selected suggestion in view as the phone sheet collapses.
                     requestAnimationFrame(() => button.scrollIntoView({block: 'nearest'}));
                   }}>
-                  <LocateFixed size={15} aria-hidden="true"/>
-                  <strong>
-                    {toolLabel(mark.kind)} · {correctionCaption(mark, t('笔迹', 'Mark'))}
-                  </strong>
+                  <ToolIcon tool={mark.kind} />
+                  {caption && <span className="visually-hidden">{kindLabel} · </span>}
+                  <strong>{caption || kindLabel}</strong>
+                  <LocateFixed size={15} aria-hidden="true" />
                   {(reason || applied) && <small>{reason}{applied && t('（这里已有批注）', ' (this passage already has an annotation)')}</small>}
                   {applied && applied.label !== mark.label && <small>{applied.label
                     ? t(`当前批注文字为「${applied.label}」。`, `Current annotation text: “${applied.label}”.`)

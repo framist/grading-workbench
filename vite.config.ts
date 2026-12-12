@@ -1,12 +1,11 @@
 import { defineConfig, loadEnv, type UserConfig } from 'vite';
 
-const publishedTutorials = 'https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v1/';
+const publishedTutorials = 'https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/';
 
 const csp = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
   "font-src 'self' data: blob:",
   "worker-src 'self' blob:",
   "connect-src 'self' https://api.openai.com",
@@ -43,10 +42,16 @@ export default defineConfig(({ mode }) => {
     throw new Error('VITE_GRADING_TUTORIAL_BASE_URL must be a public HTTPS directory URL.');
   }
   if (tutorial && !tutorial.pathname.endsWith('/')) tutorial.pathname += '/';
-  const mediaPolicy = tutorial ? [`media-src 'self' ${tutorial.origin}`] : [];
+  const published = tutorial?.href === publishedTutorials;
+  const posters = published ? [publishedTutorials + 'desktop-cover.png', publishedTutorials + 'mobile-cover.png'] : [];
+  const mediaPolicy = [["img-src 'self' data: blob:", ...posters].join(' ')];
+  if (tutorial) mediaPolicy.push("media-src 'self' " + tutorial.origin);
   return {
     ...config,
-    define: { 'import.meta.env.VITE_GRADING_TUTORIAL_BASE_URL': JSON.stringify(tutorial?.href ?? '') },
+    define: {
+      'import.meta.env.VITE_GRADING_TUTORIAL_BASE_URL': JSON.stringify(tutorial?.href ?? ''),
+      'import.meta.env.GRADING_PUBLISHED_TUTORIALS': JSON.stringify(published),
+    },
     plugins: [{
       name: 'production-csp',
       apply: 'build',

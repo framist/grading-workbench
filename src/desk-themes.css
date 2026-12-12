@@ -1,0 +1,98 @@
+/* The choices preview the same desk and ink colors used by the workspace.
+   Pine inherits the original theme. The scanned paper and red pen never change. */
+.theme-swatch[data-tone=pine] { --desk: #edf0eb; --accent: #335f60; }
+
+html[data-desk-theme=moon], .theme-swatch[data-tone=moon] {
+  --desk: #e4edf6;
+  --desk-wash: #e0ebf7c4;
+  --desk-glass: rgb(233 240 249 / 64%);
+  --desk-scroll-thumb: rgb(72 98 129 / 45%);
+  --sheet: #fbfcfe;
+  --panel: #eff4fa;
+  --deep: #253b53;
+  --muted: #516378;
+  --accent: #315f8c;
+  --accent-hover: #22466b;
+  --accent-soft: #dceaf9;
+  --line: #c2d1e0;
+  --control-edge: #71849a;
+  --divider-grip: var(--control-edge);
+}
+
+html[data-desk-theme=wheat], .theme-swatch[data-tone=wheat] {
+  --desk: #f5ecdb;
+  --desk-wash: #f9ebd0bd;
+  --desk-glass: rgb(251 243 224 / 64%);
+  --desk-scroll-thumb: rgb(124 96 59 / 45%);
+  --sheet: #fffdf8;
+  --panel: #faf4e8;
+  --deep: #483a2a;
+  --muted: #6e604e;
+  --accent: #805728;
+  --accent-hover: #61401b;
+  --accent-soft: #f4e5c8;
+  --line: #dbcfb8;
+  --control-edge: #918064;
+  --divider-grip: var(--control-edge);
+}
+
+html[data-desk-theme=blossom], .theme-swatch[data-tone=blossom] {
+  --desk: #f6e7e8;
+  --desk-wash: #fae2e4bd;
+  --desk-glass: rgb(251 237 237 / 64%);
+  --desk-scroll-thumb: rgb(131 91 101 / 45%);
+  --sheet: #fffafb;
+  --panel: #faf0f1;
+  --deep: #49333d;
+  --muted: #705865;
+  --accent: #844961;
+  --accent-hover: #623049;
+  --accent-soft: #f5e1e8;
+  --line: #dec9ce;
+  --control-edge: #967783;
+  --divider-grip: var(--control-edge);
+}
+
+html[data-desk-theme=wisteria], .theme-swatch[data-tone=wisteria] {
+  --desk: #ede9f5;
+  --desk-wash: #eee6f9bf;
+  --desk-glass: rgb(243 238 250 / 64%);
+  --desk-scroll-thumb: rgb(103 92 132 / 45%);
+  --sheet: #fdfbff;
+  --panel: #f4f1fa;
+  --deep: #3a354f;
+  --muted: #665d77;
+  --accent: #62538c;
+  --accent-hover: #473970;
+  --accent-soft: #eae3f8;
+  --line: #d1cbe0;
+  --control-edge: #857c99;
+  --divider-grip: var(--control-edge);
+}
+
+.settings-theme {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+  min-width: 0; margin: 0; padding: 0; border: 0;
+}
+.settings-theme label {
+  position: relative; display: grid; gap: 3px;
+  font-size: 14px; text-align: center; cursor: pointer;
+}
+.settings-theme input {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+  cursor: pointer; opacity: 0;
+}
+.theme-swatch {
+  display: grid; place-items: center; height: 28px; color: var(--accent);
+  background: var(--desk); border-bottom: 3px solid currentColor;
+}
+.settings-theme label:has(:checked) { color: var(--accent); font-weight: 650; }
+.settings-theme label:hover .theme-swatch,
+.settings-theme input:checked + .theme-swatch { box-shadow: inset 0 0 0 1px currentColor; }
+.settings-theme label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 360px) {
+  .settings-theme { gap: 4px; }
+}
+@media (forced-colors: active) {
+  .settings-theme input:checked + .theme-swatch { outline: 2px solid Highlight; }
+}

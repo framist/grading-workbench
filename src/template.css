@@ -23,7 +23,7 @@
 }
 .tpl-intro {
   display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 0;
-  border-top: 1px solid var(--template-rule); border-bottom: 1px solid var(--template-rule);
+  border-top: var(--section-rule); border-bottom: var(--row-rule);
 }
 .tpl-intro-tools { margin-inline-start: auto; display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
 .tpl-caption:empty { display: none; }
@@ -48,7 +48,7 @@
 .template-panel .tpl-caption, .template-panel figcaption, .template-panel .tpl-send-summary {
   margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55;
 }
-.tpl-proposal details { border-block-start: 1px solid var(--template-rule); padding-top: 6px }
+.tpl-proposal details { border-block-start: var(--row-rule); padding-top: 6px }
 .template-panel summary { cursor: pointer; font-size: 14px; color: var(--template-blue); font-weight: 650 }
 .tpl-warning, .tpl-warnings, .tpl-error {
   border-left: 3px solid #bd7851; background: var(--warn-soft); color: var(--warn); padding: 6px 9px;
@@ -85,7 +85,7 @@
 .tpl-icon { min-height: 32px; }
 .tpl-link { text-decoration: underline; text-underline-offset: 3px; }
 .tpl-footer {
-  position: sticky; bottom: -2px; z-index: 2; background: var(--template-page); border-block-start: 1px solid var(--template-rule);
+  position: sticky; bottom: -2px; z-index: 2; background: var(--template-page); border-block-start: var(--section-rule);
   margin-top: 10px; padding: 10px 0 4px; justify-content: flex-end;
 }
 .template-panel .tpl-live { margin: 0; color: var(--template-green); font-weight: 600; }

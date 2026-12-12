@@ -13,7 +13,80 @@ async function checkFit(page, width) {
   assert.deepEqual(overflow, [], 'Unexpected horizontal scroll at ' + width);
 }
 
+async function checkDeskScroll(page) {
+  const { height, viewport, offset } = await page.evaluate(() => ({
+    height: document.documentElement.scrollHeight,
+    viewport: document.documentElement.clientHeight,
+    offset: window.scrollY,
+  }));
+  assert.equal(height, viewport, 'Only the paper and sidebars should scroll');
+  assert.equal(offset, 0, 'Locating a suggestion must not move the whole desk');
+}
+
+async function verifyLongSuggestionList(browser, root) {
+  const page = await browser.newPage({ viewport: { width: 1316, height: 889 }, reducedMotion: 'reduce' });
+  const button = name => page.getByRole('button', { name, exact: true });
+  try {
+    await page.route('**/demo/results.json', async route => {
+      const response = await route.fetch();
+      const sample = await response.json();
+      const marks = sample.pages[0].marks;
+      sample.pages[0].marks = Array.from({ length: 21 }, (_, i) => ({
+        ...marks[i % marks.length], id: 'long-list-' + i,
+      }));
+      await route.fulfill({ response, json: sample });
+    });
+    await page.goto(root);
+    await button('先试批一份').click();
+    await button('查看样卷的批阅要求').click();
+    await button('确认批阅要求').click();
+    await button('载入样例建议').click();
+    await page.locator('.proposal-ink').waitFor();
+    await checkDeskScroll(page);
+    const paper = page.locator('.paper');
+    const viewport = page.locator('.paper-scroll');
+    const header = page.locator('.stage-head');
+    const toolbar = page.locator('#paper-tools');
+    const top = await header.boundingBox();
+    assert.ok((await paper.boundingBox()).y >= top.y + top.height, 'First line clears the page header');
+    assert.equal(await toolbar.evaluate(el => getComputedStyle(el).borderTopWidth), '0px');
+    await viewport.evaluate(el => el.scrollTop = (el.scrollHeight - el.clientHeight) / 2);
+    await page.waitForFunction(() => ['.stage-head', '#paper-tools'].every(selector =>
+      getComputedStyle(document.querySelector(selector)).backdropFilter.includes('blur(')));
+    await viewport.evaluate(el => el.scrollTop = el.scrollHeight);
+    const bottom = await paper.boundingBox();
+    assert.ok(bottom.y + bottom.height <= (await toolbar.boundingBox()).y, 'Last line clears the toolbar');
+    await viewport.evaluate(el => el.scrollTop = 0);
+    await page.locator('.locate-mark').last().click();
+    await page.locator('.proposal-location').waitFor();
+    await page.waitForFunction(() => document.querySelector('.review-scroll').scrollTop > 0 &&
+      document.querySelector('.paper-scroll').scrollTop > 0);
+    await checkDeskScroll(page);
+  } finally { await page.close(); }
+}
+
+async function checkSampleMarkIcons(rows) {
+  const icons = await rows.evaluateAll(buttons => buttons.map((button, i) => {
+    const kind = ['underline', 'circle', 'note'][i];
+    const icon = button.querySelector('svg.mark-icon');
+    const tool = document.querySelector(`#paper-tools [data-tool="${kind}"] svg`);
+    const divider = getComputedStyle(button.parentElement);
+    return {
+      matchesTool: icon.innerHTML === tool.innerHTML,
+      beforeCaption: icon.getBoundingClientRect().right < button.querySelector('strong').getBoundingClientRect().left,
+      strokes: [getComputedStyle(icon).stroke, getComputedStyle(tool).stroke],
+      rowRule: [divider.borderTopStyle, divider.borderBottomStyle].includes('dashed'),
+    };
+  }));
+  assert.equal(icons.length, 3);
+  for (const icon of icons) {
+    assert.ok(icon.matchesTool && icon.beforeCaption && icon.rowRule, JSON.stringify(icon));
+    assert.deepEqual(icon.strokes, ['rgb(171, 50, 59)', 'rgb(171, 50, 59)']);
+  }
+}
+
 export async function verifyTeacherWorkflow({ browser, root, output }) {
+  await verifyLongSuggestionList(browser, root);
   for (const width of [1024, 1280, 1366, 1440, 1920, 320, 390, 430]) {
     const mobile = width < 781;
     const page = await browser.newPage({ viewport: {width, height: width === 320 ? 680 : 844},
@@ -54,6 +127,7 @@ export async function verifyTeacherWorkflow({ browser, root, output }) {
         await button('先试批一份').click();
       }
       await page.locator('.paper[data-ready=true]').waitFor();
+      await checkDeskScroll(page);
       await capture('paper');
       if (mobile) await button('批注工具').tap();
       if (mobile) await capture('tools');
@@ -83,7 +157,11 @@ export async function verifyTeacherWorkflow({ browser, root, output }) {
       await page.locator('.proposal-ink').waitFor();
       assert.equal(await page.getByRole('dialog').count(), 0);
       if (mobile) await button('展开').click();
-      await first.locator('.locate-mark').click();
+      assert.equal(await page.locator('.page-heading').evaluate(el => getComputedStyle(el).borderBottomStyle), 'solid');
+      assert.equal(await page.locator('.page-card').first().evaluate(el => getComputedStyle(el).borderBottomStyle), 'dashed');
+      await checkSampleMarkIcons(page.locator('.locate-mark'));
+      assert.equal(await first.locator('strong').innerText(), 'teach → taught');
+      await first.getByRole('button', {name:/下划线.*teach → taught/}).locator('.mark-icon').click();
       await page.locator('.proposal-location').waitFor();
       await page.waitForFunction(() => {
         const location = document.querySelector('.proposal-location').getBoundingClientRect();
@@ -94,6 +172,7 @@ export async function verifyTeacherWorkflow({ browser, root, output }) {
           option.top >= review.top - 1 && option.bottom <= review.bottom + 1;
       });
       assert.equal(await checkbox.isChecked(),true);
+      await checkDeskScroll(page);
       await capture('suggestions');
       await checkbox.uncheck();
       assert.equal(await first.getAttribute('data-focused'), 'true');
@@ -102,6 +181,7 @@ export async function verifyTeacherWorkflow({ browser, root, output }) {
       assert.equal(await page.locator('.proposal-ink,.proposal-location').count(),0);
       const mark = page.locator('.mark-active');
       await mark.waitFor();
+      await checkSampleMarkIcons(page.locator('.mark-title'));
       const correction = mark.locator('textarea').first();
       await correction.fill('taught!');
       await score.fill('20.5');

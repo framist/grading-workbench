@@ -23,7 +23,7 @@ export const MIN_PAGES = 1;
 export const MAX_PAGES = 120;
 export const MAX_MB = 140;
 export const PAGE_COMMENT_ID = 'page-comment';
-export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '删除号', note: '文字', caret: '插入号', refine: '润色虚线', praise: '波浪线', comment: '总评' };
+export const MARK_KINDS = { underline: '下划线', circle: '圈画', strike: '删除号', note: '文字', caret: '插入号', refine: '虚线', praise: '波浪线', comment: '总评' };
 export const BASE_TOOLS = { select: '选择', ...MARK_KINDS, score: '标分' };
 const toolNames: Record<keyof typeof BASE_TOOLS, string> = {
   select: 'Select', underline: 'Underline', circle: 'Circle', strike: 'Deletion cross',
