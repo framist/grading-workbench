@@ -9,7 +9,7 @@ export async function verifyProofreadingTools({ browser, root, output }) {
     ? route.continue() : route.abort());
   try {
     await page.goto(root + 'demo/early-cases.html');
-    await activeBatch(page, '实卷案例');
+    await activeBatch(page, '手写作文');
     const paper = page.locator('.paper[data-ready="true"]');
     await paper.waitFor();
     const tool = name => page.getByRole('group', { name: '选取批注工具' }).getByRole('button', { name, exact: true });
@@ -21,7 +21,7 @@ export async function verifyProofreadingTools({ browser, root, output }) {
     await page.locator('[data-tool="caret"][aria-pressed="true"]').waitFor({state:'attached'});
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const box = await page.locator('.paper.paper-draw[data-ready="true"]').boundingBox();
-    await page.mouse.click(box.x + box.width * .526, box.y + box.height * .547);
+    await page.mouse.click(box.x + box.width * .536, box.y + box.height * .547);
     await page.getByLabel('卷面显示的文字').fill('to');
     await button('编辑插入号批注').waitFor();
 
@@ -47,23 +47,23 @@ export async function verifyProofreadingTools({ browser, root, output }) {
     for (const name of ['插入号', '下划线', '虚线', '波浪线']) await button('编辑' + name + '批注').waitFor();
     assert.equal(await page.locator('.mark-card').count(), 4);
     await tool('选择').click();
-    // These three dense lines place their words in the margin. Click real painted pixels,
-    // not a guessed CSS label position, and verify the corresponding edit card opens.
-    for (const [row, kind] of [[.541, '插入号'], [.564, '下划线'], [.589, '虚线']]) {
-      const inkPoint = await paper.locator('.paper-ink').evaluate((canvas, row) => {
+    // On the flattened page "to" fits above its caret. Both longer corrections need
+    // the margin. Click real painted letters and verify the corresponding edit card.
+    for (const [row, kind, margin] of [[.529, '插入号', false], [.564, '下划线', true], [.589, '虚线', true]]) {
+      const inkPoint = await paper.locator('.paper-ink').evaluate((canvas, {row, margin}) => {
         const { width, height } = canvas;
         const top = Math.floor((row-.008)*height), bottom = Math.ceil((row+.008)*height);
         const bytes = canvas.getContext('2d').getImageData(0,top,width,bottom-top).data;
         for (let y=top; y<bottom; y++) {
           for (let x=1; x<width; x++) {
-            if (x>width*.10 && x<width*.90) continue;
+            if (margin ? x>width*.10 && x<width*.90 : x<width*.50 || x>width*.56) continue;
             const i = ((y-top)*width+x)*4;
             if (bytes[i+3] > 180) return {x:(x+.5)/width,y:(y+.5)/height};
           }
         }
         return null;
-      },row);
-      assert.ok(inkPoint, 'A readable margin correction is missing for ' + kind);
+      },{row, margin});
+      assert.ok(inkPoint, 'A readable correction is missing for ' + kind);
       const size = await paper.boundingBox();
       await page.mouse.click(size.x+inkPoint.x*size.width, size.y+inkPoint.y*size.height);
       assert.equal(await button('编辑'+kind+'批注').getAttribute('aria-expanded'), 'true');

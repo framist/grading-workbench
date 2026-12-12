@@ -1,0 +1,1254 @@
+{
+  "version": 1,
+  "sha256": "71607e9cc26759d17a1e4b9510920c6fbe4a98ae3e9a4f7375384b055d357f69",
+  "pages": [
+    {
+      "sourceIndex": 0,
+      "reference": "",
+      "time": "",
+      "score": 16.5,
+      "scoreSpot": {
+        "x": 0.7883635283485132,
+        "y": 0.35083485352712346,
+        "scale": 0.72
+      },
+      "transcript": "“Dad, I want\nto play !” The gril pointed out of the window, with her big\neyes twinkling. I felt like I was thrown into a dilemma,\nwhere I had no choice but to choose keep working and promised\nMeghan to play with her after I finishing my work. A sense of\ndisappointment flashed through her face but I didn’t notice. Then\nI was burried in my working and had no time to care about Meghan.\nWhen I was about to finish the test paper, An unespected crying\ncaught my attention. I turned to Meghan, realizing she\nwas weeping alone in the corner of the room, seized her doll tightly.\nI sat\ndown next to Meghan, patted on her head and said gently “Dad is\nalways here. Do you want to play, let’s play.” Meghan raised\nher head, stared at me with her weepy eyes. “Really ?\nBut your work is also important.” I smiled, a surge of warmth\nraised up from my heart. Never before in my life had I imagine\nmy daughter also care about me. It was not until that\nmoment I had realized the importance of keeping family company and\nthere was nothing more valuable than family members’ love. I raised\nher little hand, went out of the room and smiled brightly.",
+      "marks": [
+        {
+          "id": "ai-2-word-15-4",
+          "kind": "underline",
+          "x": 0.34608,
+          "x2": 0.38299,
+          "y": 0.49707,
+          "y2": 0.49707,
+          "sourceBox": {
+            "x": 0.34608,
+            "x2": 0.38299,
+            "y": 0.48293,
+            "y2": 0.49707
+          },
+          "label": "girl",
+          "excerpt": "gril",
+          "note": "第 2 行：gril → girl。字母顺序写反了。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.35254,
+            "y": 0.47171,
+            "x2": 0.38312,
+            "y2": 0.48146,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-4-word-29-6",
+          "kind": "strike",
+          "x": 0.46473,
+          "x2": 0.52472,
+          "y": 0.538295,
+          "y2": 0.538295,
+          "sourceBox": {
+            "x": 0.46473,
+            "x2": 0.52472,
+            "y": 0.53122,
+            "y2": 0.54537
+          },
+          "label": "",
+          "excerpt": "choose",
+          "note": "第 4 行：删除「choose」。此处直接用 keep working 作 but to 的后续内容，choose 多余。",
+          "labelLocation": null
+        },
+        {
+          "id": "ai-5-word-32-9",
+          "kind": "underline",
+          "x": 0.51088,
+          "x2": 0.58998,
+          "y": 0.57171,
+          "y2": 0.57171,
+          "sourceBox": {
+            "x": 0.51088,
+            "x2": 0.58998,
+            "y": 0.55512,
+            "y2": 0.57171
+          },
+          "label": "finished",
+          "excerpt": "finishing",
+          "note": "第 5 行：finishing → finished。after 引导的从句已有主语 I，此处要用过去式作谓语。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.52446,
+            "y": 0.54537,
+            "x2": 0.58563,
+            "y2": 0.55512,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-5-word-53-5",
+          "kind": "underline",
+          "x": 0.77192,
+          "x2": 0.82136,
+          "y": 0.55902,
+          "y2": 0.55902,
+          "sourceBox": {
+            "x": 0.77192,
+            "x2": 0.82136,
+            "y": 0.54829,
+            "y2": 0.55902
+          },
+          "label": "look",
+          "excerpt": "sense",
+          "note": "第 5 行：sense → look。这里描写的是脸上可见的失望神情，用 look 指这一表情。",
+          "labelLocation": {
+            "side": "right-margin",
+            "x": 0.89044,
+            "y": 0.54634,
+            "x2": 0.92103,
+            "y2": 0.5561,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-6-word-23-7",
+          "kind": "underline",
+          "x": 0.35135,
+          "x2": 0.4298,
+          "y": 0.59707,
+          "y2": 0.59707,
+          "sourceBox": {
+            "x": 0.35135,
+            "x2": 0.4298,
+            "y": 0.58049,
+            "y2": 0.59707
+          },
+          "label": "across",
+          "excerpt": "through",
+          "note": "第 6 行：through → across。表示表情在脸上一闪而过，用 flashed across her face。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.37456,
+            "y": 0.57073,
+            "x2": 0.42044,
+            "y2": 0.58049,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-7-word-6-7",
+          "kind": "underline",
+          "x": 0.16216,
+          "x2": 0.23533,
+          "y": 0.62195,
+          "y2": 0.62195,
+          "sourceBox": {
+            "x": 0.16216,
+            "x2": 0.23533,
+            "y": 0.60488,
+            "y2": 0.62195
+          },
+          "label": "buried",
+          "excerpt": "burried",
+          "note": "第 7 行：burried → buried。bury 的过去分词只写一个 r。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.17548,
+            "y": 0.59561,
+            "x2": 0.22136,
+            "y2": 0.60537,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-7-word-20-7",
+          "kind": "underline",
+          "x": 0.33817,
+          "x2": 0.41727,
+          "y": 0.62195,
+          "y2": 0.62195,
+          "sourceBox": {
+            "x": 0.33817,
+            "x2": 0.41727,
+            "y": 0.60488,
+            "y2": 0.62195
+          },
+          "label": "work",
+          "excerpt": "working",
+          "note": "第 7 行：working → work。这里指正在做的试卷工作，用名词 work。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.36968,
+            "y": 0.59561,
+            "x2": 0.40026,
+            "y2": 0.60537,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-8-word-43-2",
+          "kind": "underline",
+          "x": 0.64403,
+          "x2": 0.67633,
+          "y": 0.64732,
+          "y2": 0.64732,
+          "sourceBox": {
+            "x": 0.64403,
+            "x2": 0.67633,
+            "y": 0.62927,
+            "y2": 0.64732
+          },
+          "label": "an",
+          "excerpt": "An",
+          "note": "第 8 行：An → an。时间从句后的主句仍在同一个句子中，冠词不大写。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.65129,
+            "y": 0.62049,
+            "x2": 0.66711,
+            "y2": 0.63024,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-8-word-46-10",
+          "kind": "underline",
+          "x": 0.68952,
+          "x2": 0.80224,
+          "y": 0.6478,
+          "y2": 0.6478,
+          "sourceBox": {
+            "x": 0.68952,
+            "x2": 0.80224,
+            "y": 0.62927,
+            "y2": 0.6478
+          },
+          "label": "unexpected",
+          "excerpt": "unespected",
+          "note": "第 8 行：unespected → unexpected。unexpected 的 un 后面是 ex，不是 es。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.70007,
+            "y": 0.62049,
+            "x2": 0.77653,
+            "y2": 0.63024,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-8-word-57-6",
+          "kind": "underline",
+          "x": 0.81806,
+          "x2": 0.882,
+          "y": 0.6478,
+          "y2": 0.6478,
+          "sourceBox": {
+            "x": 0.81806,
+            "x2": 0.882,
+            "y": 0.62927,
+            "y2": 0.6478
+          },
+          "label": "cry",
+          "excerpt": "crying",
+          "note": "第 8 行：crying → cry。这里用 an 引出一声哭声，应使用可数名词 cry。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.84746,
+            "y": 0.62098,
+            "x2": 0.8704,
+            "y2": 0.63073,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-10-word-45-6",
+          "kind": "underline",
+          "x": 0.6414,
+          "x2": 0.70534,
+          "y": 0.69756,
+          "y2": 0.69756,
+          "sourceBox": {
+            "x": 0.6414,
+            "x2": 0.70534,
+            "y": 0.67854,
+            "y2": 0.69756
+          },
+          "label": "clutching",
+          "excerpt": "seized",
+          "note": "第 10 行：seized → clutching。用现在分词表示她哭泣时正紧紧抱着玩偶，避免用逗号直接接另一个过去式动作。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.65577,
+            "y": 0.67122,
+            "x2": 0.72459,
+            "y2": 0.68098,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-12-word-28-2",
+          "kind": "strike",
+          "x": 0.43441,
+          "x2": 0.46276,
+          "y": 0.7397549999999999,
+          "y2": 0.7397549999999999,
+          "sourceBox": {
+            "x": 0.43441,
+            "x2": 0.46276,
+            "y": 0.73268,
+            "y2": 0.74683
+          },
+          "label": "",
+          "excerpt": "on",
+          "note": "第 12 行：删除「on」。这里直接说 patted her head，不加 on。",
+          "labelLocation": null
+        },
+        {
+          "id": "ai-13-word-32-1",
+          "kind": "underline",
+          "x": 0.54186,
+          "x2": 0.55109,
+          "y": 0.77317,
+          "y2": 0.77317,
+          "sourceBox": {
+            "x": 0.54186,
+            "x2": 0.55109,
+            "y": 0.76244,
+            "y2": 0.77317
+          },
+          "label": "?",
+          "excerpt": ",",
+          "note": "第 13 行：, → ?。前半句是直接疑问句，要用问号结束。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.53856,
+            "y": 0.7478,
+            "x2": 0.55438,
+            "y2": 0.75756,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-13-word-34-5",
+          "kind": "underline",
+          "x": 0.55966,
+          "x2": 0.61107,
+          "y": 0.77317,
+          "y2": 0.77317,
+          "sourceBox": {
+            "x": 0.55966,
+            "x2": 0.61107,
+            "y": 0.75707,
+            "y2": 0.77317
+          },
+          "label": "Let’s",
+          "excerpt": "let’s",
+          "note": "第 13 行：let’s → Let’s。另起一句时，句首字母要大写。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.56691,
+            "y": 0.7478,
+            "x2": 0.60514,
+            "y2": 0.75756,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-14-word-8-1",
+          "kind": "underline",
+          "x": 0.19644,
+          "x2": 0.20633,
+          "y": 0.79854,
+          "y2": 0.79854,
+          "sourceBox": {
+            "x": 0.19644,
+            "x2": 0.20633,
+            "y": 0.78878,
+            "y2": 0.79854
+          },
+          "label": "and",
+          "excerpt": ",",
+          "note": "第 14 行：, → and。同一主语的两个连续动作在这里用 and 连接，不只用逗号。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.1942,
+            "y": 0.77268,
+            "x2": 0.21714,
+            "y2": 0.78244,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-16-word-0-9",
+          "kind": "underline",
+          "x": 0.08504,
+          "x2": 0.20369,
+          "y": 0.84829,
+          "y2": 0.84829,
+          "sourceBox": {
+            "x": 0.08504,
+            "x2": 0.20369,
+            "y": 0.83024,
+            "y2": 0.84829
+          },
+          "label": "rising",
+          "excerpt": "raised up",
+          "note": "第 16 行：raised up → rising。暖意是自己涌起的；用不及物动词 rise 的现在分词，使这个短语补充说明前面的微笑。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.09967,
+            "y": 0.82146,
+            "x2": 0.14555,
+            "y2": 0.83122,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-16-word-55-7",
+          "kind": "underline",
+          "x": 0.77653,
+          "x2": 0.8563,
+          "y": 0.84829,
+          "y2": 0.84829,
+          "sourceBox": {
+            "x": 0.77653,
+            "x2": 0.8563,
+            "y": 0.83024,
+            "y2": 0.84829
+          },
+          "label": "imagined",
+          "excerpt": "imagine",
+          "note": "第 16 行：imagine → imagined。倒装不改变过去完成时的构成，had 后仍要用过去分词。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.7822,
+            "y": 0.82195,
+            "x2": 0.84338,
+            "y2": 0.83171,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-17-word-17-4",
+          "kind": "underline",
+          "x": 0.37838,
+          "x2": 0.41925,
+          "y": 0.87317,
+          "y2": 0.87317,
+          "sourceBox": {
+            "x": 0.37838,
+            "x2": 0.41925,
+            "y": 0.85561,
+            "y2": 0.87317
+          },
+          "label": "cared",
+          "excerpt": "care",
+          "note": "第 17 行：care → cared。描述父亲当时意识到的情况，从句谓语用过去式。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.38233,
+            "y": 0.84732,
+            "x2": 0.42057,
+            "y2": 0.85707,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-18-gap-6",
+          "kind": "caret",
+          "x": 0.16809,
+          "x2": 0.16809,
+          "y": 0.89805,
+          "y2": 0.89805,
+          "sourceBox": {
+            "x": 0.07844,
+            "x2": 0.15887,
+            "y": 0.88341,
+            "y2": 0.89805
+          },
+          "label": "that",
+          "excerpt": "moment",
+          "note": "第 18 行：在「moment」后补「that」。It was not until ... that ... 是此处所用的强调句结构，需要补 that。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.15478,
+            "y": 0.8722,
+            "x2": 0.18537,
+            "y2": 0.88195,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-18-word-9-3",
+          "kind": "strike",
+          "x": 0.20699,
+          "x2": 0.25049,
+          "y": 0.8873150000000001,
+          "y2": 0.8873150000000001,
+          "sourceBox": {
+            "x": 0.20699,
+            "x2": 0.25049,
+            "y": 0.87951,
+            "y2": 0.89512
+          },
+          "label": "",
+          "excerpt": "had",
+          "note": "第 18 行：删除「had」。领悟发生在所说的那一刻，并非更早，用一般过去时 realized 即可。",
+          "labelLocation": null
+        },
+        {
+          "id": "ai-3-word-0-14",
+          "kind": "praise",
+          "x": 0.12393,
+          "x2": 0.29005,
+          "y": 0.52195,
+          "y2": 0.52195,
+          "sourceBox": {
+            "x": 0.12393,
+            "x2": 0.29005,
+            "y": 0.50488,
+            "y2": 0.52195
+          },
+          "label": "",
+          "excerpt": "eyes twinkling",
+          "note": "第 3 行：好词好句「eyes twinkling」。用眼神写出 Meghan 对出门玩的期待。",
+          "labelLocation": null
+        },
+        {
+          "id": "page-comment",
+          "kind": "comment",
+          "x": 0.37574,
+          "y": 0.38098,
+          "x2": 0.89651,
+          "y2": 0.44585,
+          "label": "你写出了父亲从一心赶试卷到愿意陪女儿的变化，结尾也有了行动。最值得改的是第二段父亲安慰女儿之后的情节：试着用一个符合她年龄的小动作来代替她谈论工作，比如让她拉着爸爸去看小鸟。这样既能接回原文，也能让读者从两人的互动中感受到父亲为什么愿意放下工作。",
+          "excerpt": "",
+          "note": ""
+        }
+      ],
+      "points": [
+        7.5,
+        3.5,
+        3.5,
+        2
+      ],
+      "reasons": [
+        "接续两段给定首句，保留父亲的叙述视角，并以他主动陪伴女儿收束故事；但篇幅明显超出要求，Meghan 关于工作重要性的对白也不太符合原文中她的年龄。",
+        "工作受打断、女儿失望、父亲安慰她的顺序清楚；但首段已写父亲转身看见女儿哭泣，与第二段开头从眼角瞥见她哭泣的叙事视角和时点衔接不够自然。",
+        "叙事大体保持过去时，但时间从句、过去完成时后的动词形式、强调句及句间连接多处有误，另有可辨认的拼写错误；同类问题按整体影响计分。",
+        "书写整体可辨，眼睛发亮、紧握玩偶等细节让场景可见；部分情绪表达和搭配不够准确，结尾较多依赖直接说明感悟。"
+      ],
+      "ai": {
+        "model": "gpt-6.2-sol",
+        "summary": "两段都接续了给定首句，保持父亲的第一人称视角，并写出了他从专注工作到主动陪伴女儿的变化。手写续文约230词，明显超过150词左右的要求。第一段末尾已写父亲转身看见女儿哭泣，第二段印刷首句再次写到这一发现；此外，女儿的对白比原文中22个月大的 Meghan 的说话方式成熟。多处动词形式、句子连接和拼写错误影响了行文流畅度。",
+        "taskEvidence": "卷面两段印刷首句分别以“Unfortunately, she came again soon”和“Out of the corner of my eye”开头；手写续文接续了 Meghan 想外出、父亲忙着出试卷的情节。",
+        "notes": [
+          "第二段 said gently 后的细小笔画与引号相邻，不能确认是否另有逗号，未据此标错。"
+        ]
+      }
+    },
+    {
+      "sourceIndex": 1,
+      "reference": "",
+      "time": "",
+      "score": 16.5,
+      "scoreSpot": {
+        "x": 0.8452901692940403,
+        "y": 0.3756075123747817,
+        "scale": 0.85
+      },
+      "transcript": "I cast a\nglance at her secretly, pretending to Meghan that I wasn't see\nher acts. As she at the sight of I still concentrated on designing\nmy test paper and turned a blind eye to her, feeling left out\nand let out a cry of anger. “Daddy”, she shouted. Eventually,\nunable to contain my anger, a heavy rage came over my face\nlike a dark cloud and shouted “Meghan, my patience had worn\nthin, I'm working now, so you'd better out of my room and to be\nquiet before I finish my work, I will take you out soon. ok?” Then,\nMeghan with her shoes left my room.\nAn air\nof sorrow and loniness settled over her, abandoning herself\nto great sadness. Eventually, after roaring to her, I realized my\nerror, but everthing was too late. I got down on my knee around\nher and gently patted her shoulder, gathered her into my arms.\n“Daddy is wrong, can you forgive me?” Meghan nodded her head\nslightly. After all, we skipped to the window and played with\nbib-bibs. This experience I truly realized that company was the\ngreatest gifts for our kids, and the true treasure of a parent-child\nrelationship lies the moments of connection.",
+      "marks": [
+        {
+          "id": "ai-2-word-52-6",
+          "kind": "underline",
+          "x": 0.75098,
+          "x2": 0.82445,
+          "y": 0.48829,
+          "y2": 0.48829,
+          "sourceBox": {
+            "x": 0.75098,
+            "x2": 0.82445,
+            "y": 0.47463,
+            "y2": 0.48829
+          },
+          "label": "didn't",
+          "excerpt": "wasn't",
+          "note": "第 2 行：wasn't → didn't。一般过去时否定用 didn't，后面接动词原形 see。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.75631,
+            "y": 0.46488,
+            "x2": 0.80156,
+            "y2": 0.47463,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-3-word-17-15",
+          "kind": "underline",
+          "x": 0.30039,
+          "x2": 0.4896,
+          "y": 0.5122,
+          "y2": 0.5122,
+          "sourceBox": {
+            "x": 0.30039,
+            "x2": 0.4896,
+            "y": 0.49512,
+            "y2": 0.5122
+          },
+          "label": "saw that",
+          "excerpt": "at the sight of",
+          "note": "第 3 行：at the sight of → saw that。As 引导的从句需要谓语；后面是完整分句，用 saw that 引出。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.36775,
+            "y": 0.48732,
+            "x2": 0.42809,
+            "y2": 0.49707,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-4-gap-44",
+          "kind": "caret",
+          "x": 0.6827,
+          "x2": 0.6827,
+          "y": 0.53561,
+          "y2": 0.53561,
+          "sourceBox": {
+            "x": 0.69246,
+            "x2": 0.77503,
+            "y": 0.52098,
+            "y2": 0.53561
+          },
+          "label": "she",
+          "excerpt": "feeling",
+          "note": "第 4 行：在「feeling」前补「she」。从句结束后补出主句主语，明确是 Meghan 感到被冷落并叫喊。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.66944,
+            "y": 0.51122,
+            "x2": 0.69207,
+            "y2": 0.52098,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-4-word-45-7",
+          "kind": "underline",
+          "x": 0.69246,
+          "x2": 0.77503,
+          "y": 0.53561,
+          "y2": 0.53561,
+          "sourceBox": {
+            "x": 0.69246,
+            "x2": 0.77503,
+            "y": 0.52098,
+            "y2": 0.53561
+          },
+          "label": "felt",
+          "excerpt": "feeling",
+          "note": "第 4 行：feeling → felt。这里需要过去式作主句谓语，与下一行的 let out 并列。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.72094,
+            "y": 0.51122,
+            "x2": 0.75111,
+            "y2": 0.52098,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-5-word-28-8",
+          "kind": "underline",
+          "x": 0.47139,
+          "x2": 0.57412,
+          "y": 0.55951,
+          "y2": 0.55951,
+          "sourceBox": {
+            "x": 0.47139,
+            "x2": 0.57412,
+            "y": 0.54146,
+            "y2": 0.55951
+          },
+          "label": "“Daddy!”",
+          "excerpt": "“Daddy”,",
+          "note": "第 5 行：“Daddy”, → “Daddy!”。呼喊可用感叹号，放在引号内，不再在引号外加逗号。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.48609,
+            "y": 0.53561,
+            "x2": 0.54642,
+            "y2": 0.54537,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-6-word-28-30",
+          "kind": "underline",
+          "x": 0.46164,
+          "x2": 0.86541,
+          "y": 0.58341,
+          "y2": 0.58341,
+          "sourceBox": {
+            "x": 0.46164,
+            "x2": 0.86541,
+            "y": 0.56683,
+            "y2": 0.58341
+          },
+          "label": "I felt a wave of rage rise",
+          "excerpt": "a heavy rage came over my face",
+          "note": "第 6 行：a heavy rage came over my face → I felt a wave of rage rise。主句要以 I 为主语，才能承接前面的“无法抑制怒火”和后面的 shouted。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.57945,
+            "y": 0.55902,
+            "x2": 0.77555,
+            "y2": 0.56878,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-7-word-51-3",
+          "kind": "underline",
+          "x": 0.79909,
+          "x2": 0.842,
+          "y": 0.60732,
+          "y2": 0.60732,
+          "sourceBox": {
+            "x": 0.79909,
+            "x2": 0.842,
+            "y": 0.59073,
+            "y2": 0.60732
+          },
+          "label": "has",
+          "excerpt": "had",
+          "note": "第 7 行：had → has。直接引语说的是父亲开口时的状态，没有另一个过去时间点与之对照。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.80923,
+            "y": 0.58244,
+            "x2": 0.83186,
+            "y2": 0.5922,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-8-word-0-5",
+          "kind": "underline",
+          "x": 0.08648,
+          "x2": 0.14564,
+          "y": 0.63122,
+          "y2": 0.63122,
+          "sourceBox": {
+            "x": 0.08648,
+            "x2": 0.14564,
+            "y": 0.61463,
+            "y2": 0.63122
+          },
+          "label": "thin.",
+          "excerpt": "thin,",
+          "note": "第 8 行：thin, → thin.。这里是两个独立分句，用句号断开，不能只用逗号连接。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.09688,
+            "y": 0.60585,
+            "x2": 0.13459,
+            "y2": 0.61561,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-8-gap-38",
+          "kind": "caret",
+          "x": 0.55787,
+          "x2": 0.55787,
+          "y": 0.63171,
+          "y2": 0.63171,
+          "sourceBox": {
+            "x": 0.56632,
+            "x2": 0.60663,
+            "y": 0.61512,
+            "y2": 0.63171
+          },
+          "label": "get",
+          "excerpt": "out",
+          "note": "第 8 行：在「out」前补「get」。had better 后要接动词原形，补出 get 才能构成 get out。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.5485,
+            "y": 0.60634,
+            "x2": 0.57113,
+            "y2": 0.6161,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-8-word-58-2",
+          "kind": "strike",
+          "x": 0.8173,
+          "x2": 0.842,
+          "y": 0.6239,
+          "y2": 0.6239,
+          "sourceBox": {
+            "x": 0.8173,
+            "x2": 0.842,
+            "y": 0.61756,
+            "y2": 0.63024
+          },
+          "label": "",
+          "excerpt": "to",
+          "note": "第 8 行：删除「to」。be 与前面的动词并列，同受 had better 支配，不加 to。",
+          "labelLocation": null
+        },
+        {
+          "id": "ai-9-word-25-5",
+          "kind": "underline",
+          "x": 0.38817,
+          "x2": 0.45644,
+          "y": 0.65512,
+          "y2": 0.65512,
+          "sourceBox": {
+            "x": 0.38817,
+            "x2": 0.45644,
+            "y": 0.63902,
+            "y2": 0.65512
+          },
+          "label": "work.",
+          "excerpt": "work,",
+          "note": "第 9 行：work, → work.。前面是要求，后面是承诺，两句不能只用逗号连接。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.40182,
+            "y": 0.63024,
+            "x2": 0.43953,
+            "y2": 0.64,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-9-word-57-2",
+          "kind": "underline",
+          "x": 0.76268,
+          "x2": 0.79389,
+          "y": 0.65512,
+          "y2": 0.65512,
+          "sourceBox": {
+            "x": 0.76268,
+            "x2": 0.79389,
+            "y": 0.63902,
+            "y2": 0.65512
+          },
+          "label": "OK",
+          "excerpt": "ok",
+          "note": "第 9 行：ok → OK。这里是独立的简短问句，写作 OK。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.76788,
+            "y": 0.62976,
+            "x2": 0.78349,
+            "y2": 0.63951,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-12-word-14-8",
+          "kind": "underline",
+          "x": 0.26918,
+          "x2": 0.37061,
+          "y": 0.72683,
+          "y2": 0.72683,
+          "sourceBox": {
+            "x": 0.26918,
+            "x2": 0.37061,
+            "y": 0.71122,
+            "y2": 0.72683
+          },
+          "label": "loneliness",
+          "excerpt": "loniness",
+          "note": "第 12 行：loniness → loneliness。表示“孤独”的名词拼作 loneliness。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.27243,
+            "y": 0.70146,
+            "x2": 0.34785,
+            "y2": 0.71122,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-12-word-41-18",
+          "kind": "underline",
+          "x": 0.61508,
+          "x2": 0.85371,
+          "y": 0.72683,
+          "y2": 0.72683,
+          "sourceBox": {
+            "x": 0.61508,
+            "x2": 0.85371,
+            "y": 0.71024,
+            "y2": 0.72683
+          },
+          "label": "and she gave in",
+          "excerpt": "abandoning herself",
+          "note": "第 12 行：abandoning herself → and she gave in。沉浸在悲伤中的是 Meghan，不是前半句的主语 An air；另起分句明确动作是谁做的。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.64824,
+            "y": 0.70195,
+            "x2": 0.76138,
+            "y2": 0.71171,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-13-word-44-2",
+          "kind": "underline",
+          "x": 0.63524,
+          "x2": 0.6593,
+          "y": 0.75122,
+          "y2": 0.75122,
+          "sourceBox": {
+            "x": 0.63524,
+            "x2": 0.6593,
+            "y": 0.73561,
+            "y2": 0.75122
+          },
+          "label": "at",
+          "excerpt": "to",
+          "note": "第 13 行：to → at。这里指生气地冲她吼，用 roar at someone。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.63849,
+            "y": 0.72634,
+            "x2": 0.6541,
+            "y2": 0.7361,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-14-word-11-9",
+          "kind": "underline",
+          "x": 0.20936,
+          "x2": 0.32055,
+          "y": 0.77512,
+          "y2": 0.77512,
+          "sourceBox": {
+            "x": 0.20936,
+            "x2": 0.32055,
+            "y": 0.75951,
+            "y2": 0.77512
+          },
+          "label": "everything",
+          "excerpt": "everthing",
+          "note": "第 14 行：everthing → everything。everything 的拼写中，r 后面还有 y。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.22432,
+            "y": 0.75073,
+            "x2": 0.29974,
+            "y2": 0.76049,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-14-word-57-6",
+          "kind": "underline",
+          "x": 0.80689,
+          "x2": 0.89532,
+          "y": 0.77463,
+          "y2": 0.77463,
+          "sourceBox": {
+            "x": 0.80689,
+            "x2": 0.89532,
+            "y": 0.75854,
+            "y2": 0.77463
+          },
+          "label": "beside",
+          "excerpt": "around",
+          "note": "第 14 行：around → beside。这里写父亲在女儿身旁跪下，beside 表示在她旁边；around 不表示这个落点。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.85189,
+            "y": 0.75024,
+            "x2": 0.89714,
+            "y2": 0.76,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-15-gap-35",
+          "kind": "caret",
+          "x": 0.53966,
+          "x2": 0.53966,
+          "y": 0.79902,
+          "y2": 0.79902,
+          "sourceBox": {
+            "x": 0.54486,
+            "x2": 0.65345,
+            "y": 0.78293,
+            "y2": 0.79902
+          },
+          "label": "and",
+          "excerpt": "gathered",
+          "note": "第 15 行：在「gathered」前补「and」。用 and 接上最后一个动作，明确它与前面的动作共用主语 I。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.52705,
+            "y": 0.77366,
+            "x2": 0.54967,
+            "y2": 0.78341,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-16-word-10-6",
+          "kind": "underline",
+          "x": 0.20871,
+          "x2": 0.29779,
+          "y": 0.82293,
+          "y2": 0.82293,
+          "sourceBox": {
+            "x": 0.20871,
+            "x2": 0.29779,
+            "y": 0.80683,
+            "y2": 0.82293
+          },
+          "label": "wrong.",
+          "excerpt": "wrong,",
+          "note": "第 16 行：wrong, → wrong.。认错的陈述句到此结束，不能只用逗号接后面的直接问句。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.22315,
+            "y": 0.79854,
+            "x2": 0.2684,
+            "y2": 0.80829,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-16-word-17-3",
+          "kind": "underline",
+          "x": 0.31079,
+          "x2": 0.35241,
+          "y": 0.82244,
+          "y2": 0.82244,
+          "sourceBox": {
+            "x": 0.31079,
+            "x2": 0.35241,
+            "y": 0.80683,
+            "y2": 0.82244
+          },
+          "label": "Can",
+          "excerpt": "can",
+          "note": "第 16 行：can → Can。直接问句独立成句后，句首首字母要大写。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.31573,
+            "y": 0.79854,
+            "x2": 0.33836,
+            "y2": 0.80829,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-17-word-10-9",
+          "kind": "underline",
+          "x": 0.18596,
+          "x2": 0.29714,
+          "y": 0.84634,
+          "y2": 0.84634,
+          "sourceBox": {
+            "x": 0.18596,
+            "x2": 0.29714,
+            "y": 0.83122,
+            "y2": 0.84634
+          },
+          "label": "Then",
+          "excerpt": "After all",
+          "note": "第 17 行：After all → Then。这里是点头后发生的下一件事，不是在补充理由或提醒读者已知的事实。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.22159,
+            "y": 0.82195,
+            "x2": 0.25176,
+            "y2": 0.83171,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-18-gap-9",
+          "kind": "caret",
+          "x": 0.18856,
+          "x2": 0.18856,
+          "y": 0.87024,
+          "y2": 0.87024,
+          "sourceBox": {
+            "x": 0.19896,
+            "x2": 0.24642,
+            "y": 0.85415,
+            "y2": 0.87024
+          },
+          "label": "Through",
+          "excerpt": "This",
+          "note": "第 18 行：在「This」前补「Through」。补出介词，把这段经历明确为父亲获得感悟的途径。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.15956,
+            "y": 0.84585,
+            "x2": 0.21235,
+            "y2": 0.85561,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-19-word-9-5",
+          "kind": "underline",
+          "x": 0.19051,
+          "x2": 0.24512,
+          "y": 0.89317,
+          "y2": 0.89317,
+          "sourceBox": {
+            "x": 0.19051,
+            "x2": 0.24512,
+            "y": 0.87902,
+            "y2": 0.89317
+          },
+          "label": "gift",
+          "excerpt": "gifts",
+          "note": "第 19 行：gifts → gift。这里把陪伴说成一份礼物，名词用单数。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.20598,
+            "y": 0.86976,
+            "x2": 0.23615,
+            "y2": 0.87951,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-20-gap-17",
+          "kind": "caret",
+          "x": 0.27308,
+          "x2": 0.27308,
+          "y": 0.91854,
+          "y2": 0.91854,
+          "sourceBox": {
+            "x": 0.21847,
+            "x2": 0.26138,
+            "y": 0.90341,
+            "y2": 0.91854
+          },
+          "label": "in",
+          "excerpt": "lies",
+          "note": "第 20 行：在「lies」后补「in」。表示“在于”用 lies in，后面接名词短语。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.26398,
+            "y": 0.89317,
+            "x2": 0.27958,
+            "y2": 0.90293,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-9-word-6-6",
+          "kind": "refine",
+          "x": 0.1645,
+          "x2": 0.23407,
+          "y": 0.65512,
+          "y2": 0.65512,
+          "sourceBox": {
+            "x": 0.1645,
+            "x2": 0.23407,
+            "y": 0.64,
+            "y2": 0.65512
+          },
+          "label": "until",
+          "excerpt": "before",
+          "note": "第 9 行：可选润色「before」 → until。若要强调女儿需一直保持安静，直到父亲做完工作，用 until 能更清楚地表达持续到何时。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.17815,
+            "y": 0.62976,
+            "x2": 0.21586,
+            "y2": 0.63951,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-17-word-50-11",
+          "kind": "refine",
+          "x": 0.71521,
+          "x2": 0.85176,
+          "y": 0.84634,
+          "y2": 0.84634,
+          "sourceBox": {
+            "x": 0.71521,
+            "x2": 0.85176,
+            "y": 0.83122,
+            "y2": 0.84634
+          },
+          "label": "watched the",
+          "excerpt": "played with",
+          "note": "第 17 行：可选润色「played with」 → watched the。如果父女仍隔着窗户看小鸟，这样写能明确他们不是直接和鸟玩，也更贴合原文的窗边场景。",
+          "labelLocation": {
+            "side": "above",
+            "x": 0.73615,
+            "y": 0.82244,
+            "x2": 0.81912,
+            "y2": 0.8322,
+            "fontSize": 8
+          }
+        },
+        {
+          "id": "ai-4-word-18-25",
+          "kind": "praise",
+          "x": 0.3355,
+          "x2": 0.6658,
+          "y": 0.5361,
+          "y2": 0.5361,
+          "sourceBox": {
+            "x": 0.3355,
+            "x2": 0.6658,
+            "y": 0.51902,
+            "y2": 0.5361
+          },
+          "label": "",
+          "excerpt": "turned a blind eye to her",
+          "note": "第 4 行：好词好句「turned a blind eye to her」。写出了父亲并非没看见，而是有意不理会她，为女儿接下来的反应作了铺垫。",
+          "labelLocation": null
+        },
+        {
+          "id": "page-comment",
+          "kind": "comment",
+          "x": 0.083,
+          "y": 0.934,
+          "x2": 0.899,
+          "y2": 0.982,
+          "label": "你用窗外的小鸟把结尾和原文连了起来，让父女和好有了一个具体的画面。修改时，试着把第二段开头重复写悲伤的句子换成父亲看到女儿抽泣时注意到的一个细节，让读者明白是什么促使他放下手头的事，主动道歉。",
+          "excerpt": "",
+          "note": ""
+        }
+      ],
+      "points": [
+        8,
+        3.5,
+        3,
+        2
+      ],
+      "reasons": [
+        "从女儿拿鞋来找父亲接写，保持父亲的第一人称视角，并以道歉、和好和重返窗边完成故事。手写部分约 240 词，明显超出约 150 词的要求。",
+        "第一段的拒绝为第二段的哭泣提供了原因，小鸟也呼应了原文；但女儿离开房间后父亲如何看到她交代不清，从认定为时已晚到顺利和好也转得较快。",
+        "多处从句或分句缺少可辨认的主干，部分动作的主语接错；另有助动词、情态结构、单复数、介词、拼写和句间标点问题。",
+        "书写总体清楚，对话和拥抱等动作使场景可感；有些情绪描写重复，个别措辞使人物在做什么不够明确。"
+      ],
+      "ai": {
+        "model": "gpt-6.2-sol",
+        "summary": "总分 16.5/25。手写续文约 240 词，明显超过约 150 词的要求。两段均接续了指定段首，保持父亲的第一人称视角，也用小鸟线索收束了故事。父亲从训斥转向反省的过程略快；多处句子主干、动词形式和标点问题影响阅读。",
+        "taskEvidence": "卷面有指定的两个印刷段首，第一段以“Unfortunately, she came again soon”开头，第二段以“Out of the corner of my eye”开头。手写续文延续了父亲备题、Meghan 拿鞋来找他和窗外小鸟的情节。",
+        "notes": [
+          "第一段 shouted 与 Meghan 之间的引语起始处，未能确认是否另写了逗号，因此不作该处标点批注。"
+        ]
+      }
+    }
+  ]
+}

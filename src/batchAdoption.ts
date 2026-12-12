@@ -69,8 +69,7 @@ function* adoptablePages(batch: Batch, drafts?: SuggestionDrafts) {
         decidedAttempts.has(job.basis.attemptId) || job.basis.sourceIndex !== index || !basisCurrent(batch, job.basis))
       continue;
     const raw = job.result;
-    if ((raw.provider === 'offline-assistant-v1' && batch.kind !== 'demo') ||
-        (raw.taskMatch !== undefined && raw.taskMatch !== 'match')) continue;
+    if (raw.taskMatch !== undefined && raw.taskMatch !== 'match') continue;
     // Saved jobs from older clients may contain unvalidated results. One invalid page
     // must not prevent applying the other pages or be counted by the bulk action.
     let result: AssistanceResult;

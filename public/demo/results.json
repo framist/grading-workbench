@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sha256": "862b7330c836dee4827d8e72ea11521e7286cab0e2a063a501669604e018caf1",
+  "sha256": "cfb934603fb808b510f1455819f2024ddda920ac0ef6a1c883906829d0d76d64",
   "pages": [
     {
       "sourceIndex": 0,
@@ -8,56 +8,392 @@
       "time": "",
       "score": 19,
       "scoreSpot": {
-        "x": 0.831,
-        "y": 0.048
+        "x": 0.847,
+        "y": 0.045,
+        "scale": 0.82
       },
       "marks": [
         {
           "id": "demo-01-0",
           "kind": "underline",
-          "x": 0.377122,
+          "x": 0.361791,
           "y": 0.489168,
-          "x2": 0.479623,
-          "y2": 0.48894,
+          "x2": 0.455433,
+          "y2": 0.489168,
           "label": "taught",
-          "note": "过去叙述，teaches/teach 均不合适，应写 taught。",
-          "excerpt": "teach"
+          "note": "这次劳动发生在周五，和前面的 took、ran 一样用过去式。",
+          "excerpt": "teach",
+          "sourceBox": {
+            "x": 0.361791,
+            "y": 0.471494,
+            "x2": 0.455433,
+            "y2": 0.487457
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.386838,
+            "y": 0.464082,
+            "x2": 0.430386,
+            "y2": 0.473204
+          }
         },
         {
           "id": "demo-01-1",
-          "kind": "circle",
-          "x": 0.657506,
-          "y": 0.520525,
-          "x2": 0.810591,
-          "y2": 0.536488,
-          "label": "",
-          "note": "改成 them，明确指代复数 roots。",
-          "excerpt": "it every"
+          "kind": "underline",
+          "x": 0.733043,
+          "y": 0.512543,
+          "x2": 0.834505,
+          "y2": 0.512543,
+          "label": "found",
+          "note": "发现小洞用 find 的过去式 found。founded 表示创立。",
+          "excerpt": "founded",
+          "sourceBox": {
+            "x": 0.733043,
+            "y": 0.494869,
+            "x2": 0.834505,
+            "y2": 0.510832
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.765629,
+            "y": 0.487457,
+            "x2": 0.801919,
+            "y2": 0.496579
+          }
         },
         {
           "id": "demo-01-2",
+          "kind": "circle",
+          "x": 0.626416,
+          "y": 0.517104,
+          "x2": 0.775763,
+          "y2": 0.535918,
+          "label": "",
+          "note": "表示洞里满是水，用 full of water 或 filled with water。",
+          "excerpt": "full with",
+          "sourceBox": {
+            "x": 0.628835,
+            "y": 0.518244,
+            "x2": 0.773343,
+            "y2": 0.534208
+          }
+        },
+        {
+          "id": "demo-01-3",
+          "kind": "underline",
+          "x": 0.725154,
+          "y": 0.559293,
+          "x2": 0.82354,
+          "y2": 0.559293,
+          "label": "channel",
+          "note": "水渠 channel 中间有两个 n。",
+          "excerpt": "chanel",
+          "sourceBox": {
+            "x": 0.725154,
+            "y": 0.541619,
+            "x2": 0.82354,
+            "y2": 0.557583
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.748943,
+            "y": 0.534208,
+            "x2": 0.79975,
+            "y2": 0.54333
+          }
+        },
+        {
+          "id": "demo-01-4",
+          "kind": "underline",
+          "x": 0.734246,
+          "y": 0.582668,
+          "x2": 0.858008,
+          "y2": 0.582668,
+          "label": "finish",
+          "note": "too wet for him to 后接动词原形。",
+          "excerpt": "finished",
+          "sourceBox": {
+            "x": 0.734246,
+            "y": 0.564994,
+            "x2": 0.858008,
+            "y2": 0.580958
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.774353,
+            "y": 0.557583,
+            "x2": 0.817901,
+            "y2": 0.566705
+          }
+        },
+        {
+          "id": "demo-01-5",
+          "kind": "circle",
+          "x": 0.231094,
+          "y": 0.587229,
+          "x2": 0.400705,
+          "y2": 0.606043,
+          "label": "",
+          "note": "两个动作共用主语 We，用 and 连接，写成 knelt down and dug。",
+          "excerpt": "down, dug",
+          "sourceBox": {
+            "x": 0.233513,
+            "y": 0.588369,
+            "x2": 0.398285,
+            "y2": 0.604333
+          }
+        },
+        {
+          "id": "demo-01-6",
+          "kind": "underline",
+          "x": 0.720963,
+          "y": 0.606043,
+          "x2": 0.868795,
+          "y2": 0.606043,
+          "label": "surprise",
+          "note": "to my surprise 中 my 后要接名词，surprised 描写人的感受。",
+          "excerpt": "surprised",
+          "sourceBox": {
+            "x": 0.720963,
+            "y": 0.588369,
+            "x2": 0.868795,
+            "y2": 0.604333
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.765847,
+            "y": 0.580958,
+            "x2": 0.823911,
+            "y2": 0.59008
+          }
+        },
+        {
+          "id": "demo-01-7",
+          "kind": "underline",
+          "x": 0.390497,
+          "y": 0.629418,
+          "x2": 0.498601,
+          "y2": 0.629418,
+          "label": "across",
+          "note": "across 中只有一个 c。",
+          "excerpt": "accross",
+          "sourceBox": {
+            "x": 0.390497,
+            "y": 0.611745,
+            "x2": 0.498601,
+            "y2": 0.627708
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.422775,
+            "y": 0.604333,
+            "x2": 0.466323,
+            "y2": 0.613455
+          }
+        },
+        {
+          "id": "demo-01-8",
+          "kind": "underline",
+          "x": 0.818418,
+          "y": 0.629418,
+          "x2": 0.9021,
+          "y2": 0.629418,
+          "label": "leaving",
+          "note": "before 后没有另一个主语，写成 Before leaving。",
+          "excerpt": "leave",
+          "sourceBox": {
+            "x": 0.818418,
+            "y": 0.611745,
+            "x2": 0.9021,
+            "y2": 0.627708
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.834856,
+            "y": 0.604333,
+            "x2": 0.885662,
+            "y2": 0.613455
+          }
+        },
+        {
+          "id": "demo-01-9",
+          "kind": "caret",
+          "x": 0.628308,
+          "y": 0.649943,
+          "x2": 0.628308,
+          "y2": 0.649943,
+          "label": "to",
+          "note": "请他签名用 ask him to add his name。",
+          "excerpt": "him",
+          "sourceBox": {
+            "x": 0.575637,
+            "y": 0.63512,
+            "x2": 0.62347,
+            "y2": 0.651083
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.62105,
+            "y": 0.627708,
+            "x2": 0.635566,
+            "y2": 0.63683
+          }
+        },
+        {
+          "id": "demo-01-10",
+          "kind": "circle",
+          "x": 0.387443,
+          "y": 0.705245,
+          "x2": 0.639182,
+          "y2": 0.724059,
+          "label": "",
+          "note": "地图还在，但多了一条线。两个完整分句之间可加 but，突出变化。",
+          "excerpt": "there, someone",
+          "sourceBox": {
+            "x": 0.389862,
+            "y": 0.706385,
+            "x2": 0.636762,
+            "y2": 0.722349
+          }
+        },
+        {
+          "id": "demo-01-11",
+          "kind": "underline",
+          "x": 0.731965,
+          "y": 0.724059,
+          "x2": 0.810248,
+          "y2": 0.724059,
+          "label": "drawn",
+          "note": "画线早于周一回来，保留 had，后接过去分词 drawn。",
+          "excerpt": "draw",
+          "sourceBox": {
+            "x": 0.731965,
+            "y": 0.706385,
+            "x2": 0.810248,
+            "y2": 0.722349
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.752961,
+            "y": 0.698974,
+            "x2": 0.789252,
+            "y2": 0.708096
+          }
+        },
+        {
+          "id": "demo-01-12",
+          "kind": "underline",
+          "x": 0.483691,
+          "y": 0.77081,
+          "x2": 0.553013,
+          "y2": 0.77081,
+          "label": "were",
+          "note": "主语 footprints 是复数，谓语应与它一致。",
+          "excerpt": "was",
+          "sourceBox": {
+            "x": 0.483691,
+            "y": 0.753136,
+            "x2": 0.553013,
+            "y2": 0.769099
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.503836,
+            "y": 0.745724,
+            "x2": 0.532868,
+            "y2": 0.754846
+          }
+        },
+        {
+          "id": "demo-01-13",
+          "kind": "underline",
+          "x": 0.079989,
+          "y": 0.81756,
+          "x2": 0.202292,
+          "y2": 0.81756,
+          "label": "count",
+          "note": "didn't 已标明过去时，后面的动词用原形。",
+          "excerpt": "counted",
+          "sourceBox": {
+            "x": 0.079989,
+            "y": 0.799886,
+            "x2": 0.202292,
+            "y2": 0.815849
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.122996,
+            "y": 0.792474,
+            "x2": 0.159286,
+            "y2": 0.801596
+          }
+        },
+        {
+          "id": "demo-01-14",
+          "kind": "underline",
+          "x": 0.081467,
+          "y": 0.887685,
+          "x2": 0.171374,
+          "y2": 0.887685,
+          "label": "hoping",
+          "note": "我把铅笔留下，希望有人回信。用 hoping 作伴随状语。",
+          "excerpt": "hoped",
+          "sourceBox": {
+            "x": 0.081467,
+            "y": 0.870011,
+            "x2": 0.171374,
+            "y2": 0.885975
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.104646,
+            "y": 0.8626,
+            "x2": 0.148195,
+            "y2": 0.871722
+          }
+        },
+        {
+          "id": "demo-01-15",
           "kind": "note",
-          "x": 0.084677,
-          "y": 0.940707,
-          "x2": 0.846774,
-          "y2": 0.957811,
+          "x": 0.076613,
+          "y": 0.936146,
+          "x2": 0.879032,
+          "y2": 0.960091,
           "label": "Good ending!",
-          "note": "结尾自然回应最初的观察。",
-          "excerpt": "question"
+          "note": "把铅笔留给下一位观察者，回应了题干里取走最后一支铅笔的细节。",
+          "excerpt": "write back",
+          "sourceBox": {
+            "x": 0.411952,
+            "y": 0.870011,
+            "x2": 0.572971,
+            "y2": 0.885975
+          }
         }
       ],
-      "transcript": "On Friday, the rain finally stopped. I had packed new seeds, but I\nset them aside and looked at the bean plant.\nThe work there teach me something I had\nnever read in a textbook. The roots had not\ndried out because we watered it every\nafternoon, even when the soil was wet. I\nasked another volunteer to dig a narrow\nchannel across the path. A little stream\nfound its way out.\n\nWhen I came back on Monday, the small things looked different. The bean plant had\nlifted one new leaf. I wrote down the\nnumber, then left room for a different kind\nof note. My partner had also drawn a map of\nwhere the puddle began. I kept both records\ntogether. It was not just a lesson about\nseeds. A small mistake can become a useful\nquestion if we are ready to ask.",
+      "transcript": "On Friday, the rain finally stopped. I took my notebook and ran to the garden.\nMy shoes sank into the mud. How could I save the beans?\nThe work there teach me something I had\nnever learned from a book. Under a leaf I founded two\nsmall holes. One of them was full with water.\nA boy told me he had tried to dig a chanel, but\nthe soil was too wet for him to finished it.\nWe knelt down, dug together. To my surprised,\na thin stream ran accross the path. Before leave,\nI drew a little map and asked him add his name.\n\nWhen I came back on Monday, the small things looked different. The holes were dry.\nMy map was still there, someone had draw a\nblue line from our channel to the old metal pail.\nSeveral tiny footprints was leading up to it.\nI opened my notebook. For the first time, I didn't\ncounted the leaves. Instead, I wrote a question\nbeside my little star. Who had carried the water\nto the next bed? I left my pencil on the gate,\nhoped someone would write back.",
       "points": [
-        8,
+        9,
         4,
-        5,
+        4,
         2
       ],
       "reasons": [
-        "排水行动接续暴雨与管理员的提醒。",
-        "第一段解决积水，第二段由记录转入感悟。",
-        "teach 的时态和 it 的指代需要复核。",
-        "useful question 扣回观察这一中心。"
+        "小洞、木桶和铅笔都在新情节里派上了用场。",
+        "地图串起两段，可补一句交代把图留在了哪里。",
+        "需核对动词形式、并列分句和字母双写，注意复数主语与谓语的一致。",
+        "脚印和蓝线把读者引向结尾的问题。"
       ]
     },
     {
@@ -66,186 +402,1399 @@
       "time": "",
       "score": 17,
       "scoreSpot": {
-        "x": 0.831,
-        "y": 0.048
+        "x": 0.847,
+        "y": 0.045,
+        "scale": 0.82
       },
       "marks": [
         {
           "id": "demo-02-0",
-          "kind": "strike",
-          "x": 0.701242,
-          "y": 0.433295,
-          "x2": 0.830014,
-          "y2": 0.431585,
-          "label": "",
-          "note": "decided to grow；不定式后面使用动词原形。",
-          "excerpt": "growing"
+          "kind": "underline",
+          "x": 0.642806,
+          "y": 0.442417,
+          "x2": 0.736253,
+          "y2": 0.442417,
+          "label": "grow",
+          "note": "decide to do 表示决定做某事，to 后用 grow。",
+          "excerpt": "growing",
+          "sourceBox": {
+            "x": 0.642806,
+            "y": 0.424743,
+            "x2": 0.736253,
+            "y2": 0.440707
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.675013,
+            "y": 0.417332,
+            "x2": 0.704046,
+            "y2": 0.426454
+          }
         },
         {
           "id": "demo-02-1",
           "kind": "underline",
-          "x": 0.319842,
+          "x": 0.316359,
           "y": 0.489168,
-          "x2": 0.402212,
-          "y2": 0.48894,
+          "x2": 0.401149,
+          "y2": 0.489168,
           "label": "brought",
-          "note": "叙事时态是过去时，bring 改为 brought。",
-          "excerpt": "bring"
+          "note": "这里叙述周五带水的动作，应与 decided 的过去时一致。",
+          "excerpt": "bring",
+          "sourceBox": {
+            "x": 0.316359,
+            "y": 0.471494,
+            "x2": 0.401149,
+            "y2": 0.487457
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.333351,
+            "y": 0.464082,
+            "x2": 0.384157,
+            "y2": 0.473204
+          }
+        },
+        {
+          "id": "demo-02-2",
+          "kind": "underline",
+          "x": 0.689482,
+          "y": 0.512543,
+          "x2": 0.736996,
+          "y2": 0.512543,
+          "label": "used",
+          "note": "had 后面接过去分词，表示当时已经用掉的水量。",
+          "excerpt": "use",
+          "sourceBox": {
+            "x": 0.689482,
+            "y": 0.494869,
+            "x2": 0.736996,
+            "y2": 0.510832
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.698723,
+            "y": 0.487457,
+            "x2": 0.727755,
+            "y2": 0.496579
+          }
+        },
+        {
+          "id": "demo-02-3",
+          "kind": "refine",
+          "x": 0.194944,
+          "y": 0.559293,
+          "x2": 0.356189,
+          "y2": 0.559293,
+          "label": "shouted at",
+          "note": "shouted to 偏向大声招呼。若想突出当时的怒气，shouted at 更贴切。",
+          "excerpt": "shouted to",
+          "sourceBox": {
+            "x": 0.194944,
+            "y": 0.541619,
+            "x2": 0.356189,
+            "y2": 0.557583
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.239276,
+            "y": 0.534208,
+            "x2": 0.311857,
+            "y2": 0.54333
+          }
+        },
+        {
+          "id": "demo-02-4",
+          "kind": "circle",
+          "x": 0.337559,
+          "y": 0.563854,
+          "x2": 0.538965,
+          "y2": 0.582668,
+          "label": "",
+          "note": "间接问句用陈述语序，写成 why we needed more water。",
+          "excerpt": "why did we",
+          "sourceBox": {
+            "x": 0.339979,
+            "y": 0.564994,
+            "x2": 0.536546,
+            "y2": 0.580958
+          }
+        },
+        {
+          "id": "demo-02-5",
+          "kind": "underline",
+          "x": 0.327385,
+          "y": 0.606043,
+          "x2": 0.444629,
+          "y2": 0.606043,
+          "label": "anything",
+          "note": "couldn't 已表示否定。这里想表达一句话也说不出，宜用 anything。",
+          "excerpt": "nothing",
+          "sourceBox": {
+            "x": 0.327385,
+            "y": 0.588369,
+            "x2": 0.444629,
+            "y2": 0.604333
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.356975,
+            "y": 0.580958,
+            "x2": 0.415039,
+            "y2": 0.59008
+          }
+        },
+        {
+          "id": "demo-02-6",
+          "kind": "caret",
+          "x": 0.415098,
+          "y": 0.744584,
+          "x2": 0.415098,
+          "y2": 0.744584,
+          "label": "the",
+          "note": "指标签上记下的日期，用 write down the date 或 write the date。",
+          "excerpt": "written",
+          "sourceBox": {
+            "x": 0.289171,
+            "y": 0.729761,
+            "x2": 0.41026,
+            "y2": 0.745724
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.404211,
+            "y": 0.722349,
+            "x2": 0.425985,
+            "y2": 0.731471
+          }
+        },
+        {
+          "id": "demo-02-7",
+          "kind": "underline",
+          "x": 0.160305,
+          "y": 0.77081,
+          "x2": 0.238766,
+          "y2": 0.77081,
+          "label": "drawn",
+          "note": "had 后用过去分词 drawn，和上一句 had written 对应。",
+          "excerpt": "drew",
+          "sourceBox": {
+            "x": 0.160305,
+            "y": 0.753136,
+            "x2": 0.238766,
+            "y2": 0.769099
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.18139,
+            "y": 0.745724,
+            "x2": 0.21768,
+            "y2": 0.754846
+          }
+        },
+        {
+          "id": "demo-02-8",
+          "kind": "circle",
+          "x": 0.548924,
+          "y": 0.775371,
+          "x2": 0.803612,
+          "y2": 0.794185,
+          "label": "",
+          "note": "宾语是代词 it 时放在动词和副词之间，写成 throw it away。",
+          "excerpt": "throw away it",
+          "sourceBox": {
+            "x": 0.551343,
+            "y": 0.776511,
+            "x2": 0.801192,
+            "y2": 0.792474
+          }
+        },
+        {
+          "id": "demo-02-9",
+          "kind": "underline",
+          "x": 0.819327,
+          "y": 0.794185,
+          "x2": 0.899294,
+          "y2": 0.794185,
+          "label": "when",
+          "note": "刚要扔掉就被拦住，用 was about to … when …。",
+          "excerpt": "while",
+          "sourceBox": {
+            "x": 0.819327,
+            "y": 0.776511,
+            "x2": 0.899294,
+            "y2": 0.792474
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.844794,
+            "y": 0.769099,
+            "x2": 0.873827,
+            "y2": 0.778221
+          }
+        },
+        {
+          "id": "demo-02-10",
+          "kind": "underline",
+          "x": 0.141097,
+          "y": 0.81756,
+          "x2": 0.244922,
+          "y2": 0.81756,
+          "label": "stopped",
+          "note": "stop 以重读的短元音加单个辅音结尾，过去式双写 p。",
+          "excerpt": "stoped",
+          "sourceBox": {
+            "x": 0.141097,
+            "y": 0.799886,
+            "x2": 0.244922,
+            "y2": 0.815849
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.167607,
+            "y": 0.792474,
+            "x2": 0.218413,
+            "y2": 0.801596
+          }
+        },
+        {
+          "id": "demo-02-11",
+          "kind": "caret",
+          "x": 0.604578,
+          "y": 0.814709,
+          "x2": 0.604578,
+          "y2": 0.814709,
+          "label": "to",
+          "note": "要某人做某事用 want somebody to do。",
+          "excerpt": "me",
+          "sourceBox": {
+            "x": 0.546893,
+            "y": 0.799886,
+            "x2": 0.59974,
+            "y2": 0.815849
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.59732,
+            "y": 0.792474,
+            "x2": 0.611836,
+            "y2": 0.801596
+          }
+        },
+        {
+          "id": "demo-02-12",
+          "kind": "underline",
+          "x": 0.50318,
+          "y": 0.840935,
+          "x2": 0.611403,
+          "y2": 0.840935,
+          "label": "carefully",
+          "note": "修饰触摸的动作 touched，用副词。",
+          "excerpt": "careful",
+          "sourceBox": {
+            "x": 0.50318,
+            "y": 0.823261,
+            "x2": 0.611403,
+            "y2": 0.839225
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.52463,
+            "y": 0.815849,
+            "x2": 0.589953,
+            "y2": 0.824971
+          }
+        },
+        {
+          "id": "demo-02-13",
+          "kind": "praise",
+          "x": 0.092937,
+          "y": 0.86431,
+          "x2": 0.230455,
+          "y2": 0.86431,
+          "label": "",
+          "note": "两词记录给出了不浇水的理由，也回应了男孩的提问。",
+          "excerpt": "Still wet",
+          "sourceBox": {
+            "x": 0.092937,
+            "y": 0.846636,
+            "x2": 0.230455,
+            "y2": 0.8626
+          }
+        },
+        {
+          "id": "demo-02-14",
+          "kind": "underline",
+          "x": 0.479952,
+          "y": 0.887685,
+          "x2": 0.599971,
+          "y2": 0.887685,
+          "label": "watering",
+          "note": "before 后直接接动词时用 watering。也可以补出主语，写 before we watered。",
+          "excerpt": "watered",
+          "sourceBox": {
+            "x": 0.479952,
+            "y": 0.870011,
+            "x2": 0.599971,
+            "y2": 0.885975
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.510929,
+            "y": 0.8626,
+            "x2": 0.568994,
+            "y2": 0.871722
+          }
         }
       ],
-      "transcript": "On Friday, the rain finally stopped. Our group decided to growing\ntomatoes on a raised bed where the soil stayed\ndry. Everyone bring a bottle to water them. I kept\na notebook so I could find out how tall the plants\nwere. Then a younger student saw a flower on a\nstem and asked whether it would be ready by\nMonday. I told him I did not know.\n\nWhen I came back on Monday, the small things looked different. He had left three\npaper labels in a tray near the gate. On one he had\nwritten the date. On another he had drawn our\nflower. I wanted to throw away the third because\nit was blank, but he asked if he could save it for\nthe first tomato. I went inside and found a clean\npencil. Now we could keep the record together.",
+      "transcript": "On Friday, the rain finally stopped. Our group decided to growing tomatoes on\na higher bed where the soil was still\ndry. Everyone bring a bottle to water them. I kept\na record of how much water we had use. Suddenly\na little boy took away my bottle. I was so angry\nthat I shouted to him. He pointed at the puddle\nand asked me why did we need more water.\nI couldn't say nothing. He put the bottle down,\npicked up three labels and ran away.\nI wondered what he was going to do.\n\nWhen I came back on Monday, the small things looked different. He had left three\npaper labels in a tray near the gate. On the first\none he had written date. On the second he\nhad drew a picture of the wet bed. The last one\nwas empty. I was about to throw away it while\nhe stoped me. He wanted me write down how\nthe soil felt. I touched it careful and wrote\n\"Still wet.\" We put the bottles back. From then on,\nwe checked the soil before watered the plants.",
       "points": [
-        7,
+        8,
         4,
-        4,
+        3,
         2
       ],
       "reasons": [
-        "用番茄和记录承接了原文，排水细节稍弱。",
-        "第二段前后连贯，结尾能收回记录。",
-        "两处动词形式影响准确性。",
-        "花和标签是具体细节。"
+        "用三张标签回应了观察的要求，从豆苗转到种番茄的动机略显突然。",
+        "男孩拿走水瓶制造悬念，第二段用记录解开。不同日期的湿度还可以写得更清楚。",
+        "需复习动词变化、间接问句语序和代词位置。",
+        "简短的土壤记录比笼统说学到知识更具体。"
       ]
     },
     {
       "sourceIndex": 2,
       "reference": "样卷 03",
       "time": "",
-      "score": 22,
+      "score": 21,
       "scoreSpot": {
-        "x": 0.831,
-        "y": 0.048
+        "x": 0.847,
+        "y": 0.045,
+        "scale": 0.82
       },
       "marks": [
         {
           "id": "demo-03-0",
-          "kind": "underline",
-          "x": 0.750639,
-          "y": 0.724059,
-          "x2": 0.859513,
-          "y2": 0.723831,
+          "kind": "circle",
+          "x": 0.619719,
+          "y": 0.423603,
+          "x2": 0.867451,
+          "y2": 0.442417,
           "label": "",
-          "note": "动作结果清楚，可保留。",
-          "excerpt": "puddle"
+          "note": "再读题干。六是叶子的数量，原文只在数字旁画了一颗星。",
+          "excerpt": "six little stars",
+          "sourceBox": {
+            "x": 0.622139,
+            "y": 0.424743,
+            "x2": 0.865032,
+            "y2": 0.440707
+          }
         },
         {
           "id": "demo-03-1",
+          "kind": "underline",
+          "x": 0.583287,
+          "y": 0.489168,
+          "x2": 0.680113,
+          "y2": 0.489168,
+          "label": "noticing",
+          "note": "without 是介词，后接动名词 noticing。",
+          "excerpt": "notice",
+          "sourceBox": {
+            "x": 0.583287,
+            "y": 0.471494,
+            "x2": 0.680113,
+            "y2": 0.487457
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.602667,
+            "y": 0.464082,
+            "x2": 0.660732,
+            "y2": 0.473204
+          }
+        },
+        {
+          "id": "demo-03-2",
+          "kind": "underline",
+          "x": 0.759118,
+          "y": 0.512543,
+          "x2": 0.815166,
+          "y2": 0.512543,
+          "label": "were",
+          "note": "倒装句真正的主语是 two ants，要用复数 were。",
+          "excerpt": "was",
+          "sourceBox": {
+            "x": 0.759118,
+            "y": 0.494869,
+            "x2": 0.815166,
+            "y2": 0.510832
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.772626,
+            "y": 0.487457,
+            "x2": 0.801658,
+            "y2": 0.496579
+          }
+        },
+        {
+          "id": "demo-03-3",
+          "kind": "circle",
+          "x": 0.680683,
+          "y": 0.517104,
+          "x2": 0.811075,
+          "y2": 0.535918,
+          "label": "",
+          "note": "watch 在这里接宾语和动词原形，写 watched them climb。",
+          "excerpt": "to climb",
+          "sourceBox": {
+            "x": 0.683102,
+            "y": 0.518244,
+            "x2": 0.808656,
+            "y2": 0.534208
+          }
+        },
+        {
+          "id": "demo-03-4",
+          "kind": "underline",
+          "x": 0.124499,
+          "y": 0.652794,
+          "x2": 0.156712,
+          "y2": 0.652794,
+          "label": "in",
+          "note": "指把图画在笔记本内页，用 in my notebook。",
+          "excerpt": "on",
+          "sourceBox": {
+            "x": 0.124499,
+            "y": 0.63512,
+            "x2": 0.156712,
+            "y2": 0.651083
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.133348,
+            "y": 0.627708,
+            "x2": 0.147864,
+            "y2": 0.63683
+          }
+        },
+        {
+          "id": "demo-03-5",
+          "kind": "praise",
+          "x": 0.437383,
+          "y": 0.629418,
+          "x2": 0.708166,
+          "y2": 0.629418,
+          "label": "",
+          "note": "蚂蚁眼中的桥和下一段人的脚印相互照应。",
+          "excerpt": "their own bridge",
+          "sourceBox": {
+            "x": 0.437383,
+            "y": 0.611745,
+            "x2": 0.708166,
+            "y2": 0.627708
+          }
+        },
+        {
+          "id": "demo-03-6",
+          "kind": "strike",
+          "x": 0.444656,
+          "y": 0.732041,
+          "x2": 0.523016,
+          "y2": 0.745154,
+          "label": "",
+          "note": "closer 已是比较级，删掉 more。",
+          "excerpt": "more",
+          "sourceBox": {
+            "x": 0.444656,
+            "y": 0.729761,
+            "x2": 0.523016,
+            "y2": 0.745724
+          }
+        },
+        {
+          "id": "demo-03-7",
+          "kind": "caret",
+          "x": 0.811352,
+          "y": 0.791334,
+          "x2": 0.811352,
+          "y2": 0.791334,
+          "label": "to",
+          "note": "explain 后接听者时要用 to，写成 explained to me that …。",
+          "excerpt": "explained",
+          "sourceBox": {
+            "x": 0.659859,
+            "y": 0.776511,
+            "x2": 0.806514,
+            "y2": 0.792474
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.804094,
+            "y": 0.769099,
+            "x2": 0.81861,
+            "y2": 0.778221
+          }
+        },
+        {
+          "id": "demo-03-8",
+          "kind": "underline",
+          "x": 0.56966,
+          "y": 0.86431,
+          "x2": 0.673066,
+          "y2": 0.86431,
+          "label": "teach",
+          "note": "情态动词 could 后要用动词原形。",
+          "excerpt": "taught",
+          "sourceBox": {
+            "x": 0.56966,
+            "y": 0.846636,
+            "x2": 0.673066,
+            "y2": 0.8626
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.603218,
+            "y": 0.839225,
+            "x2": 0.639508,
+            "y2": 0.848347
+          }
+        },
+        {
+          "id": "demo-03-9",
           "kind": "note",
-          "x": 0.084677,
-          "y": 0.940707,
-          "x2": 0.846774,
-          "y2": 0.957811,
-          "label": "Nice detail here.",
-          "note": "观察、示意图和后来调整形成呼应。",
-          "excerpt": "sketch"
+          "x": 0.076613,
+          "y": 0.936146,
+          "x2": 0.879032,
+          "y2": 0.960091,
+          "label": "Whose steps are missing?",
+          "note": "女孩够不到最后一块石头的细节很有说服力。可以再想想谁也需要这座桥。",
+          "excerpt": "last step",
+          "sourceBox": {
+            "x": 0.24357,
+            "y": 0.799886,
+            "x2": 0.393589,
+            "y2": 0.815849
+          }
         }
       ],
-      "transcript": "On Friday, the rain finally stopped. My first idea was to carry the\nwhole wooden bed somewhere higher. A\nvolunteer helped me measure the boards, but\nthe wet wood was too heavy for both of us. We\nplaced two flat stones next to the bed instead.\nSoon a beetle crossed them as if we had built a\nbridge just for it. I sketched the stones before\nI went home.\n\nWhen I came back on Monday, the small things looked different. There were\nfootprints on the stones and no new puddle\nbeside the bed. Someone had moved one stone\ncloser to the gate so it was easier to reach. I\nadded that change to my sketch. I had thought\nplanning meant making other people follow a\ndrawing. Now I saw that a drawing could grow\nin the same way a garden did.",
+      "transcript": "On Friday, the rain finally stopped. I stared at my six little stars.\nThe caretaker was right. I had spent three days\nlooking at the leaves without notice what was\nunder them. There, safe from the rain, was two\nants carrying a seed. I watched them to climb onto\na wooden label, only to fall back into the mud.\nWith the help of another volunteer, I laid a row\nof flat stones across the puddle. A minute\nlater the ants found their own bridge. I sketched\nit on my notebook and went home.\n\nWhen I came back on Monday, the small things looked different. A line of footprints\nled from the gate to the stones. Someone had\nmoved the last stone more closer to the bed.\nBeside my drawing I found a smaller one, signed\nby a girl from the next class. She explained me\nthat the last step had been too wide for her.\nI smiled and handed her my pencil. Never before\nhad I thought a garden could taught me so much\nabout the people who shared it.",
       "points": [
         9,
         5,
-        6,
+        5,
         2
       ],
       "reasons": [
-        "木床、积水与观察相互照应。",
-        "时间顺序紧凑，结尾转变有铺垫。",
-        "此合成稿不预置核心语法错误。",
-        "石板与脚印提供了具体画面。"
+        "从叶下观察写到蚂蚁过桥，再写女孩挪石，材料线索贯穿始终。",
+        "两段以同一张图和石桥衔接，视角转换自然。",
+        "主要问题在动词形式、比较级和介词。",
+        "石桥形成画面。开头的六颗星与原文只画了一颗星不符。"
       ]
     },
     {
       "sourceIndex": 3,
       "reference": "样卷 04",
       "time": "",
-      "score": 18,
+      "score": 16,
       "scoreSpot": {
-        "x": 0.831,
-        "y": 0.048
+        "x": 0.847,
+        "y": 0.045,
+        "scale": 0.82
       },
       "marks": [
         {
           "id": "demo-04-0",
-          "kind": "circle",
-          "x": 0.268772,
-          "y": 0.450399,
-          "x2": 0.341436,
-          "y2": 0.466363,
-          "label": "",
-          "note": "时间为过去，改成 felt。",
-          "excerpt": "feel"
+          "kind": "underline",
+          "x": 0.516565,
+          "y": 0.442417,
+          "x2": 0.708143,
+          "y2": 0.442417,
+          "label": "disappointed",
+          "note": "描写我感到失望用 disappointed，disappointing 用来形容令人失望的事物。",
+          "excerpt": "disappointing",
+          "sourceBox": {
+            "x": 0.516565,
+            "y": 0.424743,
+            "x2": 0.708143,
+            "y2": 0.440707
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.568806,
+            "y": 0.417332,
+            "x2": 0.655902,
+            "y2": 0.426454
+          }
         },
         {
           "id": "demo-04-1",
-          "kind": "underline",
-          "x": 0.550297,
-          "y": 0.840935,
-          "x2": 0.641525,
-          "y2": 0.840707,
+          "kind": "circle",
+          "x": 0.307343,
+          "y": 0.470353,
+          "x2": 0.568702,
+          "y2": 0.489168,
           "label": "",
-          "note": "收束加入志愿工作这一线索。",
-          "excerpt": "again"
+          "note": "宾语是代词时放在 pull 和 out 之间，写成 pull them out。",
+          "excerpt": "pull out them",
+          "sourceBox": {
+            "x": 0.309762,
+            "y": 0.471494,
+            "x2": 0.566283,
+            "y2": 0.487457
+          }
+        },
+        {
+          "id": "demo-04-2",
+          "kind": "circle",
+          "x": 0.445843,
+          "y": 0.493729,
+          "x2": 0.711143,
+          "y2": 0.512543,
+          "label": "",
+          "note": "可用 advised me to look 或 suggested that I look。",
+          "excerpt": "suggested me to",
+          "sourceBox": {
+            "x": 0.448262,
+            "y": 0.494869,
+            "x2": 0.708723,
+            "y2": 0.510832
+          }
+        },
+        {
+          "id": "demo-04-3",
+          "kind": "underline",
+          "x": 0.331254,
+          "y": 0.535918,
+          "x2": 0.451937,
+          "y2": 0.535918,
+          "label": "surprise",
+          "note": "surprise 里有两个 r，第一个在 p 前面。",
+          "excerpt": "suprise",
+          "sourceBox": {
+            "x": 0.331254,
+            "y": 0.518244,
+            "x2": 0.451937,
+            "y2": 0.534208
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.362563,
+            "y": 0.510832,
+            "x2": 0.420628,
+            "y2": 0.519954
+          }
+        },
+        {
+          "id": "demo-04-4",
+          "kind": "underline",
+          "x": 0.4864,
+          "y": 0.559293,
+          "x2": 0.53335,
+          "y2": 0.559293,
+          "label": "so",
+          "note": "后面是 that 引导的结果从句，用 so excited that …。",
+          "excerpt": "too",
+          "sourceBox": {
+            "x": 0.4864,
+            "y": 0.541619,
+            "x2": 0.53335,
+            "y2": 0.557583
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.502617,
+            "y": 0.534208,
+            "x2": 0.517133,
+            "y2": 0.54333
+          }
+        },
+        {
+          "id": "demo-04-5",
+          "kind": "underline",
+          "x": 0.485111,
+          "y": 0.582668,
+          "x2": 0.507102,
+          "y2": 0.582668,
+          "label": "an",
+          "note": "old 以元音音素开头，应写 an old pail。",
+          "excerpt": "a",
+          "sourceBox": {
+            "x": 0.485111,
+            "y": 0.564994,
+            "x2": 0.507102,
+            "y2": 0.580958
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.488849,
+            "y": 0.557583,
+            "x2": 0.503365,
+            "y2": 0.566705
+          }
+        },
+        {
+          "id": "demo-04-6",
+          "kind": "underline",
+          "x": 0.178948,
+          "y": 0.606043,
+          "x2": 0.241406,
+          "y2": 0.606043,
+          "label": "dug",
+          "note": "和过去时的 put 并列，dig 也用过去式。",
+          "excerpt": "dig",
+          "sourceBox": {
+            "x": 0.178948,
+            "y": 0.588369,
+            "x2": 0.241406,
+            "y2": 0.604333
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.19929,
+            "y": 0.580958,
+            "x2": 0.221064,
+            "y2": 0.59008
+          }
+        },
+        {
+          "id": "demo-04-7",
+          "kind": "circle",
+          "x": 0.453582,
+          "y": 0.610604,
+          "x2": 0.670072,
+          "y2": 0.629418,
+          "label": "",
+          "note": "then 本身不能连接两个独立分句，可写 others and then I went home。",
+          "excerpt": "others, then",
+          "sourceBox": {
+            "x": 0.456001,
+            "y": 0.611745,
+            "x2": 0.667653,
+            "y2": 0.627708
+          }
+        },
+        {
+          "id": "demo-04-8",
+          "kind": "underline",
+          "x": 0.222197,
+          "y": 0.652794,
+          "x2": 0.308811,
+          "y2": 0.652794,
+          "label": "writing",
+          "note": "介词 without 后接动名词，写 without writing。",
+          "excerpt": "wrote",
+          "sourceBox": {
+            "x": 0.222197,
+            "y": 0.63512,
+            "x2": 0.308811,
+            "y2": 0.651083
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.240101,
+            "y": 0.627708,
+            "x2": 0.290907,
+            "y2": 0.63683
+          }
+        },
+        {
+          "id": "demo-04-9",
+          "kind": "underline",
+          "x": 0.47341,
+          "y": 0.724059,
+          "x2": 0.605035,
+          "y2": 0.724059,
+          "label": "footsteps",
+          "note": "many 后用可数名词复数。",
+          "excerpt": "footstep",
+          "sourceBox": {
+            "x": 0.47341,
+            "y": 0.706385,
+            "x2": 0.605035,
+            "y2": 0.722349
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.506561,
+            "y": 0.698974,
+            "x2": 0.571884,
+            "y2": 0.708096
+          }
+        },
+        {
+          "id": "demo-04-10",
+          "kind": "underline",
+          "x": 0.549789,
+          "y": 0.77081,
+          "x2": 0.619477,
+          "y2": 0.77081,
+          "label": "was",
+          "note": "倒装句的主语是后面的 a message，谓语应为单数。",
+          "excerpt": "were",
+          "sourceBox": {
+            "x": 0.549789,
+            "y": 0.753136,
+            "x2": 0.619477,
+            "y2": 0.769099
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.573746,
+            "y": 0.745724,
+            "x2": 0.59552,
+            "y2": 0.754846
+          }
+        },
+        {
+          "id": "demo-04-11",
+          "kind": "underline",
+          "x": 0.473654,
+          "y": 0.794185,
+          "x2": 0.545947,
+          "y2": 0.794185,
+          "label": "taken",
+          "note": "过去完成时用 had taken turns。",
+          "excerpt": "took",
+          "sourceBox": {
+            "x": 0.473654,
+            "y": 0.776511,
+            "x2": 0.545947,
+            "y2": 0.792474
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.491655,
+            "y": 0.769099,
+            "x2": 0.527946,
+            "y2": 0.778221
+          }
+        },
+        {
+          "id": "demo-04-12",
+          "kind": "underline",
+          "x": 0.564822,
+          "y": 0.794185,
+          "x2": 0.651373,
+          "y2": 0.794185,
+          "label": "turns",
+          "note": "轮流做某事用 take turns to do。",
+          "excerpt": "turn",
+          "sourceBox": {
+            "x": 0.564822,
+            "y": 0.776511,
+            "x2": 0.651373,
+            "y2": 0.792474
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.589952,
+            "y": 0.769099,
+            "x2": 0.626242,
+            "y2": 0.778221
+          }
+        },
+        {
+          "id": "demo-04-13",
+          "kind": "underline",
+          "x": 0.183455,
+          "y": 0.81756,
+          "x2": 0.246839,
+          "y2": 0.81756,
+          "label": "deeply",
+          "note": "形容感动的程度用副词 deeply。",
+          "excerpt": "deep",
+          "sourceBox": {
+            "x": 0.183455,
+            "y": 0.799886,
+            "x2": 0.246839,
+            "y2": 0.815849
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.193373,
+            "y": 0.792474,
+            "x2": 0.236921,
+            "y2": 0.801596
+          }
+        },
+        {
+          "id": "demo-04-14",
+          "kind": "underline",
+          "x": 0.727481,
+          "y": 0.81756,
+          "x2": 0.780592,
+          "y2": 0.81756,
+          "label": "done",
+          "note": "had 后应接过去分词 done。",
+          "excerpt": "did",
+          "sourceBox": {
+            "x": 0.727481,
+            "y": 0.799886,
+            "x2": 0.780592,
+            "y2": 0.815849
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.739521,
+            "y": 0.792474,
+            "x2": 0.768553,
+            "y2": 0.801596
+          }
+        },
+        {
+          "id": "demo-04-15",
+          "kind": "caret",
+          "x": 0.344169,
+          "y": 0.838084,
+          "x2": 0.344169,
+          "y2": 0.838084,
+          "label": "to",
+          "note": "表示返回某处，用 back to the classroom。",
+          "excerpt": "back",
+          "sourceBox": {
+            "x": 0.259612,
+            "y": 0.823261,
+            "x2": 0.33933,
+            "y2": 0.839225
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.336911,
+            "y": 0.815849,
+            "x2": 0.351427,
+            "y2": 0.824971
+          }
+        },
+        {
+          "id": "demo-04-16",
+          "kind": "circle",
+          "x": 0.25,
+          "y": 0.845496,
+          "x2": 0.453617,
+          "y2": 0.86431,
+          "label": "",
+          "note": "Only then 位于句首，主句部分倒装，写 Only then did I understand。",
+          "excerpt": "Only then I",
+          "sourceBox": {
+            "x": 0.252419,
+            "y": 0.846636,
+            "x2": 0.451198,
+            "y2": 0.8626
+          }
+        },
+        {
+          "id": "demo-04-17",
+          "kind": "note",
+          "x": 0.076613,
+          "y": 0.936146,
+          "x2": 0.879032,
+          "y2": 0.960091,
+          "label": "How did they protect it?",
+          "note": "接着写轮流照看的具体动作，也交代一下幼苗的状况。",
+          "excerpt": "protect it",
+          "sourceBox": {
+            "x": 0.717458,
+            "y": 0.776511,
+            "x2": 0.879473,
+            "y2": 0.792474
+          }
         }
       ],
-      "transcript": "On Friday, the rain finally stopped. The only job left was to sweep\nthe path. I feel nervous when another volunteer\noffered to help. We moved the wet leaves to an\nempty crate. She told me the leaves would turn\ninto compost and showed me where to leave a\nspace for air. The crate looked just like a box of\nrubbish, so I did not know whether I believed\nher.\n\nWhen I came back on Monday, the small things looked different. A piece of cardboard\non the crate explained what we were making.\nUnder the sign, I saw a note asking someone to\ncheck whether the middle felt warm. It was my\nturn to try. I put on a glove and reached in. I\nhad never thought a pile of wet leaves could be\nwarm. I decided to sign up again.",
+      "transcript": "On Friday, the rain finally stopped. I felt very disappointing when I saw the\ngarden. All the beans looked nearly dead.\nI wanted to pull out them, but the caretaker\nstopped me again. He suggested me to look under\na leaf. To my suprise, a little green head came\nout of the soil. I was too excited that I nearly\nstepped on it. We put a old pail beside the bed\nand dig a hole for the rainwater. I made a\nsign to warn others, then I went home\nwithout wrote anything in my notebook.\n\nWhen I came back on Monday, the small things looked different. My sign lay in mud\nand there were many footstep near the plant.\nI thought it was dead. However, a wooden label\nstood in front of it. On it were a message from\nthe others. They had took turn to protect it.\nI was deep moved by what they had did for me.\nI hurried back the classroom and wrote down\nthe story. Only then I understood that one small\nplant needed the care of so many people.",
       "points": [
         8,
-        4,
-        4,
+        3,
+        3,
         2
       ],
       "reasons": [
-        "扫湿叶及时接续雨后情节。",
-        "用纸箱和暖意引出决定，衔接正常。",
-        "I feel 与前后过去叙述不一致。",
-        "结尾朴素有效，动机可再展开。"
+        "幼苗与警示牌承接了观察任务，伙伴如何保护它还可以展开。",
+        "从以为幼苗已死到读到留言的转折略快。",
+        "非谓语、过去分词与倒装需要集中复习。",
+        "绿色小脑袋的细节生动，后段 it 的指代可再清楚些。"
       ]
     },
     {
       "sourceIndex": 4,
       "reference": "样卷 05",
       "time": "",
-      "score": 20,
+      "score": 18,
       "scoreSpot": {
-        "x": 0.831,
-        "y": 0.048
+        "x": 0.847,
+        "y": 0.045,
+        "scale": 0.82
       },
       "marks": [
         {
           "id": "demo-05-0",
-          "kind": "strike",
-          "x": 0.61899,
-          "y": 0.45667,
-          "x2": 0.715076,
-          "y2": 0.45496,
-          "label": "",
-          "note": "was to make，注意不定式。",
-          "excerpt": "made"
+          "kind": "underline",
+          "x": 0.606127,
+          "y": 0.465792,
+          "x2": 0.689391,
+          "y2": 0.465792,
+          "label": "make",
+          "note": "这里用不定式说明任务，to 后接动词原形 make。",
+          "excerpt": "made",
+          "sourceBox": {
+            "x": 0.606127,
+            "y": 0.448119,
+            "x2": 0.689391,
+            "y2": 0.464082
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.633243,
+            "y": 0.440707,
+            "x2": 0.662275,
+            "y2": 0.449829
+          }
         },
         {
           "id": "demo-05-1",
           "kind": "underline",
-          "x": 0.54937,
-          "y": 0.700684,
-          "x2": 0.711078,
-          "y2": 0.700456,
+          "x": 0.348318,
+          "y": 0.512543,
+          "x2": 0.417191,
+          "y2": 0.512543,
+          "label": "pieces",
+          "note": "把托盘剪成了多片，下句也写了 each one，应使用复数。",
+          "excerpt": "piece",
+          "sourceBox": {
+            "x": 0.348318,
+            "y": 0.494869,
+            "x2": 0.417191,
+            "y2": 0.510832
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.36098,
+            "y": 0.487457,
+            "x2": 0.404529,
+            "y2": 0.496579
+          }
+        },
+        {
+          "id": "demo-05-2",
+          "kind": "underline",
+          "x": 0.68065,
+          "y": 0.512543,
+          "x2": 0.788732,
+          "y2": 0.512543,
+          "label": "drew",
+          "note": "draw 是不规则动词，叙述当时画叶子的动作要用 drew。",
+          "excerpt": "drawed",
+          "sourceBox": {
+            "x": 0.68065,
+            "y": 0.494869,
+            "x2": 0.788732,
+            "y2": 0.510832
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.720175,
+            "y": 0.487457,
+            "x2": 0.749207,
+            "y2": 0.496579
+          }
+        },
+        {
+          "id": "demo-05-3",
+          "kind": "underline",
+          "x": 0.270969,
+          "y": 0.535918,
+          "x2": 0.366484,
+          "y2": 0.535918,
+          "label": "writing",
+          "note": "instead of 中 of 是介词，后接动名词。",
+          "excerpt": "write",
+          "sourceBox": {
+            "x": 0.270969,
+            "y": 0.518244,
+            "x2": 0.366484,
+            "y2": 0.534208
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.293323,
+            "y": 0.510832,
+            "x2": 0.34413,
+            "y2": 0.519954
+          }
+        },
+        {
+          "id": "demo-05-4",
+          "kind": "circle",
+          "x": 0.24395,
+          "y": 0.540479,
+          "x2": 0.756936,
+          "y2": 0.559293,
           "label": "",
-          "note": "前后对照清楚，推进情节。",
-          "excerpt": "This time"
+          "note": "间接问句用陈述语序，写成 whether the green tomato was an apple。",
+          "excerpt": "whether was the green tomato",
+          "sourceBox": {
+            "x": 0.24637,
+            "y": 0.541619,
+            "x2": 0.754516,
+            "y2": 0.557583
+          }
+        },
+        {
+          "id": "demo-05-5",
+          "kind": "underline",
+          "x": 0.338804,
+          "y": 0.582668,
+          "x2": 0.458575,
+          "y2": 0.582668,
+          "label": "laughing",
+          "note": "忍不住笑用 couldn't help laughing。",
+          "excerpt": "laughed",
+          "sourceBox": {
+            "x": 0.338804,
+            "y": 0.564994,
+            "x2": 0.458575,
+            "y2": 0.580958
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.369657,
+            "y": 0.557583,
+            "x2": 0.427722,
+            "y2": 0.566705
+          }
+        },
+        {
+          "id": "demo-05-6",
+          "kind": "underline",
+          "x": 0.783149,
+          "y": 0.582668,
+          "x2": 0.920824,
+          "y2": 0.582668,
+          "label": "serious",
+          "note": "这里作 was 的表语，形容男孩神情认真，用形容词。",
+          "excerpt": "seriously",
+          "sourceBox": {
+            "x": 0.783149,
+            "y": 0.564994,
+            "x2": 0.920824,
+            "y2": 0.580958
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.826584,
+            "y": 0.557583,
+            "x2": 0.87739,
+            "y2": 0.566705
+          }
+        },
+        {
+          "id": "demo-05-7",
+          "kind": "strike",
+          "x": 0.776876,
+          "y": 0.59065,
+          "x2": 0.814514,
+          "y2": 0.603763,
+          "label": "",
+          "note": "let somebody do something，删掉 draw 前的 to。",
+          "excerpt": "to",
+          "sourceBox": {
+            "x": 0.776876,
+            "y": 0.588369,
+            "x2": 0.814514,
+            "y2": 0.604333
+          }
+        },
+        {
+          "id": "demo-05-8",
+          "kind": "caret",
+          "x": 0.861752,
+          "y": 0.626568,
+          "x2": 0.861752,
+          "y2": 0.626568,
+          "label": "to",
+          "note": "答应回来用 promise to come back。",
+          "excerpt": "promised",
+          "sourceBox": {
+            "x": 0.711703,
+            "y": 0.611745,
+            "x2": 0.856913,
+            "y2": 0.627708
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.854494,
+            "y": 0.604333,
+            "x2": 0.86901,
+            "y2": 0.613455
+          }
+        },
+        {
+          "id": "demo-05-9",
+          "kind": "underline",
+          "x": 0.691112,
+          "y": 0.724059,
+          "x2": 0.771243,
+          "y2": 0.724059,
+          "label": "was",
+          "note": "主语是 Each，谓语用单数，不能被 them 带偏。",
+          "excerpt": "were",
+          "sourceBox": {
+            "x": 0.691112,
+            "y": 0.706385,
+            "x2": 0.771243,
+            "y2": 0.722349
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.72029,
+            "y": 0.698974,
+            "x2": 0.742064,
+            "y2": 0.708096
+          }
+        },
+        {
+          "id": "demo-05-10",
+          "kind": "underline",
+          "x": 0.33962,
+          "y": 0.77081,
+          "x2": 0.401566,
+          "y2": 0.77081,
+          "label": "seen",
+          "note": "在 had 后面用 see 的过去分词 seen。",
+          "excerpt": "saw",
+          "sourceBox": {
+            "x": 0.33962,
+            "y": 0.753136,
+            "x2": 0.401566,
+            "y2": 0.769099
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.356077,
+            "y": 0.745724,
+            "x2": 0.385109,
+            "y2": 0.754846
+          }
+        },
+        {
+          "id": "demo-05-11",
+          "kind": "underline",
+          "x": 0.549762,
+          "y": 0.81756,
+          "x2": 0.61902,
+          "y2": 0.81756,
+          "label": "giving",
+          "note": "thank somebody for doing something，介词 for 后接动名词。",
+          "excerpt": "give",
+          "sourceBox": {
+            "x": 0.549762,
+            "y": 0.799886,
+            "x2": 0.61902,
+            "y2": 0.815849
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.562617,
+            "y": 0.792474,
+            "x2": 0.606165,
+            "y2": 0.801596
+          }
+        },
+        {
+          "id": "demo-05-12",
+          "kind": "underline",
+          "x": 0.407381,
+          "y": 0.887685,
+          "x2": 0.492097,
+          "y2": 0.887685,
+          "label": "counted",
+          "note": "could have 后接过去分词。",
+          "excerpt": "count",
+          "sourceBox": {
+            "x": 0.407381,
+            "y": 0.870011,
+            "x2": 0.492097,
+            "y2": 0.885975
+          },
+          "labelLocation": {
+            "side": "above",
+            "fontSize": 8,
+            "x": 0.424336,
+            "y": 0.8626,
+            "x2": 0.475142,
+            "y2": 0.871722
+          }
+        },
+        {
+          "id": "demo-05-13",
+          "kind": "note",
+          "x": 0.076613,
+          "y": 0.936146,
+          "x2": 0.879032,
+          "y2": 0.960091,
+          "label": "What did the numbers miss?",
+          "note": "蜗牛也能数。可以写清楚数字无法记录的是伙伴留意到的细节。",
+          "excerpt": "never have",
+          "sourceBox": {
+            "x": 0.212997,
+            "y": 0.870011,
+            "x2": 0.389436,
+            "y2": 0.885975
+          }
         }
       ],
-      "transcript": "On Friday, the rain finally stopped. The rain had washed all the ink\noff the labels. My job was to made signs that\nwould still be useful when the path got wet. I\ncut small rectangles from a broken seed tray\nand drew a picture of each plant. Before I\nfinished, a younger student asked me whether\nan unripe tomato was a kind of apple.\n\nWhen I came back on Monday, the small things looked different. This time the same\nstudent stopped to show someone else his\ngreen tomato. He did not remember the name\nof the plant, but he compared the leaf with\nour picture and found the right bed. I laughed\nbecause it was the first time anyone had used\none of my labels. On the way home I bought a\npencil for the notebook.",
+      "transcript": "On Friday, the rain finally stopped. The rain had washed all the ink\noff the labels. My job was to made signs that\nwould last longer. I picked up a broken tray and\ncut it into small piece. On each one I drawed a leaf\ninstead of write the name. A younger student\nasked me whether was the green tomato an apple.\nI couldn't help laughed. Then I saw how seriously\nhe was. I gave him a pencil and let him to draw\na little tomato beside my leaf. He promised\ncome back and check it after the weekend.\n\nWhen I came back on Monday, the small things looked different. New signs stood\nbeside the beans. Each of them were a little\ndifferent. The boy had asked his friends to draw\nwhat they had saw. One picture showed the holes\nin the soil. Another showed a snail asleep under\na leaf. I thanked him for give me a new idea.\nNext to my six, I drew the snail. For the first\ntime, there was something in my notebook that\nI could never have count.",
       "points": [
         8,
         4,
-        6,
+        4,
         2
       ],
       "reasons": [
-        "修标签这一行动与雨后情境相关。",
-        "第二段通过再次辨认完成对照。",
-        "was to made 中需用动词原形。",
-        "未熟番茄这一细节自然。"
+        "标签、六片叶子和洞都接上了原文。可以先交代花园里也有番茄。",
+        "男孩画第一个标牌，引出同伴周末补画，因果清楚。",
+        "有多处动词形式问题，也要留意 each 作主语时的单复数。",
+        "图画替代文字的情节有新意，末句对比还可更准确。"
       ]
     }
   ]

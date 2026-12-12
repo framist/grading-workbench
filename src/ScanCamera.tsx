@@ -3,11 +3,19 @@ import { scanDocument, type CornerPoints } from 'scanic';
 import { t } from './i18n';
 import { snapshot } from './photoPages';
 
-export function ScanCamera({ onImage }: { onImage: (image: HTMLCanvasElement) => void }) {
+// This 1920 × 2560 close-up has no visible paper edges. Start with the whole
+// sheet instead of letting the detector outline only the handwritten answer.
+const shadowCorners: CornerPoints = {
+  topLeft: { x: 12, y: 63 }, topRight: { x: 1868, y: 2 },
+  bottomLeft: { x: 40, y: 2530 }, bottomRight: { x: 1903, y: 2521 },
+};
+
+export function ScanCamera({ onImage }: { onImage: (image: HTMLCanvasElement, corners?: CornerPoints) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [frame, setFrame] = useState({ width: 0, height: 0 });
   const [outline, setOutline] = useState<CornerPoints | null>(null);
+  const [cameraUnavailable, setCameraUnavailable] = useState(false);
   const [message, setMessage] = useState('');
   const [loadingFile, setLoadingFile] = useState(false);
   const active = useRef(false);
@@ -42,7 +50,7 @@ export function ScanCamera({ onImage }: { onImage: (image: HTMLCanvasElement) =>
     async function start() {
       const token = ++generation;
       try {
-        setMessage('');
+        setCameraUnavailable(false);
         const media = await navigator.mediaDevices.getUserMedia({ video: {
           facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 },
         }, audio: false });
@@ -54,7 +62,7 @@ export function ScanCamera({ onImage }: { onImage: (image: HTMLCanvasElement) =>
       } catch {
         if (token === generation) {
           stop();
-          setMessage(t('摄像头不可用。可从相册选图，或检查浏览器的相机权限。', 'Camera unavailable. Choose a photo or check camera permission.'));
+          setCameraUnavailable(true);
         }
       }
     }
@@ -67,39 +75,49 @@ export function ScanCamera({ onImage }: { onImage: (image: HTMLCanvasElement) =>
     return () => { active.current = false; document.removeEventListener('visibilitychange', visibility); stop(); };
   }, []);
 
-  async function pick(file: File) {
-    const url = URL.createObjectURL(file);
+  async function pick(source: File | string, initialCorners?: CornerPoints) {
+    const sample = typeof source === 'string';
+    const url = sample ? import.meta.env.BASE_URL + 'demo/' + source : URL.createObjectURL(source);
+    setMessage('');
     setLoadingFile(true);
     try {
       const img = new Image();
       img.src = url;
       await img.decode();
-      if (active.current) onImage(snapshot(img));
+      if (active.current) onImage(snapshot(img), initialCorners);
     } catch {
-      if (active.current) setMessage(t('无法读取这张照片，请选择浏览器支持的图片。', 'Cannot read this photo. Choose an image your browser supports.'));
+      if (active.current) setMessage(sample
+        ? t('样例照片加载失败，请重试或从相册选图。', 'Could not load the sample. Try again or choose your own photo.')
+        : t('无法读取这张照片，请选择浏览器支持的图片。', 'Cannot read this photo. Choose an image your browser supports.'));
     } finally {
-      URL.revokeObjectURL(url);
+      if (!sample) URL.revokeObjectURL(url);
       if (active.current) setLoadingFile(false);
     }
   }
   const corners = outline && [outline.topLeft, outline.topRight, outline.bottomRight, outline.bottomLeft];
   return <section className="scan-camera">
-    <div className="scan-view" style={{ width: `min(100%, ${48 * (frame.width / frame.height || 1.3)}dvh)` }}>
+    <div className="scan-view" hidden={cameraUnavailable} style={{ width: `min(100%, ${48 * (frame.width / frame.height || 1.3)}dvh)` }}>
       <video ref={videoRef} autoPlay muted playsInline aria-label={t('实时取景', 'Live camera')}
         onResize={e => setFrame({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}/>
       {corners && frame.width > 0 && <svg aria-hidden="true" viewBox={`0 0 ${frame.width} ${frame.height}`}>
         <polygon points={corners.map(p => p.x + ',' + p.y).join(' ')} vectorEffect="non-scaling-stroke"/>
       </svg>}
     </div>
-    {message && <p role="status">{message}</p>}
+    {cameraUnavailable && <p role="status">{t('摄像头不可用。可从相册选图，或检查浏览器的相机权限。', 'Camera unavailable. Choose a photo or check camera permission.')}</p>}
+    {message && <p role="alert">{message}</p>}
     <div className="scan-actions">
-      <button type="button" className="primary" disabled={!frame.width || loadingFile} onClick={() => {
+      {!cameraUnavailable && <button type="button" className="primary" disabled={!frame.width || loadingFile} onClick={() => {
         try { onImage(snapshot(videoRef.current!)); } catch { setMessage(t('取景未就绪，请再拍一次。', 'Camera is not ready. Try again.')); }
-      }}>{t('拍摄', 'Take photo')}</button>
-      <button type="button" className="outline" disabled={loadingFile} onClick={() => input.current?.click()}>{t('从相册选图', 'Choose a photo')}</button>
+      }}>{t('拍摄', 'Take photo')}</button>}
+      <button type="button" className={cameraUnavailable ? 'primary' : 'outline'} disabled={loadingFile} onClick={() => input.current?.click()}>{t('从相册选图', 'Choose a photo')}</button>
       <input ref={input} type="file" hidden accept="image/*" aria-label={t('选择试卷照片', 'Choose paper photo')}
         onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void pick(file); }}/>
     </div>
+    <div className="scan-actions scan-examples" role="group" aria-label={t('用未校正的样例照片试试', 'Try an uncorrected sample photo')}>
+      <button type="button" className="tiny" disabled={loadingFile} onClick={() => void pick('case-a-source.jpg', shadowCorners)}>{t('样例 1 · 阴影', 'Sample 1 · Shadow')}</button>
+      <button type="button" className="tiny" disabled={loadingFile} onClick={() => void pick('case-b-source.jpg')}>{t('样例 2 · 斜拍', 'Sample 2 · Tilt')}</button>
+    </div>
+    {loadingFile && <p className="scan-page-number" role="status">{t('正在加载照片…', 'Loading photo…')}</p>}
   </section>;
 }
 

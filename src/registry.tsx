@@ -1,7 +1,7 @@
 import { t } from './i18n';
 import { useState } from 'react';
 import { BookOpen, Check, ChevronRight, FileImage, FileStack, FolderOpen, RotateCcw, Trash2, Upload } from 'lucide-react';
-import { builtins, builtinDisplay, EARLY } from './catalog';
+import { archivedSample, builtins, builtinDisplay, EARLY } from './catalog';
 import { sourceTitle } from './model.ts';
 import type { BatchSummary } from './store';
 
@@ -34,11 +34,15 @@ export function Directory({ current, batches, busy, onOpen, onImport, onManage }
       // Keep the disclosure usable when the browser blocks persistent storage.
     }
   }
-  const uploads = batches.map((batch) => ({
-    key: batch.id,
-    title: batch.title ?? sourceTitle(batch.fileName),
-    detail: t(`${batch.count} 页`, `${batch.count} ${batch.count === 1 ? 'page' : 'pages'}`) + ' · ' + (batch.title ? batch.fileName : t('本机 PDF', 'local PDF')),
-  }));
+  const uploads = batches.map((batch) => {
+    const archive = archivedSample(batch.key);
+    const source = archive ? t('本机副本', 'local copy') : batch.title ? batch.fileName : t('本机 PDF', 'local PDF');
+    return {
+      key: batch.key,
+      title: archive?.title ?? batch.title ?? sourceTitle(batch.fileName),
+      detail: t(`${batch.count} 页`, `${batch.count} ${batch.count === 1 ? 'page' : 'pages'}`) + ' · ' + source,
+    };
+  });
   const groups = [
     { label: t('示例作业', 'Examples'), items: builtins.map(builtinDisplay), fixed: true },
     { label: t('本机作业', 'Saved locally'), items: uploads, fixed: false },
@@ -95,7 +99,7 @@ export function Directory({ current, batches, busy, onOpen, onImport, onManage }
                           {fixed ? (
                             <>
                               <small className="catalog-detail">{item.detail}</small>
-                              <small className="catalog-short-detail">{item.key === EARLY ? item.detail : t('5 页 · 免费体验', '5 pages · sample results')}</small>
+                              <small className="catalog-short-detail">{item.key === EARLY ? t('2 页 · 免费试批', '2 pages · Free') : t('5 页 · 免费体验', '5 pages · Free')}</small>
                             </>
                           ) : <small>{item.detail}</small>}
                         </span>

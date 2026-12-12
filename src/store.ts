@@ -3,7 +3,7 @@ import type { Batch, Run, Usage, VisualReview } from './types';
 import type { ReasoningEffort, ServiceSpeed } from './responses';
 import { attachRunReceipt, attachVisualReview, retainRunReceipts } from './reviewQueue';
 import type { Source } from './catalog';
-import { SYNTHETIC, builtin } from './catalog';
+import { archivedSample, builtin, practiceKeyForHash } from './catalog';
 
 let connection: Promise<IDBDatabase> | undefined;
 const stores = ['batches', 'sources', 'settings'];
@@ -48,21 +48,28 @@ function database() {
           const c = cursor.result;
           if (!c) return;
           const batch = c.value as Batch;
-          if (batch.kind === 'demo' && c.key !== SYNTHETIC) {
+          if (batch.kind === 'demo' && c.key === batch.id) {
             const old = c.primaryKey;
+            const key = practiceKeyForHash(batch.id);
             const blob = sources.get(old);
             blob.onsuccess = () => {
               if (!blob.result) {
                 tx.abort();
                 return;
               }
-              sources.add(blob.result, SYNTHETIC);
+              sources.add(blob.result, key);
               sources.delete(old);
-              batches.add(batch, SYNTHETIC);
+              batches.add(batch, key);
               batches.delete(old);
               const active = settings.get('active');
               active.onsuccess = () => {
-                if (active.result === old) settings.put(SYNTHETIC, 'active');
+                if (active.result === old) settings.put(key, 'active');
+              };
+              const position = settings.get('page:' + old);
+              position.onsuccess = () => {
+                if (position.result === undefined) return;
+                settings.put(position.result, 'page:' + key);
+                settings.delete('page:' + old);
               };
             };
           }
@@ -130,24 +137,25 @@ export async function getSource(key: string): Promise<Source | null> {
 }
 export interface BatchSummary {
   title?: string;
-  id: string;
+  key: string;
   fileName: string;
   count: number;
 }
 export async function listBatches() {
   const req = (await database()).transaction('batches').objectStore('batches').openCursor();
   return new Promise<BatchSummary[]>((resolve, reject) => {
-    const uploads: BatchSummary[] = [];
+    const saved: BatchSummary[] = [];
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
       const cursor = req.result;
       if (!cursor) {
-        resolve(uploads);
+        resolve(saved);
         return;
       }
       const b = cursor.value as Batch;
-      if (b.kind === 'upload')
-        uploads.push({ id: b.id, title: b.displayTitle, fileName: b.fileName, count: b.pages.length });
+      const key = String(cursor.key);
+      if (b.kind === 'upload' || archivedSample(key))
+        saved.push({ key, title: b.displayTitle, fileName: b.fileName, count: b.pages.length });
       cursor.continue();
     };
   });
@@ -170,11 +178,25 @@ export async function openOrCreate(key: string, batch: Batch, blob: Blob, expect
       batches.add(value, key);
       tx.objectStore('sources').add(blob, key);
     }
-    tx.objectStore('settings').put(key, 'active');
+    const settings = tx.objectStore('settings');
+    settings.put(key, 'active');
+    settings.delete('resume');
   };
   await end;
   if (removed) throw new Error(t('作业已在其他标签页删除或重置，请重新选择。', 'This assignment was deleted or reset in another tab. Select it again.'));
   return value;
+}
+export async function rememberWelcome(key: string) {
+  const tx = (await database()).transaction('settings', 'readwrite');
+  const done = complete(tx), settings = tx.objectStore('settings');
+  const active = settings.get('active');
+  active.onsuccess = () => {
+    // A different tab may already have opened another assignment.
+    if (active.result !== key) return;
+    settings.delete('active');
+    settings.put(key, 'resume');
+  };
+  await done;
 }
 export async function save(key: string, before: Batch, next: Batch, resetPage = false) {
   const tx = (await database()).transaction(
@@ -235,6 +257,10 @@ async function remove(key: string, before: Batch) {
     active.onsuccess = () => {
       if (active.result === key) settings.delete('active');
     };
+    const resume = settings.get('resume');
+    resume.onsuccess = () => {
+      if (resume.result === key) settings.delete('resume');
+    };
   };
   await end;
   if (conflict) throw new Error(t('这份作业已有新进度，请刷新后重试。', 'Another tab saved new progress. Refresh and try again.'));
@@ -256,8 +282,8 @@ export async function rememberPage(key: string, instance: string | undefined, pa
   };
   await end;
 }
-export function deleteUpload(key: string, batch: Batch) {
-  if (builtin(key) || batch.kind !== 'upload') throw new Error(t('内置来源不能删除。', 'Built-in sources cannot be deleted.'));
+export function deleteLocal(key: string, batch: Batch) {
+  if (builtin(key) || (batch.kind !== 'upload' && !archivedSample(key))) throw new Error(t('内置来源不能删除。', 'Built-in sources cannot be deleted.'));
   return remove(key, batch);
 }
 export function restoreRuns(batch: Batch): Batch {

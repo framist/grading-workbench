@@ -14,7 +14,7 @@ export async function verifyDeskThemes({ browser, root, output, verifyDeskContra
   page.on('request', request => { if (request.method() === 'POST') posts.push(request.url()); });
   try {
     await page.goto(root);
-    await button('先试批一份').click();
+    await button(/^试批样卷/).click();
     await page.locator('.paper[data-ready=true]').waitFor();
     await button('设置').click();
     await page.getByRole('group', { name: '页面配色' }).waitFor();

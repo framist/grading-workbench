@@ -1,0 +1,252 @@
+{
+  "version": 1,
+  "sha256": "862b7330c836dee4827d8e72ea11521e7286cab0e2a063a501669604e018caf1",
+  "pages": [
+    {
+      "sourceIndex": 0,
+      "reference": "样卷 01",
+      "time": "",
+      "score": 19,
+      "scoreSpot": {
+        "x": 0.831,
+        "y": 0.048
+      },
+      "marks": [
+        {
+          "id": "demo-01-0",
+          "kind": "underline",
+          "x": 0.377122,
+          "y": 0.489168,
+          "x2": 0.479623,
+          "y2": 0.48894,
+          "label": "taught",
+          "note": "过去叙述，teaches/teach 均不合适，应写 taught。",
+          "excerpt": "teach"
+        },
+        {
+          "id": "demo-01-1",
+          "kind": "circle",
+          "x": 0.657506,
+          "y": 0.520525,
+          "x2": 0.810591,
+          "y2": 0.536488,
+          "label": "",
+          "note": "改成 them，明确指代复数 roots。",
+          "excerpt": "it every"
+        },
+        {
+          "id": "demo-01-2",
+          "kind": "note",
+          "x": 0.084677,
+          "y": 0.940707,
+          "x2": 0.846774,
+          "y2": 0.957811,
+          "label": "Good ending!",
+          "note": "结尾自然回应最初的观察。",
+          "excerpt": "question"
+        }
+      ],
+      "transcript": "On Friday, the rain finally stopped. I had packed new seeds, but I\nset them aside and looked at the bean plant.\nThe work there teach me something I had\nnever read in a textbook. The roots had not\ndried out because we watered it every\nafternoon, even when the soil was wet. I\nasked another volunteer to dig a narrow\nchannel across the path. A little stream\nfound its way out.\n\nWhen I came back on Monday, the small things looked different. The bean plant had\nlifted one new leaf. I wrote down the\nnumber, then left room for a different kind\nof note. My partner had also drawn a map of\nwhere the puddle began. I kept both records\ntogether. It was not just a lesson about\nseeds. A small mistake can become a useful\nquestion if we are ready to ask.",
+      "points": [
+        8,
+        4,
+        5,
+        2
+      ],
+      "reasons": [
+        "排水行动接续暴雨与管理员的提醒。",
+        "第一段解决积水，第二段由记录转入感悟。",
+        "teach 的时态和 it 的指代需要复核。",
+        "useful question 扣回观察这一中心。"
+      ]
+    },
+    {
+      "sourceIndex": 1,
+      "reference": "样卷 02",
+      "time": "",
+      "score": 17,
+      "scoreSpot": {
+        "x": 0.831,
+        "y": 0.048
+      },
+      "marks": [
+        {
+          "id": "demo-02-0",
+          "kind": "strike",
+          "x": 0.701242,
+          "y": 0.433295,
+          "x2": 0.830014,
+          "y2": 0.431585,
+          "label": "",
+          "note": "decided to grow；不定式后面使用动词原形。",
+          "excerpt": "growing"
+        },
+        {
+          "id": "demo-02-1",
+          "kind": "underline",
+          "x": 0.319842,
+          "y": 0.489168,
+          "x2": 0.402212,
+          "y2": 0.48894,
+          "label": "brought",
+          "note": "叙事时态是过去时，bring 改为 brought。",
+          "excerpt": "bring"
+        }
+      ],
+      "transcript": "On Friday, the rain finally stopped. Our group decided to growing\ntomatoes on a raised bed where the soil stayed\ndry. Everyone bring a bottle to water them. I kept\na notebook so I could find out how tall the plants\nwere. Then a younger student saw a flower on a\nstem and asked whether it would be ready by\nMonday. I told him I did not know.\n\nWhen I came back on Monday, the small things looked different. He had left three\npaper labels in a tray near the gate. On one he had\nwritten the date. On another he had drawn our\nflower. I wanted to throw away the third because\nit was blank, but he asked if he could save it for\nthe first tomato. I went inside and found a clean\npencil. Now we could keep the record together.",
+      "points": [
+        7,
+        4,
+        4,
+        2
+      ],
+      "reasons": [
+        "用番茄和记录承接了原文，排水细节稍弱。",
+        "第二段前后连贯，结尾能收回记录。",
+        "两处动词形式影响准确性。",
+        "花和标签是具体细节。"
+      ]
+    },
+    {
+      "sourceIndex": 2,
+      "reference": "样卷 03",
+      "time": "",
+      "score": 22,
+      "scoreSpot": {
+        "x": 0.831,
+        "y": 0.048
+      },
+      "marks": [
+        {
+          "id": "demo-03-0",
+          "kind": "underline",
+          "x": 0.750639,
+          "y": 0.724059,
+          "x2": 0.859513,
+          "y2": 0.723831,
+          "label": "",
+          "note": "动作结果清楚，可保留。",
+          "excerpt": "puddle"
+        },
+        {
+          "id": "demo-03-1",
+          "kind": "note",
+          "x": 0.084677,
+          "y": 0.940707,
+          "x2": 0.846774,
+          "y2": 0.957811,
+          "label": "Nice detail here.",
+          "note": "观察、示意图和后来调整形成呼应。",
+          "excerpt": "sketch"
+        }
+      ],
+      "transcript": "On Friday, the rain finally stopped. My first idea was to carry the\nwhole wooden bed somewhere higher. A\nvolunteer helped me measure the boards, but\nthe wet wood was too heavy for both of us. We\nplaced two flat stones next to the bed instead.\nSoon a beetle crossed them as if we had built a\nbridge just for it. I sketched the stones before\nI went home.\n\nWhen I came back on Monday, the small things looked different. There were\nfootprints on the stones and no new puddle\nbeside the bed. Someone had moved one stone\ncloser to the gate so it was easier to reach. I\nadded that change to my sketch. I had thought\nplanning meant making other people follow a\ndrawing. Now I saw that a drawing could grow\nin the same way a garden did.",
+      "points": [
+        9,
+        5,
+        6,
+        2
+      ],
+      "reasons": [
+        "木床、积水与观察相互照应。",
+        "时间顺序紧凑，结尾转变有铺垫。",
+        "此合成稿不预置核心语法错误。",
+        "石板与脚印提供了具体画面。"
+      ]
+    },
+    {
+      "sourceIndex": 3,
+      "reference": "样卷 04",
+      "time": "",
+      "score": 18,
+      "scoreSpot": {
+        "x": 0.831,
+        "y": 0.048
+      },
+      "marks": [
+        {
+          "id": "demo-04-0",
+          "kind": "circle",
+          "x": 0.268772,
+          "y": 0.450399,
+          "x2": 0.341436,
+          "y2": 0.466363,
+          "label": "",
+          "note": "时间为过去，改成 felt。",
+          "excerpt": "feel"
+        },
+        {
+          "id": "demo-04-1",
+          "kind": "underline",
+          "x": 0.550297,
+          "y": 0.840935,
+          "x2": 0.641525,
+          "y2": 0.840707,
+          "label": "",
+          "note": "收束加入志愿工作这一线索。",
+          "excerpt": "again"
+        }
+      ],
+      "transcript": "On Friday, the rain finally stopped. The only job left was to sweep\nthe path. I feel nervous when another volunteer\noffered to help. We moved the wet leaves to an\nempty crate. She told me the leaves would turn\ninto compost and showed me where to leave a\nspace for air. The crate looked just like a box of\nrubbish, so I did not know whether I believed\nher.\n\nWhen I came back on Monday, the small things looked different. A piece of cardboard\non the crate explained what we were making.\nUnder the sign, I saw a note asking someone to\ncheck whether the middle felt warm. It was my\nturn to try. I put on a glove and reached in. I\nhad never thought a pile of wet leaves could be\nwarm. I decided to sign up again.",
+      "points": [
+        8,
+        4,
+        4,
+        2
+      ],
+      "reasons": [
+        "扫湿叶及时接续雨后情节。",
+        "用纸箱和暖意引出决定，衔接正常。",
+        "I feel 与前后过去叙述不一致。",
+        "结尾朴素有效，动机可再展开。"
+      ]
+    },
+    {
+      "sourceIndex": 4,
+      "reference": "样卷 05",
+      "time": "",
+      "score": 20,
+      "scoreSpot": {
+        "x": 0.831,
+        "y": 0.048
+      },
+      "marks": [
+        {
+          "id": "demo-05-0",
+          "kind": "strike",
+          "x": 0.61899,
+          "y": 0.45667,
+          "x2": 0.715076,
+          "y2": 0.45496,
+          "label": "",
+          "note": "was to make，注意不定式。",
+          "excerpt": "made"
+        },
+        {
+          "id": "demo-05-1",
+          "kind": "underline",
+          "x": 0.54937,
+          "y": 0.700684,
+          "x2": 0.711078,
+          "y2": 0.700456,
+          "label": "",
+          "note": "前后对照清楚，推进情节。",
+          "excerpt": "This time"
+        }
+      ],
+      "transcript": "On Friday, the rain finally stopped. The rain had washed all the ink\noff the labels. My job was to made signs that\nwould still be useful when the path got wet. I\ncut small rectangles from a broken seed tray\nand drew a picture of each plant. Before I\nfinished, a younger student asked me whether\nan unripe tomato was a kind of apple.\n\nWhen I came back on Monday, the small things looked different. This time the same\nstudent stopped to show someone else his\ngreen tomato. He did not remember the name\nof the plant, but he compared the leaf with\nour picture and found the right bed. I laughed\nbecause it was the first time anyone had used\none of my labels. On the way home I bought a\npencil for the notebook.",
+      "points": [
+        8,
+        4,
+        6,
+        2
+      ],
+      "reasons": [
+        "修标签这一行动与雨后情境相关。",
+        "第二段通过再次辨认完成对照。",
+        "was to made 中需用动词原形。",
+        "未熟番茄这一细节自然。"
+      ]
+    }
+  ]
+}

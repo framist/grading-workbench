@@ -45,7 +45,9 @@ export async function verifyDragTouch({browser,origin,root,output}) {
       const read=req=>new Promise((ok,fail)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>fail(req.error);});
       const db=await read(indexedDB.open('essay-grader-v1'));
       try {
-        const batch=await read(db.transaction('batches').objectStore('batches').get('builtin:synthetic'));
+        const active=await read(db.transaction('settings').objectStore('settings').get('active'));
+        const batch=await read(db.transaction('batches').objectStore('batches').get(active));
+        if (batch.kind !== 'demo') throw new Error('Expected the practice assignment');
         return batch.pages.slice(0,2).map(({angle,revision,marks})=>({angle,revision,marks}));
       } finally {db.close();}
     });

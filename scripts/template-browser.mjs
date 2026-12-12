@@ -6,6 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { PDFDocument, PDFDict, PDFName } from 'pdf-lib';
 import {practiceScoreField, canvasScoreInk, pdfScoreInk, assertFitsScoreField} from './score-pixels.mjs';
+import {practiceWords} from './label-pixels.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const field = (page, name) => page.getByLabel(name, { exact: true });
@@ -59,7 +60,7 @@ function gradeResult(context) {
       id: row.id, points: row.weight - 1, reason: 'Mock evidence from this page.',
     })),
     corrections: [{ source: 'student', line: 1, quote: 'bring', substitution: 'brought', edit:'replace', context:'Everyone bring a bottle', gapX:null, reason: 'Past narrative tense.',
-      certain: true, left: .318, top: .469, right: .402, bottom: .494 }],
+      certain: true, ...practiceWords.bring }],
     uncertainties: [],
   };
 }
@@ -528,8 +529,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     await button(page, '查看样卷的批阅要求').click();
     await page.getByText('样卷要求', {exact: true}).first().waitFor();
     await close(page);
-    await page.locator('.catalog-open').filter({hasText:'实卷案例'}).click();
-    await button(page, '查看实卷的批阅要求').click();
+    await page.locator('.catalog-open').filter({hasText:'手写作文'}).click();
+    await button(page, '查看批阅要求').click();
     await page.getByText('样卷要求', {exact:true}).first().waitFor();
     await close(page);
     assert.deepEqual(transport.audit, []);
@@ -593,7 +594,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
     review.corrections.push({
       source:'student', line:1, quote:'water', substitution:'irrigate', edit:'optional',
       context:'to water them', gapX:null, reason:'可选词汇润色，原用词正确。',
-      certain:true, left:.65, top:.469, right:.73, bottom:.494,
+      certain:true, ...practiceWords.water,
     });
     let pending = transport.expect({format: gradeFormat, model, image: approvedAnswer, setup:confirmed, result:review});
     await gradeSend.click({trial:true});
@@ -835,7 +836,7 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       const library = p.locator('.desk-library');
       await noOverflow(p);
       if (width === 390) await p.screenshot({path: resolve(output, 'batch-directory-390.png')});
-      for (const name of ['试批样卷','实卷案例']) {
+      for (const name of ['试批样卷','手写作文']) {
         assert.equal(await library.locator('.catalog-open').filter({hasText:name}).isVisible(), true);
       }
       // Reach settings with a keyboard and inspect an export on touch without connecting or paying.
@@ -849,8 +850,8 @@ export async function verifyTemplateFlow({browser, origin, root, output}) {
       await button(library, '导出作业').tap();
       assert.equal(await button(p,'下载 PDF').isEnabled(), false);
       await close(p);
-      await library.locator('.catalog-open').filter({hasText:'实卷案例'}).tap();
-      await activeBatch(p, '实卷案例');
+      await library.locator('.catalog-open').filter({hasText:'手写作文'}).tap();
+      await activeBatch(p, '手写作文');
       await p.locator('main[data-screen="paper"] .paper').waitFor();
       await switchScreen(p,'我的作业');
       await library.locator('.catalog-open').filter({hasText:'试批样卷'}).tap();

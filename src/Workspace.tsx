@@ -643,7 +643,7 @@ function MarkCard({
   onDelete: () => void;
   disabled: boolean;
 }) {
-  const modelCorrection = m.labelLocation !== undefined || !!m.sourceBox;
+  const modelCorrection = m.labelLocation !== undefined || (!!m.sourceBox && m.kind !== 'note');
   const hint = modelCorrection ? correctionPlacementHint(m, placement, selected) : '';
   const labelTitle = m.kind === 'comment' ? t('卷面总评', 'Page comment') : modelCorrection ? t('改词文字', 'Correction text') : t('卷面显示的文字', 'Text on paper');
   return (

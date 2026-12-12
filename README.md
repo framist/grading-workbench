@@ -11,15 +11,19 @@
 - [手机版 · 45 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/mobile.mp4) · 用手机拍下作业，核对卷面批注。
 - [电脑版 · 1 分 20 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/desktop.mp4) · 看红笔如何与原卷分离、叠合，再了解如何核对和导出。
 
-在开始页点「新手帮助」，或打开「设置」，就能在默认展开的「帮助与关于」里看到「新手视频」。手机上从底部「作业」进入设置。
+在欢迎页点「新手帮助」，或打开「设置」，就能在默认展开的「帮助与关于」里看到「新手视频」。手机上从底部「作业」进入设置。
 
-[![开始页，可导入 PDF、拍照或试批样卷](docs/images/workbench-start.webp)](docs/images/workbench-start.webp)
+[![欢迎页，可导入 PDF、拍照或免费试批手写作文](docs/images/workbench-start.webp)](docs/images/workbench-start.webp)
 
 ## 第一次试批
 
-点「先试批一份」，打开五页英语续写样卷。点「查看样卷的批阅要求」，核对后选「确认批阅要求」和「载入样例建议」。样卷建议已备好，无需登录或付费。
+在欢迎页点「免费试批」查看两页手写作文，下方的「试批样卷」提供五页合成卷。核对题目和评分标准后，点「确认批阅要求」和「载入样例建议」。两种体验都无需登录或付费，载入时不会把卷面发给模型。
 
-[![左侧查看进度，中间对照样卷和红笔预览，右侧选择要采用的建议](docs/images/workbench-review.webp)](docs/images/workbench-review.webp)
+在工作台左上角点「批阅台」下的「欢迎页」即可返回。手机上先点底部「作业」。回到欢迎页后点「继续批阅」，就能接着批上次那一页。
+
+手写作文的建议由 OpenAI 提前生成，已对照原稿校准批注位置。原卷没有附评分细则，示例采用练习用的 25 分制。你可以查看转写和分项理由，选择采用、修改或退回建议。
+
+[![左侧查看进度，中间对照手写作文和红笔预览，右侧选择要采用的建议](docs/images/workbench-review.webp)](docs/images/workbench-review.webp)
 
 ## 批完全班作业
 
@@ -78,7 +82,7 @@
 
 预览、选页和刷新都在本机进行。教师主动发送后，Api Key 模式由浏览器直连 OpenAI，站点额度模式由同源服务将材料转交 OpenAI 计数并起草或批阅。生成请求使用 `store: false`，两种模式均不会自动重试。整页遮挡作用于发送副本，包括复核时发出的批注图。站点服务只保留核账用的编号、用量和金额。模型回包和教师采用的内容分开记录。[OpenAI 数据控制](https://platform.openai.com/docs/guides/your-data)
 
-五页合成演示由项目脚本生成，题文、作答和笔迹均为虚构。另有一张此前公开、已遮盖身份的实卷照片，保留 3∶4 比例，原纸尺寸、原始满分与细则待核。[合成样卷生成脚本](scripts/demo.py) · [打开实卷案例](https://framist.github.io/grading-workbench/?batch=early)
+五页合成样卷使用虚构的题文和作答，模拟学生笔迹、涂改和常见错误。两页手写作文已校正透视和光照，原纸尺寸未知。在「拍照批阅」中可选「样例 1 · 阴影」或「样例 2 · 斜拍」体验校正。通过拍照流程导入的页面会另存为自己的作业。 [合成样卷生成脚本](scripts/demo.py) · [试批手写作文](https://framist.github.io/grading-workbench/?batch=early)
 
 </details>
 

@@ -72,14 +72,14 @@ export interface TemplatePanelProps {
 
 type DraftOrigin = 'teacher' | 'fixed' | 'manual' | 'model';
 
-function storedDraft(batch: Batch): TemplateDraft | null {
+function storedDraft(batch: Batch, hasFixture: boolean): TemplateDraft | null {
   const { setup } = batch;
   const initialPhoto =
     batch.kind === 'photo' && setup.task.title === '早期英语作文' && !setup.task.prompt;
   const hasContent =
     setup.confirmed ||
     setup.revision > 0 ||
-    (batch.kind !== 'demo' && !initialPhoto && Boolean(setup.task.prompt || setup.task.title));
+    (!hasFixture && !initialPhoto && Boolean(setup.task.prompt || setup.task.title));
   if (!hasContent) return null;
   return {
     title: setup.task.title,
@@ -116,8 +116,8 @@ function TemplateEditor({
   onGenerate,
 }: TemplatePanelProps) {
   const [scoring, setScoring] = useState(batch.setup.scoringEnabled !== false);
-  const [existing] = useState(() => storedDraft(batch));
-  const [fixed] = useState(() => fixedTemplateDraft(batch.kind));
+  const [existing] = useState(() => storedDraft(batch, !!doc.fixture));
+  const [fixed] = useState(() => fixedTemplateDraft(batch.kind, !!doc.fixture));
   const [draft, setDraft] = useState<TemplateDraft>(
     () =>
       existing ??
@@ -365,6 +365,8 @@ function TemplateEditor({
 
       {batch.setup.confirmed && <p className="tpl-caption">{t('更改题目或批阅要求后，每页都需要重新确认。','Changing the task or grading instructions requires confirming every page again.')}</p>}
       <p className="tpl-caption">
+        {scoring && origin === 'fixed' && batch.kind === 'photo' && doc.fixture &&
+          t('原卷未附评分细则。预设建议按练习用 25 分细则生成。', 'The papers include no rubric. The preset suggestions use a 25-point practice rubric.')}
         {!scoring && t('导出时隐藏分数。', 'Scores are hidden in exports.')}
         {batch.setup.confirmed && scoring !== (batch.setup.scoringEnabled !== false) &&
           t(' 更改评分模式后，各页需重新确认。', ' Changing the scoring mode requires confirming each page again.')}

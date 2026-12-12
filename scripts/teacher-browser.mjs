@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { checkToolStrip, switchScreen } from './desk-layout.mjs';
+import practice from '../public/demo/results.json' with { type: 'json' };
 
 async function checkFit(page, width) {
   const overflow = await page.evaluate(() => {
@@ -31,13 +32,15 @@ async function verifyLongSuggestionList(browser, root) {
       const response = await route.fetch();
       const sample = await response.json();
       const marks = sample.pages[0].marks;
-      sample.pages[0].marks = Array.from({ length: 21 }, (_, i) => ({
+      // Keep the last suggestion near the bottom of the paper as the sample grows.
+      const length = Math.ceil(21 / marks.length) * marks.length;
+      sample.pages[0].marks = Array.from({ length }, (_, i) => ({
         ...marks[i % marks.length], id: 'long-list-' + i,
       }));
       await route.fulfill({ response, json: sample });
     });
     await page.goto(root);
-    await button('先试批一份').click();
+    await button(/^试批样卷/).click();
     await button('查看样卷的批阅要求').click();
     await button('确认批阅要求').click();
     await button('载入样例建议').click();
@@ -66,8 +69,11 @@ async function verifyLongSuggestionList(browser, root) {
 }
 
 async function checkSampleMarkIcons(rows) {
-  const icons = await rows.evaluateAll(buttons => buttons.map((button, i) => {
-    const kind = ['underline', 'circle', 'note'][i];
+  const kinds = practice.pages[0].marks.map(mark => mark.kind);
+  assert.ok(['underline', 'circle', 'note'].every(kind => kinds.includes(kind)));
+  assert.equal(await rows.count(), kinds.length);
+  const icons = await rows.evaluateAll((buttons, expected) => buttons.map((button, i) => {
+    const kind = expected[i];
     const icon = button.querySelector('svg.mark-icon');
     const tool = document.querySelector(`#paper-tools [data-tool="${kind}"] svg`);
     const divider = getComputedStyle(button.parentElement);
@@ -77,8 +83,7 @@ async function checkSampleMarkIcons(rows) {
       strokes: [getComputedStyle(icon).stroke, getComputedStyle(tool).stroke],
       rowRule: [divider.borderTopStyle, divider.borderBottomStyle].includes('dashed'),
     };
-  }));
-  assert.equal(icons.length, 3);
+  }), kinds);
   for (const icon of icons) {
     assert.ok(icon.matchesTool && icon.beforeCaption && icon.rowRule, JSON.stringify(icon));
     assert.deepEqual(icon.strokes, ['rgb(171, 50, 59)', 'rgb(171, 50, 59)']);
@@ -110,21 +115,28 @@ export async function verifyTeacherWorkflow({ browser, root, output }) {
       await button('导入作业').waitFor();
       await button('拍照批阅').waitFor();
       await capture('welcome');
+      assert.equal((await page.locator('.start-real strong').innerText()).trim(), '免费试批');
       if (width === 320 || width === 1024) {
         await button('设置').click();
         await page.getByLabel('网站语言').selectOption('en');
         await page.keyboard.press('Escape');
         await capture('welcome-en');
-        await button('Try an example').click();
+        await button(/^Sample assignment/).click();
         await page.locator('.paper[data-ready=true]').waitFor();
         if (mobile) await button('My assignments').click();
         await capture('library-en');
+        await button('Back to welcome page').click();
+        await button(/^Resume.*Sample assignment.*Page 1/).waitFor();
+        await capture('resume-en');
+        await button(/^Resume.*Sample assignment.*Page 1/).click();
+        await page.locator('.paper[data-ready=true]').waitFor();
+        if (mobile) await button('My assignments').click();
         await page.locator('.desk-connection').click();
         await page.getByLabel('Website language').selectOption('zh');
         await page.keyboard.press('Escape');
         if (mobile) await switchScreen(page,'卷面');
       } else {
-        await button('先试批一份').click();
+        await button(/^试批样卷/).click();
       }
       await page.locator('.paper[data-ready=true]').waitFor();
       await checkDeskScroll(page);
@@ -231,7 +243,7 @@ export async function verifyApprovalConflict({ browser, root, output }) {
   try {
     const older = await context.newPage();
     await older.goto(root);
-    await button(older, '先试批一份').click();
+    await button(older, /^试批样卷/).click();
     await button(older, '查看样卷的批阅要求').click();
     await button(older, '确认批阅要求').click();
     await button(older, '我自己批').click();
@@ -248,6 +260,7 @@ export async function verifyApprovalConflict({ browser, root, output }) {
     assert.equal(await older.locator('progress').getAttribute('value'), '0');
     assert.equal(await older.locator('#teacher-score').inputValue(), '17');
     assert.equal(await button(older, '确认并批下一页').isDisabled(), true);
+    assert.equal(await button(older, '返回欢迎页').isDisabled(), true);
     await older.screenshot({path:resolve(output,'approval-conflict.png')});
     await older.reload();
     assert.equal(await older.locator('#teacher-score').inputValue(),'19');

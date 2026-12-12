@@ -174,7 +174,7 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
       dispatchBlocked = error;
       executor.halt(error.message);
     }) : null;
-    if (pages ? !online : initial.batch.kind !== 'demo') return;
+    if (pages ? !online : !initial.doc.fixture) return;
     templates.cancel();
     const { batch, doc } = initial;
     // Bind the selected pages and their masks at the time the teacher starts the run.

@@ -91,7 +91,7 @@ try {
   });
 
   await page.goto(site.href, { waitUntil: 'domcontentloaded' });
-  await button('先试批一份').click();
+  await page.locator('.start-example').click();
   await activeBatch(page, '试批样卷');
   await paperReady();
   assert.equal(await page.locator('.sheet-index').innerText(), '01 / 05');

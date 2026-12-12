@@ -1,5 +1,5 @@
 import {activateByKeyboard,activeBatch,checkToolStrip,inspectDesk,switchScreen} from './desk-layout.mjs';
-import {verifyAssistant,verifyMigration} from './v2-browser.mjs';
+import {verifyAssistant,verifyFreePapers,verifyMigration} from './v2-browser.mjs';
 import {verifyBatchAdoption,verifyConcurrentQueue,verifyStreamQueue} from './queue-browser.mjs';
 import {verifyBlockerHints} from './blockers-browser.mjs';
 import {verifyProofreadingTools} from './proofreading-browser.mjs';
@@ -8,6 +8,7 @@ import {verifyRangeGestures} from './range-browser.mjs';
 import {verifyMotion} from './motion-browser.mjs';
 import {verifySiteSettings} from './settings-browser.mjs';
 import {verifyTemplateFlow,verifyFeedbackFlow} from './template-browser.mjs';
+import practice from '../public/demo/results.json' with { type: 'json' };
 
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -106,7 +107,7 @@ async function verifyMobilePdf(browser, root) {
       });
       await page.goto(root);
       if (source === 'sample') {
-        await page.getByRole('button', {name:'先试批一份'}).tap();
+        await page.getByRole('button', {name:/^试批样卷/}).tap();
       } else {
         const chooser = page.waitForEvent('filechooser');
         await page.getByRole('button', {name:'导入作业', exact:true}).tap();
@@ -286,7 +287,7 @@ async function verifyAppearance(browser,root) {
     },icon),'The tab icon needs visible detail at 16 and 32 pixels');
     await page.goto(legacy);
     await page.waitForURL(new URL('?batch=early',root).href);
-    await activeBatch(page,'实卷案例');
+    await activeBatch(page,'手写作文');
     await verifyTitleGlyphs(page);
     await page.setViewportSize({width:1440,height:960});
     await verifyTitleGlyphs(page);
@@ -339,9 +340,16 @@ async function verifyDesk(browser, root) {
   assert.equal(await page.getByRole('button',{name:'预设结果与原卷'}).count(),0);
   const archive=await browser.newPage();
   await listen(archive);await archive.goto(root+'demo/early-cases.html');
-  await activeBatch(archive,'实卷案例');
+  await activeBatch(archive,'手写作文');
   await archive.locator('.paper[data-ready="true"]').waitFor();
-  assert.equal(await archive.locator('.sheet-index').innerText(),'01 / 01');
+  assert.equal(await archive.locator('.sheet-index').innerText(),'01 / 02');
+  await archive.getByRole('button', {name:'下一页',exact:true}).click();
+  await archive.locator('.sheet-index').filter({hasText:'02 / 02'}).waitFor();
+  await archive.locator('.paper[data-ready="true"]').waitFor();
+  await archive.getByText('已保存到本机',{exact:true}).waitFor();
+  await archive.reload();
+  await activeBatch(archive,'手写作文');
+  assert.equal(await archive.locator('.sheet-index').innerText(),'02 / 02');
   assert.deepEqual(await archive.getByRole('navigation',{name:'作业操作'}).getByRole('button').allTextContents(),['题目与批阅要求','导出作业']);
   await archive.close();
   assert.equal(await score.inputValue(),'');
@@ -354,7 +362,10 @@ async function verifyDesk(browser, root) {
   for(let i=1;i<=5;i++){
     await select(i);await btn('载入样例建议').click();
     await page.getByRole('checkbox',{name:'采用分数',exact:true}).check();await page.getByLabel(/在样卷的分数格/).check();
-    const marks=page.locator('.annotation-option input');for(let j=0;j<await marks.count();j++)await marks.nth(j).check();
+    const marks=page.locator('.annotation-option input');
+    const expected=practice.pages[i-1].marks.length;
+    assert.equal(await marks.count(),expected);
+    for(let j=0;j<expected;j++)await marks.nth(j).check();
     await btn('采用所选建议').click();
   }
   await select(1);assert.equal(await score.inputValue(),'19');
@@ -389,12 +400,15 @@ async function verifyDesk(browser, root) {
   await page.getByRole('button',{name:'关闭提示'}).click();
 
   // Draw a separate mark using actual browser pointer gestures.
+  const underlines=page.getByRole('button',{name:'编辑下划线批注'});
+  const originalCount=practice.pages[0].marks.filter(mark=>mark.kind==='underline').length;
+  assert.equal(await underlines.count(),originalCount);
   await page.getByRole('button',{name:'下划线',exact:true}).click();
   const paper=await page.locator('.paper').boundingBox();
   await page.mouse.move(paper.x+paper.width*.35,paper.y+paper.height*.47);
   await page.mouse.down();await page.mouse.move(paper.x+paper.width*.57,paper.y+paper.height*.47,{steps:7});await page.mouse.up();
-  await page.getByRole('button',{name:'编辑下划线批注'}).last().waitFor();
-  assert.equal(await page.getByRole('button',{name:'编辑下划线批注'}).count(),2);
+  await underlines.nth(originalCount).waitFor();
+  assert.equal(await underlines.count(),originalCount+1);
   await confirm();
   for(let i=2;i<=5;i++){await select(i);await confirm();}
   await exporter.click();
@@ -521,7 +535,7 @@ async function verifyDirectoryDisclosure(browser, root) {
       assert.equal(await toggle.getAttribute('aria-label'), expanded ? '收起示例作业' : '展开示例作业');
       assert.equal(await toggle.getAttribute('aria-controls'), await list.getAttribute('id'));
       assert.equal(await list.isVisible(), expanded);
-      assert.equal(await group.getByRole('button', {name:/试批样卷|实卷案例/}).count() > 0, expanded);
+      assert.equal(await group.getByRole('button', {name:/试批样卷|手写作文/}).count() > 0, expanded);
       assert.equal(await directory.getByRole('region', {name:'本机作业'}).isVisible(), true);
       assert.equal(await directory.getByRole('button', {name:'导入作业'}).isEnabled(), true);
     }
@@ -529,6 +543,7 @@ async function verifyDirectoryDisclosure(browser, root) {
     await activeBatch(page, '试批样卷');
     if (mobile) await switchScreen(page, '我的作业');
     await assertDisclosure(true);
+    assert.deepEqual(await list.locator('.catalog-open strong').allTextContents(), ['手写作文', '试批样卷']);
     if (mobile) {
       const bounds = await toggle.boundingBox();
       assert.ok(bounds.height >= 44 && bounds.width >= 44);
@@ -549,12 +564,12 @@ async function verifyDirectoryDisclosure(browser, root) {
     await assertDisclosure(false);
     await toggle.press('Space');
     await assertDisclosure(true);
-    await list.getByRole('button', {name:/实卷案例/}).click();
-    await activeBatch(page, '实卷案例');
+    await list.getByRole('button', {name:/手写作文/}).click();
+    await activeBatch(page, '手写作文');
     if (mobile) await switchScreen(page, '我的作业');
     await toggle.click();
     await assertDisclosure(false);
-    assert.equal(await page.locator('.sheet-index').textContent(), '01 / 01');
+    assert.equal(await page.locator('.sheet-index').textContent(), '01 / 02');
     const pdf = await PDFDocument.create();
     pdf.addPage([300,400]);
     await page.locator('input[type=file]').setInputFiles({
@@ -566,6 +581,21 @@ async function verifyDirectoryDisclosure(browser, root) {
     assert.equal(await directory.getByRole('button', {name:/示例上传.*本机 PDF/}).isVisible(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({path:resolve(output, mobile ? 'folded-builtins-320.png' : 'folded-builtins-desktop.png')});
+    const home = page.getByRole('button', {name:'返回欢迎页'});
+    if (mobile) await home.tap();
+    else await activateByKeyboard(page, home);
+    const resume = page.getByRole('button', {name:/^继续批阅.*示例上传.*第 1 页/});
+    await resume.waitFor();
+    await page.reload();
+    await resume.waitFor();
+    assert.equal(await page.locator('.start-list button').count(), 1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (mobile) await resume.tap();
+    else await activateByKeyboard(page, resume);
+    await activeBatch(page, '示例上传');
+    await page.locator('.paper[data-ready=true]').waitFor();
+    if (mobile) await switchScreen(page, '我的作业');
+    await assertDisclosure(false);
     await page.close();
   }
 }
@@ -587,6 +617,7 @@ try {
     motion: () => verifyMotion({browser,origin,root}),
     desk: () => verifyDesk(browser,root),
     directory: () => verifyDirectoryDisclosure(browser,root),
+    'real-samples': () => verifyFreePapers({browser,origin,root,output}),
     grading: () => verifyAssistant({browser,origin,root,output}),
     labels: async () => (await import('./label-location-browser.mjs')).verifyLabelLocations({browser,origin,root,output}),
     drag: async () => (await import('./drag-browser.mjs')).verifyDrag({browser,origin,root,output}),

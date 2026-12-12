@@ -28,7 +28,7 @@ import { readCorrectionFontRange, saveCorrectionFontRange } from './correctionFo
 import { readProofLayout, writeProofLayout } from './proofLayout';
 import { readReviewRounds, writeReviewRounds } from './reviewRounds';
 import { MobileDeskNav } from './MobileDeskNav';
-import { builtin, builtinDisplay } from './catalog';
+import { archivedSample, builtin, builtinDisplay } from './catalog';
 import { useDesk } from './useDesk';
 import { useAssistant } from './useAssistant';
 import { ConnectionPanel, ReviewRequestPanel } from './ApiPanels';
@@ -93,7 +93,9 @@ function App() {
     p = batch?.pages[index];
   const builtIn = session && builtin(session.key);
   const photoSource = batch?.kind === 'photo' || !!doc?.cameraScan;
-  const displayName = builtIn ? builtinDisplay(builtIn).title : batch?.displayTitle ?? sourceTitle(batch?.fileName ?? '');
+  const archive = session && archivedSample(session.key);
+  const displayName = builtIn ? builtinDisplay(builtIn).title : archive?.title ?? batch?.displayTitle ?? sourceTitle(batch?.fileName ?? '');
+  const sourceName = builtIn || archive ? displayName : batch?.fileName ?? '';
   const [modal, setModal] = useState<Dialog>(null),
     [afterSetup, setAfterSetup] = useState(false),
     [afterConnect, setAfterConnect] = useState<'grade' | 'template' | null>(null);
@@ -320,9 +322,10 @@ function App() {
   const showSuggestions = !!batch?.setup.confirmed && (reviewMode === 'suggestions' ||
     reviewMode === 'auto' && workflow?.state === 'suggestions');
   const choosing = workflow?.state === 'start' || workflow?.state === 'problem' || workflow?.state === 'working';
-  const sample = batch?.kind === 'demo';
-  const setupLabel = sample ? t('查看样卷的批阅要求','Check the sample task')
-    : builtIn ? t('查看实卷的批阅要求', 'Check the writing sample’s instructions')
+  const sample = !!doc?.fixture;
+  const realSample = sample && batch?.kind === 'photo';
+  const setupLabel = batch?.kind === 'demo' ? t('查看样卷的批阅要求','Check the sample task')
+    : builtIn ? t('查看批阅要求', 'Check instructions for both papers')
     : t('填写题目与批阅要求','Set grading instructions');
   const aiLabel = t('请 AI 先批', 'Grade with AI');
   function loadSample() {
@@ -411,13 +414,13 @@ function App() {
       const manifest = exportManifest(b, current.doc.id, current.doc.infos, mode);
       if (b.pages.some((page) => gateMessage(b, page))) throw new Error(t('请先完成每页的人工复核。', 'Complete the teacher review for every page before exporting.'));
       const suffix = mode === 'red' ? t('红色套印', 'ink-overlay') : t('带批注', 'annotated');
-      download(await buildPDF(current.doc.pdf, manifest), `${sourceTitle(b.fileName)}-${suffix}.pdf`);
+      download(await buildPDF(current.doc.pdf, manifest), `${sourceTitle(sourceName)}-${suffix}.pdf`);
       notify(t('PDF 已生成，可在下载列表查看。', 'PDF ready. See your downloads.'));
     });
   }
   return (
     <>
-      {!session && !busy && <StartPage batches={desk.batches} onOpen={desk.select}
+      {!session && !busy && <StartPage batches={desk.batches} resume={desk.resume} onOpen={desk.select}
         onPDF={() => file.current?.click()} onScan={() => setModal('scan')}
         onSettings={() => setModal('site-settings')} />}
       {session && <DeskFrame busy={!!busy} screen={screen} resizable>
@@ -425,6 +428,13 @@ function App() {
           current={session.key}
           batches={desk.batches}
           busy={!!busy || confirming}
+          onHome={() => {
+            if (ai.progress) {
+              notify(t('正在批阅，请等待完成或先停止批阅，再返回欢迎页。', 'Wait for grading to finish or stop grading before returning to the welcome page.'));
+              return;
+            }
+            desk.goHome();
+          }}
           onOpen={(key) => {
             desk.select(key);
             if (key === session.key) setScreen('paper');
@@ -469,10 +479,10 @@ function App() {
               <header className="stage-head batch-heading">
                 <div className="stage-title">
                   <ScanLine size={18} />
-                  <h2 title={batch.fileName}>{displayName}</h2>
+                  <h2 title={sourceName}>{displayName}</h2>
                   <span className="sheet-size">
-                    {photoSource
-                      ? t('照片原始比例', 'Original photo proportions')
+                    {realSample ? t('已校正扫描件', 'Corrected scan')
+                      : photoSource ? t('照片原始比例', 'Original photo proportions')
                       : `${millimetres(displaySize(p).width)} × ${millimetres(displaySize(p).height)} mm`}
                     {displayAngle(p) !== 0 && ` · ${displayAngle(p)}°`}
                   </span>
@@ -619,7 +629,8 @@ function App() {
                 {queuePanel}
                 {workflow?.state === 'setup' && <div className="workflow-next">
                   <h3>{t('先看看这次作业的要求', 'Start with the assignment')}</h3>
-                  <p>{sample ? t('题目和评分标准已备好。确认后就可以免费试批。','The prompt and rubric are ready. Confirm them to try a free sample.')
+                  <p>{realSample ? t('确认要求后，可免费载入预先生成的 AI 建议，无需登录。','Confirm the task to load pre-generated AI suggestions for free, without signing in.')
+                    : sample ? t('题目和评分标准已备好。确认后就可以免费试批。','The prompt and rubric are ready. Confirm them to try a free sample.')
                     : t('同一份作业共用一个题目。可以打分，也可以只写批注。','Use one prompt for these pages. Give scores or just add comments.')}</p>
                   <button className="primary next-step" disabled={!interact} onClick={() => settings()}>{setupLabel}<ArrowRight size={16}/></button>
                 </div>}
@@ -729,12 +740,14 @@ function App() {
         dismiss={id => desk.setNotice(current => current?.id === id ? null : current)} />
       {modal === 'manage' && session && batch && (
         <Modal
-          name={builtin(session.key) ? t('重置样卷', 'Reset sample') : t('删除本机作业', 'Delete local assignment')}
+          name={builtIn ? t('重置样卷', 'Reset sample') : t('删除本机作业', 'Delete local assignment')}
           onClose={() => setModal(null)}
         >
           <p>
-            {t(`将清除「${builtIn ? displayName : batch.fileName}」在本浏览器的分数、批注和模型记录。`, `This clears the scores, annotations and model runs for “${builtIn ? displayName : batch.fileName}” in this browser.`)}
-            {builtin(session.key) ? t('重新打开时将从内置原稿开始。', 'Reopening the assignment starts from the built-in original.') : t('本机原文件保留。', 'The original file on your device will be kept.')}
+            {t(`将清除「${sourceName}」在本浏览器的分数、批注和模型记录。`, `This clears the scores, annotations and model runs for “${sourceName}” in this browser.`)}
+            {builtIn ? t('重新打开时将从内置原稿开始。', 'Reopening the assignment starts from the built-in original.')
+              : archive ? t('旧版原卷也将从本机删除，无法恢复。', 'The previous original will also be permanently removed from this browser.')
+              : t('本机原文件保留。', 'The original file on your device will be kept.')}
           </p>
           <footer className="assist-actions">
             <button autoFocus className="outline" onClick={() => setModal(null)}>
@@ -747,7 +760,7 @@ function App() {
                 desk.remove(session.key);
               }}
             >
-              {builtin(session.key) ? t('确认重置样卷', 'Reset sample') : t('确认删除作业', 'Delete assignment')}
+              {builtIn ? t('确认重置样卷', 'Reset sample') : t('确认删除作业', 'Delete assignment')}
             </button>
           </footer>
         </Modal>

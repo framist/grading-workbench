@@ -8,6 +8,7 @@ test-results/
 /.grading-data/
 *.pdf
 !public/demo/practice.pdf
+!public/demo/real.pdf
 
 public/assets/scanic-ml/
 public/pdfjs/

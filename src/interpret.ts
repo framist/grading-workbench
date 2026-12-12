@@ -156,6 +156,22 @@ function studentTranscript(transcript: string, prompt: string) {
   return { text: student.join('\n'), lines, removedPrint };
 }
 
+// Some transcripts preserve paragraph breaks while the model numbers only written
+// lines. Use that convention only if no verified entry relies on counting blanks.
+// Retain each original line number for the teacher and subsequent visual reviews.
+function correctionLines(lines: {number: number; text: string}[], entries: unknown[]) {
+  const written = lines.filter(line => line.text.trim());
+  if (written.length === lines.length) return lines;
+  for (const entry of entries) {
+    if (!object(entry) || entry.source !== 'student' || typeof entry.line !== 'number' ||
+        !Number.isInteger(entry.line) || !str(entry.quote, 140) || !entry.quote.trim()) continue;
+    const i = entry.line - 1;
+    if (lines[i] && lines[i] !== written[i] && locateQuote(lines[i].text, entry.quote, entry.context) >= 0)
+      return lines;
+  }
+  return written;
+}
+
 export function interpretReview(
   req: AssistanceRequest,
   value: unknown,
@@ -200,7 +216,8 @@ export function interpretReview(
   const addNote = (s: string) => {
     if (notes.length < 10 && s.trim() && !notes.includes(s)) notes.push(s.slice(0, 350));
   };
-  const { text, lines, removedPrint } = studentTranscript(v.transcript, req.setup.task.prompt);
+  const { text, lines: original, removedPrint } = studentTranscript(v.transcript, req.setup.task.prompt);
+  const lines = removedPrint ? original : correctionLines(original, v.corrections);
   if (removedPrint) addNote(displaySystemMessage('转写中与印刷题干相同的文字已略去，请人工复核评分依据。'));
   const readable = v.legible && /[\p{L}\p{N}]/u.test(text.replaceAll('[?]', ''));
   if (text.trim()) {
@@ -222,7 +239,9 @@ export function interpretReview(
       continue;
     }
     const { edit, quote, substitution, reason } = c;
-    const offset = line && str(quote, 140) && quote.trim() && quote === quote.trim()
+    const shifted = line && line !== original[index];
+    const offset = line && str(quote, 140) && quote.trim() && quote === quote.trim() &&
+        (!shifted || (str(c.context, 450) && c.context.trim() && uniqueOffset(text, c.context) >= 0))
       ? locateQuote(line.text, quote, c.context) : -1;
     if (c.source !== 'student' || !str(quote, 140) || !quote.trim() ||
         !line || offset < 0) {

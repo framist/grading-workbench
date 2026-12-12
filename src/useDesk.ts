@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { builtin, EARLY, freshBatch, prepare, readAsset, digest } from './catalog';
 import {
   type BatchSummary,
-  deleteUpload,
+  deleteLocal,
   getSetting,
   getSource,
   listBatches,
@@ -12,6 +12,7 @@ import {
   restoreRuns,
   save,
   rememberPage,
+  rememberWelcome,
 } from './store';
 import { checkStoredAssist, gateMessage, withAssist } from './assistance.ts';
 import { pageApproval, validateBinding } from './model.ts';
@@ -27,6 +28,7 @@ export function useDesk() {
     live = useRef<Session | null>(null);
   const [batches, setBatches] = useState<BatchSummary[]>([]),
     [index, setIndex] = useState(0);
+  const [resume, setResume] = useState<{key: string; page: number} | null>(null);
   const [busy, setBusy] = useState(t('正在打开上次的作业…', 'Restoring assignment…')),
     [pending, setPending] = useState(0),
     [blocked, setBlocked] = useState(false);
@@ -49,7 +51,7 @@ export function useDesk() {
       setSession(live.current);
       if (next.kind === 'upload' && current.batch.displayTitle !== next.displayTitle) {
         setBatches((items) =>
-          items.map((item) => (item.id === next.id ? { ...item, title: next.displayTitle } : item)),
+          items.map((item) => (item.key === current.key ? { ...item, title: next.displayTitle } : item)),
         );
       }
       setPending((n) => n + 1);
@@ -106,7 +108,6 @@ export function useDesk() {
       if (!blob) throw new Error(t('在这个浏览器里找不到这份作业，请重新导入。', 'This assignment is missing from this browser. Import it again.'));
       const data = await prepare(key, blob, file?.name ?? item?.title ?? '', stored?.batch);
       unowned = data.doc;
-      if (!item && key !== data.doc.id) throw new Error(t('上传文件与存储来源不匹配。', 'The uploaded file does not match the stored source.'));
       if (!alive.current) return;
       const saved = restoreRuns(withAssist(await openOrCreate(key, data.batch, blob, stored?.batch)));
       validateBinding(saved, data.doc.id, data.doc.infos);
@@ -117,6 +118,7 @@ export function useDesk() {
       const old = live.current;
       live.current = { key, batch: saved, doc: data.doc };
       unowned = undefined;
+      setResume(null);
       setSession(live.current);
       setIndex(
         typeof page === 'number' && Number.isInteger(page) && page >= 0 && page < saved.pages.length
@@ -155,6 +157,13 @@ export function useDesk() {
         linked = url.searchParams.get('batch') === 'early';
       const active = linked ? EARLY : await getSetting<string>('active');
       if (active) await open(active);
+      else {
+        const key = await getSetting<string>('resume');
+        if (key) {
+          const page = await getSetting<number>('page:' + key);
+          setResume({ key, page: (page ?? 0) + 1 });
+        }
+      }
       if (linked) {
         url.searchParams.delete('batch');
         history.replaceState(null, '', url);
@@ -168,6 +177,21 @@ export function useDesk() {
   }, []);
   function select(key: string) {
     if (key !== live.current?.key || failed.current) void operation(t('正在打开作业…', 'Opening assignment…'), () => open(key));
+  }
+  function goHome() {
+    const current = live.current;
+    if (!current || failed.current) return;
+    void operation(t('正在返回欢迎页…', 'Returning to the welcome page…'), async () => {
+      if (failed.current) return;
+      const list = await listBatches();
+      await rememberWelcome(current.key);
+      setBatches(list);
+      setResume({ key: current.key, page: index + 1 });
+      live.current = null;
+      setSession(null);
+      setIndex(0);
+      current.doc.dispose();
+    });
   }
   function upload(file: File) {
     return operation(t('正在读取 PDF…', 'Checking uploaded PDF…'), async () => {
@@ -200,7 +224,7 @@ export function useDesk() {
         setIndex(0);
         return;
       }
-      await deleteUpload(key, before);
+      await deleteLocal(key, before);
       current.doc.dispose();
       live.current = null;
       setSession(null);
@@ -210,6 +234,8 @@ export function useDesk() {
   }
   return {
     session,
+    resume,
+    goHome,
     index,
     batches,
     busy,

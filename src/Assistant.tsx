@@ -86,7 +86,10 @@ function PageSuggestions({
   const result =
     job?.status === 'ready' && batch.setup.revision === job.basis.contextRevision ? job.result : null;
   const online = !!result && result.provider !== 'offline-assistant-v1';
-  const source = online ? t("本轮 AI 建议", "AI suggestions for this run") : batch.kind === 'demo' ? t("样卷建议", "Preset demo suggestions") : t("扫描质量", "Scan quality");
+  const realSample = batch.kind === 'photo' && !!doc.fixture;
+  const source = online ? t("本轮 AI 建议", "AI suggestions for this run")
+    : realSample ? t('预设 AI 建议', 'Preset AI suggestions')
+    : doc.fixture ? t("样卷建议", "Preset demo suggestions") : t("扫描质量", "Scan quality");
   const decision = p.aid.decision?.contextRevision === batch.setup.revision ? p.aid.decision : null;
   const decidedThisRound = !!decision && (!job || decision.attemptId === job.basis.attemptId);
   const frozen = approved(p, batch);
@@ -148,7 +151,7 @@ function PageSuggestions({
   }
   const hasContent = !!(result?.grade || result?.transcript || result?.ink.length);
   const scanIssues = result?.scan.evidence.filter(e => !['纸面规格', '照片比例', '像素采样', '未触发质量警报', '方向仍由教师核对'].includes(e.title)) ?? [];
-  const notes = online ? result?.notes : result?.notes.filter((_, i) => !hasContent || i > 0);
+  const notes = online || realSample ? result?.notes : result?.notes.filter((_, i) => !hasContent || i > 0);
   return (
     <div className="suggestion-pane">
       <div className="assist-heading suggestions-page">
@@ -177,6 +180,9 @@ function PageSuggestions({
           {t("下页", "Next page")}
         </button>
       </div>
+      {realSample && !online && hasContent && <p className="assist-hint">
+        {t('AI 已提前批阅这篇作文。本次载入免费，不会发送卷面。','AI reviewed this paper in advance. Loading these suggestions is free and does not send the page.')}
+      </p>}
       {job?.error && (
         <p role="status" className="modal-warn">
           {displaySystemMessage(job.error)}
@@ -190,12 +196,12 @@ function PageSuggestions({
         </p>
       )}
       {frozen && <p className="assist-hint">{t("本页已确认。返回我的批阅后可重新打开。", "This page is confirmed. Return to your review to reopen it.")}</p>}
-      {!result && !frozen && !busy && !showDecision && batch.kind !== 'demo' && (
+      {!result && !frozen && !busy && !showDecision && !doc.fixture && (
         <p>
           {t("本页暂无 AI 建议。", "No AI suggestions for this page.")}
         </p>
       )}
-      {!frozen && !result && !showDecision && batch.kind === 'demo' && !(hasOnlineQueue && queue) && (
+      {!frozen && !result && !showDecision && doc.fixture && !(hasOnlineQueue && queue) && (
         <div className="assist-actions left">
           <button
             type="button"
@@ -233,7 +239,7 @@ function PageSuggestions({
           </div>
           <details className="score-breakdown">
             <summary>{t('查看评分依据', 'See scoring rationale')}</summary>
-            {online && <p>{result.grade.review}</p>}
+            {(online || realSample) && <p>{result.grade.review}</p>}
           <ul className="evidence-list rubric-evidence">
             {result.grade.breakdown.map((c) => {
               const item = batch.setup.rubric.find((r) => r.id === c.id);
@@ -280,7 +286,7 @@ function PageSuggestions({
                 checked={include.scoreSpot}
                 onChange={() => toggle('scoreSpot')}
               />
-              {online ? t('把分数标在建议位置', 'Use suggested score position')
+              {online || realSample ? t('把分数标在建议位置', 'Use suggested score position')
                 : t('在样卷的分数格里标分', 'Place the score in the sample score box')}
             </label>
           )}
@@ -345,6 +351,7 @@ function PageSuggestions({
       {result?.transcript && (
         <details className="assist-section">
           <summary>{t("学生作答文字", "Student response")} · {include.transcript ? t('已勾选','Selected') : t('未勾选','Not selected')}</summary>
+          {realSample && !online && <p className="assist-hint">{result.transcript.review}</p>}
           <label className="assist-check">
             <input
               type="checkbox"

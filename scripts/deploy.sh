@@ -65,5 +65,5 @@ while IFS= read -r -d '' path; do
   mime=$(curl "${curl_opts[@]}" --fail -o "$work/public-response" -w '%{content_type}' "$url")
   cmp "$work/public-response" "$path"
   if [[ $path == *.mjs && $mime != *javascript* ]]; then echo "Unexpected worker MIME: $mime" >&2; exit 1; fi
-done < <(printf '%s\0' index.html demo/practice.pdf demo/results.json; find assets -type f -print0)
+done < <(printf '%s\0' index.html; find assets demo -type f -print0)
 echo "Verified $site/ at $tag ($commit)"

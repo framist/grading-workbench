@@ -22,6 +22,7 @@ import type {
 import type { SourceBatch } from './model.ts';
 type ValidationRequest = Pick<AssistanceRequest, 'basis' | 'kind' | 'setup' | 'maxScore' | 'privacyMasks'>;
 import { validScoreSpot } from './scorePlacement.ts';
+import { REAL_SAMPLE_HASH } from './realSample.ts';
 import { approved, changePage, displayAngle, displaySize, FULL_PAGE, markOk, scoreOk, touchesPrivacyMask } from './model.ts';
 
 export const DEMO_TASK = {
@@ -496,6 +497,8 @@ const rubricById = (s: SetupInput): Record<string, Criterion> =>
   Object.fromEntries(s.rubric.map((x) => [x.id, x]));
 export function validateResult(result: AssistanceResult, request: ValidationRequest) {
   const remote = ['openai-sol-v1', 'openai-responses-v2'].includes(result?.provider);
+  const realSample = request.kind === 'photo' && request.basis.batchId === REAL_SAMPLE_HASH;
+  const modelReview = remote || realSample;
   need(
     result?.version === 1 &&
       (remote || result.provider === 'offline-assistant-v1') &&
@@ -503,7 +506,7 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
     displaySystemMessage('助手结果与任务、来源页或修订版本不符。'),
   );
   if (result.taskMatch !== undefined) {
-    need(remote && ['match', 'mismatch', 'uncertain'].includes(result.taskMatch)
+    need(modelReview && ['match', 'mismatch', 'uncertain'].includes(result.taskMatch)
       && validText(result.taskEvidence, 250), displaySystemMessage('任务匹配信息无效。'));
     if (result.taskMatch !== 'match') {
       need(result.grade === null && result.scoreSpot === null && result.transcript === null
@@ -544,7 +547,8 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
   );
   need(
     result.transcript === null ||
-      (((remote && (result.transcript?.origin === 'model-crop' || result.transcript?.origin === 'model-page')) ||
+      (((remote && result.transcript?.origin === 'model-crop') ||
+        (modelReview && result.transcript?.origin === 'model-page') ||
         (!remote && request.kind === 'demo' && result.transcript?.origin === 'synthetic-fixture')) &&
         validText(result.transcript.text, 8000) &&
         validText(result.transcript.review, 350)),
@@ -558,12 +562,12 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
         (e.mark.kind !== 'comment' || (result.taskMatch === 'match' && !!e.mark.label.trim() &&
           !touchesPrivacyMask(e.mark, request.privacyMasks))) &&
         (!e.mark.labelLocation || !touchesPrivacyMask(e.mark.labelLocation, request.privacyMasks))) &&
-      (remote || request.kind === 'demo' || !result.ink.length),
+      (modelReview || request.kind === 'demo' || !result.ink.length),
     displaySystemMessage('批注格式无效。'),
   );
   need(
     result.scoreSpot === null || (result.grade !== null &&
-      (remote ? result.taskMatch === 'match' && result.scoreSpot.scale !== undefined : request.kind === 'demo') &&
+      (modelReview ? result.taskMatch === 'match' && result.scoreSpot.scale !== undefined : request.kind === 'demo') &&
       validScoreSpot(result.scoreSpot, sc.height/sc.width, result.grade.score)),
     displaySystemMessage('建议的标分位置无效，请在卷面上重新选位置。'),
   );
@@ -571,7 +575,7 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
     const ids = rubricById(request.setup);
     const v = result.grade;
     need(
-      (remote || request.kind === 'demo') &&
+      (modelReview || request.kind === 'demo') &&
         scoreOk(v?.score, request.maxScore) &&
         validText(v.review, 350) &&
         Array.isArray(v.breakdown) &&

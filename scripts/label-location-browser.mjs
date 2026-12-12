@@ -4,7 +4,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {PDFDocument} from 'pdf-lib';
 import {batchData, configure, mockTransport, practicePages, upload} from './template-browser.mjs';
-import {assertLabelInk, assertSameLabelInk, canvasInkOverDark, canvasLabelInk, labelFixture, pdfLabelInk, verifyCenteredGlyph} from './label-pixels.mjs';
+import {assertLabelInk, assertSameLabelInk, canvasInkOverDark, canvasLabelInk, labelFixture, pdfLabelInk, practiceWords, verifyCenteredGlyph} from './label-pixels.mjs';
 
 const model = 'gpt-6.2-sol';
 const prompt = 'Continue A Place to Learn using the printed openings “On Friday, the rain finally stopped.” and “When I came back on Monday, the small things looked different.”';
@@ -12,7 +12,7 @@ const button = (page, name) => page.getByRole('button', {name, exact:true});
 const field = (page, name) => page.getByLabel(name, {exact:true});
 const saved = page => page.getByText('已保存到本机', {exact:true}).waitFor();
 // A synthetic privacy redaction covers the offered label rectangle, while leaving its source word visible.
-const labelMask = {left:.74,top:.66,right:.82,bottom:.68};
+const labelMask = {left:.80,top:.66,right:.86,bottom:.68};
 async function maskLabel(page,image) {
   const original=await image.getAttribute('src');
   await page.getByText('遮挡身份信息（可选）',{exact:true}).click();
@@ -182,7 +182,7 @@ export async function verifyLabelLocations({browser,origin,root,output}) {
       }
       const bring = {line:1,source:'student',certain:true,edit:'replace',gapX:null,quote:'bring',substitution:'brought',
         context:'Everyone bring a bottle',reason:'Match the surrounding narrative tense.',
-        left:.32,top:.465,right:.402,bottom:.489,labelLocation:labelFixture.above};
+        ...practiceWords.bring,labelLocation:labelFixture.above};
       const mixed=scenario==='mixed';
       const pending = transport.expect({
         format:'essay_feedback', model, layoutMode, image:await image.getAttribute('src'), result:{

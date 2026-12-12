@@ -3,23 +3,30 @@ import {createHash} from 'node:crypto';
 import {inflateSync} from 'node:zlib';
 import {PDFDict, PDFName} from 'pdf-lib';
 
-// Original 1240 × 1754 JPEG embedded in the published practice.pdf, page 2.
-const rect = (l,t,r,b) => ({left:l/1240,top:t/1754,right:r/1240,bottom:b/1754});
+// Measured on the 1860 × 2631 JPEG embedded in practice.pdf, page 2.
+const rect = (l,t,r,b) => ({left:l/1860,top:t/2631,right:r/1860,bottom:b/2631});
+export const practiceWords = {
+  bring: rect(589,1228,748,1297),
+  water: rect(1137,1241,1311,1285),
+  had: rect(1187,1787,1305,1839),
+  left: rect(1343,1789,1439,1839),
+  three: rect(1469,1792,1627,1839),
+};
 export const labelFixture = {
   transcript: 'He had left three\npaper labels in a tray near the gate.',
   context: 'He had left three', quote: 'three', substitution: '3',
   edit: 'optional', reason: '可选数字格式：three 和 3 表达同一数量。',
-  source: rect(925,1200,1034,1228),
+  source: practiceWords.three,
   // Center the model's single-digit correction inside the original handwritten word.
-  inline: {side:'inline', ...rect(932,1203,958,1225), fontSize:8},
+  inline: {side:'inline', ...rect(1495,1794,1534,1828), fontSize:8},
   // Both blank regions have zero original pixels darker than luminance 161.
   // The identical above region fits 8 and 14 pt. A full 18 pt digit extends beyond it.
-  above: {side:'above', ...rect(945,1168,992,1193), fontSize:8},
-  below: {side:'below', ...rect(933,1232,956,1247), fontSize:8},
-  'left-margin': {side:'left-margin', ...rect(32,1201,78,1224), fontSize:8},
-  'right-margin': {side:'right-margin', ...rect(1151,1201,1197,1224), fontSize:8},
-  // A valid destination crossing about 200 dark source pixels on the next line.
-  invalid: {side:'below', ...rect(939,1248,993,1265), fontSize:8},
+  above: {side:'above', ...rect(1512,1746,1583,1784), fontSize:8},
+  below: {side:'below', ...rect(1547,1852,1585,1880), fontSize:8},
+  'left-margin': {side:'left-margin', ...rect(48,1795,117,1830), fontSize:8},
+  'right-margin': {side:'right-margin', ...rect(1727,1795,1796,1830), fontSize:8},
+  // A valid destination crossing 283 dark source pixels on the next line.
+  invalid: {side:'below', ...rect(1478,1857,1512,1884), fontSize:8},
   fontSizes: {small:8,large:14,tooBig:18},
 };
 
@@ -39,8 +46,8 @@ function measure(offsets,width,height,region,values) {
   const sides=['inline','above','below','left-margin','right-margin'];
   // Allow the word underline and a close side tick. Text elsewhere, including in either
   // outer margin, is measured separately. The two selected lettering zones are disjoint.
-  const baseline = rect(922,1225,1038,1237);
-  const sideTick = rect(1034,1200,1047,1228);
+  const baseline = rect(1464,1832,1633,1850);
+  const sideTick = rect(1627,1792,1647,1839);
   const groups = {bounds:null,symbol:null,inline:null,above:null,below:null,'left-margin':null,'right-margin':null,elsewhere:null,lettering:null};
   const roi=regionBox(region), samples=Buffer.alloc(offsets.length*8);
   let total=0;

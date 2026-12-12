@@ -1,5 +1,8 @@
 .desk-brand { display: flex; align-items: center; gap: 8px; font: 700 24px/1.25 var(--serif); letter-spacing: .04em; }
 .desk-brand img { flex: none; }
+button.desk-brand { padding: 0; border: none; background: none; text-align: left; min-height: 44px; }
+.desk-brand small { display: flex; align-items: center; gap: 4px; color: var(--accent); font: 500 12px/1.5 var(--ui-font); letter-spacing: 0; }
+.desk-brand:is(:hover, :focus-visible) small { text-decoration: underline; text-underline-offset: 3px; }
 .desk-identity, .directory header, .catalog-open, .catalog-item, .catalog-disclosure { display: flex; align-items: center; }
 .desk-library > :not(.rail) { flex-shrink: 0; }
 :lang(en) .desk-identity .desk-brand { font: 700 15px/1.2 var(--ui-font); letter-spacing: 0; }

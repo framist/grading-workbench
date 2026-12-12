@@ -161,8 +161,9 @@ export interface Fixture {
   time: string;
   marks: Mark[];
   score: number;
-  scoreSpot: Point;
+  scoreSpot: ScoreSpot | null;
   transcript: string;
+  ai?: { model: string; summary: string; taskEvidence: string; notes: string[] };
   points: number[];
   reasons: string[];
 }

@@ -590,6 +590,22 @@ test('separated and interleaved print are withheld, with only the student suffix
   }
 });
 
+test('paragraph separators may be unnumbered but every shifted quote still needs unambiguous evidence', () => {
+  const transcript = 'My story.\n \nEveryone bring a book.\nI went home.';
+  const afterBreak = {...input.corrections[0],line:2};
+  const review = (corrections, text=transcript) => interpretReview(req,{...input,transcript:text,corrections});
+  const shifted = review([afterBreak]);
+  assert.equal(shifted.transcript.text, transcript);
+  assert.match(shifted.ink[0].mark.id, /^ai-3-/);
+  assert.match(shifted.ink[0].reason, /第 3 行/);
+  assert.deepEqual(review([{...afterBreak,line:3}]).ink, shifted.ink);
+  assert.deepEqual(review([afterBreak], 'Everyone bring a book.\n\nEveryone bring a book.').ink, []);
+  assert.deepEqual(review([afterBreak], 'My story.\nI went home.\nEveryone bring a book.').ink, []);
+  assert.deepEqual(review([afterBreak], 'Describe an experience.\n\nEveryone bring a book.').ink, []);
+  const literal = {...afterBreak,line:4,quote:'went',context:'I went home.',substitution:'go'};
+  assert.deepEqual(review([afterBreak,literal]).ink.map(i=>i.mark.excerpt), ['went']);
+});
+
 test('positions are measured in whole-page coordinates; masked, ungrounded and doubtful marks stay off paper', () => {
   const correction = input.corrections[0];
   const low = { ...correction,left:.05,top:.91,right:.11,bottom:.94 };

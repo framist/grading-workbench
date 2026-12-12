@@ -3,36 +3,56 @@ import { PDFDocument } from 'pdf-lib';
 import { assistedNew, checkStoredAssist, withAssist } from './assistance.ts';
 import { newBatch, validateBinding } from './model.ts';
 import { inspectPDF } from './pdf.ts';
+import { REAL_SAMPLE_HASH } from './realSample.ts';
 import type { Batch, DocumentView, Fixture } from './types';
 
-export const SYNTHETIC = 'builtin:synthetic';
-export const EARLY = 'builtin:early';
+// A different original needs its own working copy, including the saved page and ink.
+export const SYNTHETIC = 'builtin:synthetic:v2';
+export const EARLY = 'builtin:early:v2';
+const legacyPracticeKey = 'builtin:synthetic';
 export const builtins = [
   {
+    key: EARLY,
+    kind: 'photo',
+    title: '手写作文',
+    detail: '2 页 · 免费试批',
+    asset: 'real.pdf',
+    hash: REAL_SAMPLE_HASH,
+  },
+  {
     key: SYNTHETIC,
+    kind: 'demo',
     title: '试批样卷',
     detail: '5 页 · 原卷、预设批注与套印',
     asset: 'practice.pdf',
-    hash: '862b7330c836dee4827d8e72ea11521e7286cab0e2a063a501669604e018caf1',
-  },
-  {
-    key: EARLY,
-    title: '实卷案例',
-    detail: '1 页 · 已匿名',
-    asset: 'case-a-source.jpg',
-    hash: '69177878e91a3134bf3277e1b7bb159a714b79bfa432d87da55a8f06e95147a2',
+    hash: 'cfb934603fb808b510f1455819f2024ddda920ac0ef6a1c883906829d0d76d64',
   },
 ] as const;
 export const builtin = (key: string) => builtins.find((item) => item.key === key);
+export function practiceKeyForHash(hash: string) {
+  return builtin(SYNTHETIC)?.hash === hash ? SYNTHETIC : legacyPracticeKey;
+}
 export function builtinDisplay(item: (typeof builtins)[number]) {
   const early = item.key === EARLY;
   return { ...item,
-    title: t(item.title, early ? 'Real writing sample' : 'Sample assignment'),
-    detail: t(item.detail, early ? '1 page · anonymized original' : '5 pages · originals, sample annotations and ink overlays'),
+    title: t(item.title, early ? 'Handwritten essays' : 'Sample assignment'),
+    detail: t(item.detail, early ? '2 pages · Free' : '5 pages · originals, sample annotations and ink overlays'),
+  };
+}
+// Older originals are available only if this browser saved a copy. Keep the original
+// byte hash and matching fixtures even when the current examples have the same topic.
+export function archivedSample(key: string) {
+  if (key === legacyPracticeKey) return {
+    kind: 'demo' as const, title: t('旧版试批样卷', 'Previous sample assignment'),
+    hash: '862b7330c836dee4827d8e72ea11521e7286cab0e2a063a501669604e018caf1',
+  };
+  if (key === 'builtin:early') return {
+    kind: 'photo' as const, title: t('旧版手写作文', 'Previous handwritten essay'),
+    hash: '69177878e91a3134bf3277e1b7bb159a714b79bfa432d87da55a8f06e95147a2',
   };
 }
 export async function readAsset(file: string) {
-  const response = await fetch(import.meta.env.BASE_URL + 'demo/' + file, { credentials: 'same-origin' });
+  const response = await fetch(import.meta.env.BASE_URL + 'demo/' + file, { credentials: 'same-origin', cache: 'no-cache' });
   if (!response.ok) throw new Error(t('内置材料载入失败，请重试。', 'The built-in material could not be loaded. Try again.'));
   return response;
 }
@@ -41,10 +61,10 @@ export async function digest(bytes: ArrayBuffer) {
     v.toString(16).padStart(2, '0'),
   ).join('');
 }
-async function inspectPhoto(blob: Blob) {
+async function inspectLegacyPhoto(blob: Blob, hash: string) {
   const bytes = await blob.arrayBuffer();
   const id = await digest(bytes);
-  if (id !== builtins[1].hash) throw new Error(t('照片与已发布的脱敏原稿不一致。', 'The photo does not match the published anonymized original.'));
+  if (id !== hash) throw new Error(t('照片与已发布的原稿不一致。', 'The photo does not match the published original.'));
   // A screen-coordinate PDF allows the same page rendering, ink and review pipeline.
   // The image aspect ratio is exact. This canvas has no physical calibration.
   const pdf = await PDFDocument.create();
@@ -62,23 +82,26 @@ export interface Source {
   blob: Blob;
 }
 export function freshBatch(key: string, doc: DocumentView, name: string): Batch {
-  const kind = key === EARLY ? 'photo' : key === SYNTHETIC ? 'demo' : 'upload';
+  const kind = builtin(key)?.kind ?? 'upload';
   const batch = assistedNew(newBatch(doc.id, name, kind, doc.infos));
   if (doc.fixture)
     batch.pages.forEach((p, i) => {
       p.reference = doc.fixture![i].reference;
     });
-  if (kind === 'photo') batch.setup.task = { title: '早期英语作文', prompt: '' };
+  if (kind === 'photo') batch.setup.task = { title: '', prompt: '' };
   return batch;
 }
 export async function prepare(key: string, blob: Blob, name: string, stored?: Batch) {
-  const item = builtin(key);
-  const doc: DocumentView = key === EARLY ? await inspectPhoto(blob) : await inspectPDF(blob);
+  const archive = archivedSample(key);
+  const item = builtin(key) ?? archive;
+  const doc: DocumentView = archive?.kind === 'photo' ? await inspectLegacyPhoto(blob, archive.hash) : await inspectPDF(blob);
   try {
     if (item && doc.id !== item.hash) throw new Error(t('内置来源校验失败。', 'The built-in source failed verification.'));
-    const kind = key === EARLY ? 'photo' : key === SYNTHETIC ? 'demo' : 'upload';
-    if (kind === 'demo') {
-      const fixture = (await (await readAsset('results.json')).json()) as {
+    if (!item && key !== doc.id) throw new Error(t('上传文件与存储来源不匹配。', 'The uploaded file does not match the stored source.'));
+    const kind = item?.kind ?? 'upload';
+    if (kind === 'demo' || key === EARLY) {
+      const file = key === EARLY ? 'real-results.json' : archive ? 'results-v1.json' : 'results.json';
+      const fixture = (await (await readAsset(file)).json()) as {
         version: number;
         sha256: string;
         pages: Fixture[];

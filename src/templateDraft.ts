@@ -1,5 +1,6 @@
 import { t } from './i18n.ts';
 import { CRITERIA, DEMO_TASK } from './assistance.ts';
+import { REAL_TASK } from './realSample.ts';
 import { displaySize, FULL_PAGE } from './model.ts';
 import type { Criterion, Region, ScanReport } from './provider-contract';
 import type { Batch, Kind } from './types';
@@ -25,12 +26,12 @@ export interface TemplateDraft {
 
 type Sample = { index: number; scan: ScanReport };
 
-export function fixedTemplateDraft(kind: Kind): TemplateDraft | null {
-  if (kind === 'demo')
+export function fixedTemplateDraft(kind: Kind, hasFixture = false): TemplateDraft | null {
+  if (kind === 'demo' || (kind === 'photo' && hasFixture))
     return {
-      ...DEMO_TASK,
+      ...(kind === 'photo' ? REAL_TASK : DEMO_TASK),
       maximum: 25,
-      maximumEvidence: '合成演示固定评分模板',
+      maximumEvidence: kind === 'photo' ? '实卷体验用练习细则' : '合成演示固定评分模板',
       criteria: structuredClone(CRITERIA),
       answerRegion: { ...FULL_PAGE },
       uncertainties: [],

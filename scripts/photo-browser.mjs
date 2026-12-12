@@ -8,6 +8,7 @@ import { activeBatch, switchScreen } from './desk-layout.mjs';
 
 export async function verifyPhotoImport({ browser, root, output }) {
   for (const width of [320,390,430]) await checkScan({browser,root,output,width});
+  await checkSamplePhotos({browser,root,output});
 }
 
 async function checkScan({browser,root,output,width}) {
@@ -51,7 +52,7 @@ async function checkScan({browser,root,output,width}) {
       } });
     });
     if (width === 390) {
-      await button('先试批一份').tap();
+      await button(/^试批样卷/).tap();
       await activeBatch(page, '试批样卷');
       await switchScreen(page, '我的作业');
       await button('导入作业').tap();
@@ -68,6 +69,14 @@ async function checkScan({browser,root,output,width}) {
     await Promise.all([modelLoaded, button('拍摄').click()]);
     await page.waitForFunction(() => window.testCameraTrack.readyState === 'ended');
     await button('预览校正效果').click({trial:true});
+    const handles = await page.locator('.scan-crop button').evaluateAll(nodes => nodes.map(node => {
+      const hit = getComputedStyle(node, '::after');
+      return { width: node.offsetWidth, height: node.offsetHeight, radius: getComputedStyle(node).borderRadius,
+        hit: Math.min(parseFloat(hit.width), parseFloat(hit.height)) };
+    }));
+    assert.equal(handles.length, 4);
+    assert.ok(handles.every(h => h.width === h.height && h.radius === '50%' && h.hit >= 44),
+      'Round crop handles must retain their touch targets: ' + JSON.stringify(handles));
     await page.screenshot({path:join(output,'corners-'+width+'.png')});
     await button('预览校正效果').click();
     await page.locator('.scan-preview').waitFor();
@@ -79,6 +88,28 @@ async function checkScan({browser,root,output,width}) {
     });
     assert.ok(Math.abs(previewSize[0] - 630) < 30 && Math.abs(previewSize[1] - 780) < 30,
       'The captured scan should use the detected paper bounds: ' + previewSize);
+    if (width === 390) {
+      await button('返回裁边').tap();
+      const corner = button('左上角');
+      const box = await corner.boundingBox();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      const cdp = await page.context().newCDPSession(page);
+      // Start outside the visible knob but inside its touch target.
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 17, y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 44, y: y + 8 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+      await page.waitForFunction(x => {
+        const rect = document.querySelector('.scan-crop [data-corner=topLeft]').getBoundingClientRect();
+        return rect.x + rect.width / 2 > x + 5;
+      }, x);
+      await corner.press('Enter');
+      await button('返回裁边').tap();
+      const restored = await corner.boundingBox();
+      assert.ok(restored.x + restored.width / 2 > x + 5, 'Returning from preview lost the edited crop');
+      await button('预览校正效果').tap();
+      await page.locator('.scan-preview').waitFor();
+    }
     const digestPreview = async () => {
       const pixels = await page.locator('.scan-preview').evaluate(async img => {
         await img.decode();
@@ -145,6 +176,8 @@ async function checkScan({browser,root,output,width}) {
       await button('继续拍摄').click();
     } else await button('收下并拍下一页').click();
     await page.getByText('摄像头不可用。', { exact: false }).waitFor();
+    assert.equal(await button('样例 1 · 阴影').isEnabled(), true);
+    assert.equal(await button('样例 2 · 斜拍').isEnabled(), true);
     await page.getByLabel('选择试卷照片').setInputFiles(fileURLToPath(new URL('../public/demo/case-a-source.jpg', import.meta.url)));
     await button('预览校正效果').click(); await button('原色').click();
     const originalHash = await digestPreview();
@@ -178,6 +211,45 @@ async function checkScan({browser,root,output,width}) {
     assert.deepEqual(hashes, [originalHash, correctedHash]);
     assert.deepEqual(errors, []); assert.deepEqual(foreign, []);
     console.log('Case A lighting (0–255):', comparison.original, '=>', comparison.corrected);
+  } finally { await page.close(); }
+}
+
+async function checkSamplePhotos({browser,root,output}) {
+  const page = await browser.newPage({ viewport: { width: 320, height: 680 }, isMobile: true, hasTouch: true });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const requests = [];
+  page.on('request', req => { if (req.url().endsWith('-source.jpg')) requests.push(req.url()); });
+  try {
+    await page.addInitScript(() => {
+      localStorage.setItem('grading-workbench.language', 'en');
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Permission denied', 'NotAllowedError'); };
+    });
+    await page.goto(root);
+    await button('Scan pages').tap();
+    await page.getByText('Camera unavailable.', { exact: false }).waitFor();
+    assert.deepEqual(requests, [], 'Opening the camera must not load sample photos.');
+    assert.equal(await page.locator('.scan-view').isVisible(), false);
+    assert.ok(await page.getByRole('dialog').evaluate(el => el.scrollWidth === el.clientWidth));
+    await page.screenshot({path:join(output,'photo-samples-en.png')});
+
+    const first = root + 'demo/case-a-source.jpg', second = root + 'demo/case-b-source.jpg';
+    await page.route(first, route => route.abort(), { times: 1 });
+    await button('Sample 1 · Shadow').tap();
+    await page.getByText('Could not load the sample.', { exact: false }).waitFor();
+    assert.equal(await button('Choose a photo').isEnabled(), true);
+    for (const [name, action] of [['Sample 1 · Shadow', 'Keep and scan next'], ['Sample 2 · Tilt', 'Keep page']]) {
+      await button(name).tap();
+      await button('Preview correction').tap();
+      const ratio = await page.locator('.scan-preview').evaluate(async img => {
+        await img.decode();
+        return img.naturalWidth / img.naturalHeight;
+      });
+      assert.ok(ratio > .6 && ratio < .8, 'The crop should keep the full portrait sheet, including the printed prompt.');
+      assert.equal(await button('Auto correction').getAttribute('aria-pressed'), 'true');
+      await button(action).tap();
+    }
+    assert.deepEqual(requests, [first, first, second]);
+    await button('Import 2 pages').waitFor();
   } finally { await page.close(); }
 }
 

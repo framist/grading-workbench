@@ -111,7 +111,7 @@ export function PhotoImport({ upload }: { upload: (file: File) => Promise<unknow
       onCrop={(flat, corners) => { crop.current = corners; void process(flat); }}
       onRetake={() => { setSource(null); setError(''); }}/>
       : <>
-        {capturing && pages.length < MAX_PAGES && <ScanCamera onImage={image => { crop.current = undefined; setSource(image); setError(''); }}/>}
+        {capturing && pages.length < MAX_PAGES && <ScanCamera onImage={(image, corners) => { crop.current = corners; setSource(image); setError(''); }}/>}
         {!!pages.length && <>
           <p className="scan-page-number">{t("点缩略图可旋转、调换顺序或删除。", "Tap a thumbnail to rotate, reorder or delete a page.")}</p>
           <ol className="scan-pages">{pages.map((page, i) => <li key={i}>

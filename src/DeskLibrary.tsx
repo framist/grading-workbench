@@ -12,6 +12,7 @@ interface Props extends ComponentProps<typeof Directory> {
   saveStatus: 'conflict' | 'saving' | 'saved' | null;
   canEdit: boolean;
   toolsAvailable: boolean;
+  onHome(): void;
   onSettings(): void;
   onSetup(): void;
   onExport(): void;
@@ -22,6 +23,7 @@ export function DeskLibrary({
   saveStatus,
   canEdit,
   toolsAvailable,
+  onHome,
   onSettings,
   onSetup,
   onExport,
@@ -31,7 +33,7 @@ export function DeskLibrary({
   return (
     <aside id="desk-library" className="desk-library" aria-label={t('作业与页码', 'Assignments and pages')}>
       <div className="desk-identity">
-        <Brand />
+        <Brand onHome={onHome} disabled={directory.busy || saveStatus === 'conflict'} />
         <button type="button" className="outline desk-connection" onClick={onSettings}
           aria-label={t("设置", "Settings")} title={t("设置", "Settings")}>
           <Settings2 size={16} aria-hidden="true" />

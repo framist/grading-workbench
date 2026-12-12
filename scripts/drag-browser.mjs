@@ -5,14 +5,16 @@ import {resolve} from 'node:path';
 import {PDFDocument} from 'pdf-lib';
 import {batchData, configure, mockTransport, practicePages, upload} from './template-browser.mjs';
 import {placeInk} from './desk-layout.mjs';
-import {canvasInkOverDark, canvasLabelInk, pdfLabelInk} from './label-pixels.mjs';
+import {canvasInkOverDark, canvasLabelInk, pdfLabelInk, practiceWords} from './label-pixels.mjs';
 import {practiceScoreField} from './score-pixels.mjs';
 import {expectErrorNotification} from './notifications-browser.mjs';
 
 const button=(page,name)=>page.getByRole('button',{name,exact:true});
 const field=(page,name)=>page.getByLabel(name,{exact:true});
 const fileName='Move ink.pdf', model='gpt-6.2-sol';
-const start={x:.36,y:.477}, destination={x:.787,y:.692};
+const center=box=>({x:(box.left+box.right)/2,y:(box.top+box.bottom)/2});
+const start=center(practiceWords.bring), destination=center(practiceWords.three);
+const gapBeforeLeft=(practiceWords.had.right+practiceWords.left.left)/2;
 const around=(p,dx=.055,dy=.021)=>({left:p.x-dx,right:p.x+dx,top:p.y-dy,bottom:p.y+dy});
 
 function assertBoundsMatch(a,b,message) {
@@ -76,13 +78,13 @@ export async function prepareReview(page,transport,root,reviewRounds,pageComment
     breakdown:setup.rubric.map(item=>({id:item.id,points:item.weight-1,reason:'Synthetic review of this page.'})),
     corrections:[{source:'student',line:1,quote:'bring',substitution:'brought',context:'Everyone bring a bottle',
       edit:'replace',gapX:null,certain:true,reason:'Use the past tense in this sentence.',
-      left:.32,top:.465,right:.402,bottom:.489,
+      ...practiceWords.bring,
       labelLocation:{side:'inline',...around(start,.04,.009),fontSize:12}},
-      {source:'student',line:2,quote:'left',substitution:'also',context:'He had left three',edit:'insert-before',gapX:.669,
-       certain:true,reason:'An optional connective before this verb.',left:.673,top:.684,right:.735,bottom:.702,
+      {source:'student',line:2,quote:'left',substitution:'also',context:'He had left three',edit:'insert-before',gapX:gapBeforeLeft,
+       certain:true,reason:'An optional connective before this verb.',...practiceWords.left,
        labelLocation:{side:'left-margin',...around({x:.14,y:.69},.04,.012),fontSize:10}},
       {source:'student',line:2,quote:'had',substitution:'',context:'He had left three',edit:'delete',gapX:null,
-       certain:true,reason:'The simpler past tense also works in this sentence.',left:.603,top:.684,right:.662,bottom:.702,labelLocation:null}],
+       certain:true,reason:'The simpler past tense also works in this sentence.',...practiceWords.had,labelLocation:null}],
   }});
   await button(page,'批阅 1 页').click();
   await response.arrived;
@@ -151,8 +153,10 @@ export async function verifyDrag({browser,origin,root,output}) {
     await priorityTip.waitFor({state:'attached'});
     await page.keyboard.press('Escape');
     const handle=button(paper,'移动改词 brought');
-    const sourceLine={left:.317,top:.487,right:.405,bottom:.497};
+    const bring=practiceWords.bring;
+    const sourceLine={left:bring.left-.004,top:bring.bottom-.002,right:bring.right+.004,bottom:bring.bottom+.005};
     const originalLine=await canvasLabelInk(ink,sourceLine);
+    assert.ok(originalLine.total>=3,'The original bring underline must be visible');
     await dragBy(page,paper,handle,destination.x-start.x,destination.y-start.y);
     await clearSelection(page,paper);
     const moved=(await state()).pages[0];

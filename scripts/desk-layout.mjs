@@ -154,11 +154,24 @@ export async function verifyWholePagePreview(page) {
     const paper = document.querySelector('canvas.paper-image');
     function samples(source) {
       const canvas = document.createElement('canvas');
-      canvas.width = 36; canvas.height = 48;
+      // Average all pixels in each cell. A single large browser downscale can
+      // skip thin pen strokes and rules at different offsets in the two rasters.
+      const w = canvas.width = source.naturalWidth || source.width;
+      const h = canvas.height = source.naturalHeight || source.height;
       const ctx = canvas.getContext('2d');
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-      return Array.from(ctx.getImageData(0,0,36,48).data).filter((_,i) => i%4 === 1);
+      ctx.drawImage(source, 0, 0);
+      const pixels = ctx.getImageData(0, 0, w, h).data;
+      const totals = new Float64Array(36 * 48);
+      const counts = new Uint32Array(totals.length);
+      for (let y = 0; y < h; y++) {
+        const row = Math.floor(y * 48 / h) * 36;
+        for (let x = 0; x < w; x++) {
+          const cell = row + Math.floor(x * 36 / w);
+          totals[cell] += pixels[(y * w + x) * 4 + 1];
+          counts[cell]++;
+        }
+      }
+      return totals.map((sum, i) => sum / counts[i]);
     }
     const original = samples(paper), preview = samples(image);
     const mean = values => values.reduce((a,b) => a+b,0)/values.length;

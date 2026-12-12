@@ -9,6 +9,7 @@ import { PDFDocument, PDFName } from 'pdf-lib';
 import { inflateSync } from 'node:zlib';
 import { assistedNew, basisFor, reviseSetup, setJob, suggestSetup } from '../src/assistance.ts';
 import { newBatch } from '../src/model.ts';
+import { practiceWords } from './label-pixels.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 async function close(page) {
@@ -21,7 +22,7 @@ const slot = (page, title) => page.locator('.catalog-open').filter({ hasText: ti
 const token = 'browser-mock-only';
 function checkDirectory(page) {
   return Promise.all(
-    ['试批样卷', '实卷案例'].map(async (name) =>
+    ['试批样卷', '手写作文'].map(async (name) =>
       assert.equal(await slot(page, name).isVisible(), true),
     ),
   );
@@ -56,6 +57,92 @@ async function makeSetup(page, earlyCase = false) {
   if (await page.getByLabel('作业满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
   await button(page, '确认批阅要求').click();
 }
+export async function verifyFreePapers({ browser, origin, root, output }) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' });
+  const requests = [];
+  const click = name => button(page, name).click();
+  const savedPhotos = async () => {
+    await expectSaved(page);
+    return (await inspectLocal(page)).batches.find(b => b.kind === 'photo');
+  };
+  await page.route('**/*', route => {
+    const req = route.request(), url = new URL(req.url());
+    if (['data:', 'blob:'].includes(url.protocol) || (url.origin === origin && req.method() === 'GET'))
+      return route.continue();
+    requests.push([req.method(), url.origin, url.pathname]);
+    return route.abort();
+  });
+  try {
+    await page.goto(root);
+    await page.locator('.start-samples').waitFor();
+    const featured = page.locator('.start-samples button').first();
+    assert.equal((await featured.locator('strong').innerText()).trim(), '免费试批');
+    assert.equal(await featured.locator('small').innerText(), '2 页手写作文 · 无需登录');
+    await click(/^免费试批/);
+    await selected(page, '手写作文');
+    await click('查看批阅要求');
+    await page.getByText(/练习用 25 分细则/).waitFor();
+    assert.equal(await page.getByLabel('作业满分').inputValue(), '25');
+    await click('确认批阅要求');
+    for (const index of [0, 1]) {
+      if (index) await click('下页');
+      await click('载入样例建议');
+      await page.getByText('预设 AI 建议', {exact: true}).waitFor();
+      await page.locator('.annotation-option').first().waitFor();
+      const batch = await savedPhotos();
+      assert.equal(batch.runs.length, 0);
+      const current = batch.pages[index];
+      assert.equal(current.score, null);
+      assert.equal(current.marks.length, 0);
+      const result = current.aid.job.result;
+      assert.equal(result.provider, 'offline-assistant-v1');
+      assert.equal(result.transcript.origin, 'model-page');
+      assert.ok(result.transcript.text && result.grade && result.ink.length);
+      assert.equal(await page.locator('.score-breakdown p').textContent(), result.grade.review);
+      assert.equal(await page.locator('.annotation-option').count(), result.ink.length);
+    }
+    await page.screenshot({path:resolve(output,'real-sample-suggestions.png')});
+    await click('批量采用所选建议（2 页）');
+    await click('返回欢迎页');
+    const resume = button(page, /^继续批阅.*手写作文.*第 2 页/);
+    await resume.waitFor();
+    await page.screenshot({path:resolve(output,'resume-real.png')});
+    await page.reload();
+    await resume.click();
+    await selected(page, '手写作文');
+    assert.equal(await page.locator('.sheet-index').innerText(), '02 / 02');
+    await page.reload();
+    await selected(page, '手写作文');
+    const saved = await savedPhotos();
+    for (const p of saved.pages) {
+      assert.equal(p.aid.scoreOrigin, 'preset');
+      assert.equal(p.marks.length, p.aid.job.result.ink.length);
+      assert.equal(p.checked, false);
+    }
+    await click('重置手写作文');
+    await click('确认重置样卷');
+    await click('查看批阅要求');
+    await page.getByLabel('启用评分').uncheck();
+    await click('确认批阅要求');
+    await click('载入样例建议');
+    await page.locator('.annotation-option').first().waitFor();
+    const result = (await savedPhotos()).pages[0].aid.job.result;
+    assert.equal(result.grade, null);
+    assert.equal(result.scoreSpot, null);
+    assert.equal(await page.getByText('建议得分', {exact: true}).count(), 0);
+
+    // These same bytes imported as an assignment must not unlock the example suggestions.
+    await page.locator('input[type=file]').setInputFiles('public/demo/real.pdf');
+    await selected(page, 'real');
+    await makeSetup(page, true);
+    await button(page, '我自己批').waitFor();
+    assert.equal(await button(page, '载入样例建议').count(), 0);
+    assert.deepEqual(requests, [], 'The free review must not contact AI or spend credits.');
+  } finally {
+    await page.close();
+  }
+}
+
 export async function verifyAssistant({ browser, origin, root, output }) {
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 960 },
@@ -74,22 +161,22 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   let holdMetadata = false,
     metadataArrived,
     releaseMetadata;
-  // Whole-page coordinates on the public early-case original: the handwritten "choose keep".
+  // Page 1 after perspective correction, at the handwritten "choose keep".
   const photoQuote = {
     transcript: 'where I had no choice but to choose keep working and promised',
-    quote:'choose', substitution:'to', edit:'insert-after', context:'choose keep working', gapX:0.526,
-    left:0.460, top:0.528, right:0.519, bottom:0.545,
+    quote:'choose', substitution:'to', edit:'insert-after', context:'choose keep working', gapX:0.536,
+    left:0.466, top:0.531, right:0.524, bottom:0.547,
   };
   const practiceQuote = {
     transcript:'The work there teach me something I had', quote:'teach', substitution:'taught',
     edit:'replace', context:'there teach me', gapX:null,
-    left:0.373, top:0.463, right:0.48, bottom:0.491,
+    left:0.362, top:0.471, right:0.455, bottom:0.488,
   };
   const selectedPractice = {
     1:{transcript:'dry. Everyone bring a bottle to water them. I kept', quote:'bring',
-      substitution:'brought', edit:'replace', context:'Everyone bring a bottle', gapX:null, left:0.32, top:0.465, right:0.402, bottom:0.489},
+      substitution:'brought', edit:'replace', context:'Everyone bring a bottle', gapX:null, ...practiceWords.bring},
     4:{transcript:'off the labels. My job was to made signs that', quote:'made',
-      substitution:'make', edit:'replace', context:'to made signs', gapX:null, left:0.619, top:0.43, right:0.715, bottom:0.456},
+      substitution:'make', edit:'replace', context:'to made signs', gapX:null, left:0.606, top:0.448, right:0.689, bottom:0.464},
   };
   let photoReview = false;
   let returnStatus = 200,
@@ -166,7 +253,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     const {transcript, ...correction} = fixture;
     const praise = photoReview && !selection ? [{
       source:'student', line:1, edit:'praise', quote:'had no choice but to', context:'I had no choice but to choose',
-      substitution:'', gapX:null, labelLocation:null, left:.245, right:.446, top:.527, bottom:.546,
+      substitution:'', gapX:null, labelLocation:null, left:.192, right:.447, top:.531, bottom:.547,
       reason:'这组表达写出了叙述者当时的无奈。', certain:true,
     }] : [];
     const result = {
@@ -432,8 +519,8 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await send();
   await arrived;
   await close(page);
-  await slot(page, '实卷案例').click();
-  await selected(page, '实卷案例');
+  await slot(page, '手写作文').click();
+  await selected(page, '手写作文');
   hold = false;
   release();
   await checkDirectory(page);
@@ -450,14 +537,21 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(photo.runs[0].maskCount,1);
   assert.equal(photo.runs[0].cropHash,requests.at(-1).imageDigest);
   assert.equal(photo.pages[0].score, null);
-  assert.equal(photo.pages[0].meta.printSafe, false);
+  const originals = await PDFDocument.load(await readFile('public/demo/real.pdf'));
+  assert.equal(photo.pages.length, 2);
+  // The workbench stores visible page dimensions to four decimal places.
+  const sizes = originals.getPages().map(p => ({
+    width: Number(p.getWidth().toFixed(4)), height: Number(p.getHeight().toFixed(4)),
+  }));
+  assert.deepEqual(photo.pages.map(({meta}) => meta.printSafe), [false, false]);
   const ratio = await page.locator('.paper').evaluate((p) => p.clientWidth / p.clientHeight);
-  assert.ok(Math.abs(ratio - 0.75) < 0.005);
+  assert.ok(Math.abs(ratio - sizes[0].width / sizes[0].height) < 0.005);
   await button(page, '导出作业').click();
   assert.equal(await button(page, '仅导出红笔').isDisabled(), true);
   assert.equal(await button(page, '下载校准页').count(), 0);
   await close(page);
   await showSuggestions(page);
+  await page.getByText('本轮 AI 建议', {exact: true}).waitFor();
   await page.getByLabel('采用分数', { exact: true }).check();
   const marks = page.locator('.annotation-option input');
   assert.equal(await marks.count(),2);
@@ -494,13 +588,19 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(await page.getByLabel(/已核对页码与正向/).count(), 0);
   await button(page, /^(仅确认本页|确认本页)$/).click();
   await expectSaved(page);
+  await button(page, /^第 2 页，/).click();
+  await button(page, '我自己批').click();
+  await page.getByLabel('本页得分').fill('18');
+  await button(page, /^(仅确认本页|确认本页)$/).click();
+  await expectSaved(page);
+  await button(page, /^第 1 页，/).click();
+  await page.locator('.paper[data-ready="true"]').waitFor();
   await button(page, '导出作业').click();
   await page.getByText(/原纸尺寸未知/).waitFor();
   const redDownload = page.waitForEvent('download');
   await button(page, '仅导出红笔').click();
   const red = await PDFDocument.load(await readFile(await (await redDownload).path()));
-  assert.equal(red.getPageCount(), 1);
-  assert.equal(red.getPage(0).getWidth() / red.getPage(0).getHeight(), 0.75);
+  assert.deepEqual(red.getPages().map(p => p.getSize()), sizes);
   const photoInk = red.getPage(0).node.Resources().lookup(PDFName.of('XObject')).entries();
   assert.equal(photoInk.length,1);
   const redMask = red.context.lookup(photoInk[0][1]).dict.lookup(PDFName.of('SMask'));
@@ -508,8 +608,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   const downloaded = page.waitForEvent('download');
   await button(page, '下载 PDF').click();
   const annotated = await PDFDocument.load(await readFile(await (await downloaded).path()));
-  assert.equal(annotated.getPageCount(), 1);
-  assert.equal(annotated.getPage(0).getWidth() / annotated.getPage(0).getHeight(), 0.75);
+  assert.deepEqual(annotated.getPages().map(p => p.getSize()), sizes);
   const images = annotated.getPage(0).node.Resources().lookup(PDFName.of('XObject')).entries()
     .map(([,ref]) => annotated.context.lookup(ref));
   const mask = images.find(img => img.dict.has(PDFName.of('SMask'))).dict.lookup(PDFName.of('SMask'));
@@ -751,6 +850,7 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
         );
       }
       tx.objectStore('settings').put(active, 'active');
+      tx.objectStore('settings').put(1, 'page:' + items.find(item => item.batch.kind === 'demo').batch.id);
       await new Promise((resolve, reject) => {
         tx.oncomplete = resolve;
         tx.onabort = () => reject(tx.error);
@@ -790,6 +890,9 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
   await page.keyboard.press('Escape');
   await slot(page, '试批样卷').click();
   await selected(page, '试批样卷');
+  assert.equal(await page.locator('.sheet-index').innerText(), '02 / 05');
+  assert.equal(await page.getByLabel('本页得分').inputValue(), '9');
+  await button(page, /^第 1 页，/).click();
   if (activeDemo) {
     await button(page, '设置').click();
   await page.locator('.advanced-settings > summary').click();
