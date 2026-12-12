@@ -92,6 +92,37 @@ async function verifyScoreFit(page, value) {
     'Score must be legible without scrolling: '+JSON.stringify({value,...fit}));
 }
 
+async function verifyMobilePdf(browser, root) {
+  for (const source of ['sample', 'upload']) {
+    const page = await browser.newPage({viewport:{width:390,height:844}, isMobile:true, hasTouch:true});
+    try {
+      // The PDF worker has its own globals, outside the scope of addInitScript.
+      await page.addInitScript(() => { delete Uint8Array.prototype.toHex; });
+      let workerLoaded = false;
+      await page.route('**/pdf.worker*.mjs', async route => {
+        const response = await route.fetch();
+        await route.fulfill({response, body:'delete Uint8Array.prototype.toHex;\n' + await response.text()});
+        workerLoaded = true;
+      });
+      await page.goto(root);
+      if (source === 'sample') {
+        await page.getByRole('button', {name:'先试批一份'}).tap();
+      } else {
+        const chooser = page.waitForEvent('filechooser');
+        await page.getByRole('button', {name:'导入作业', exact:true}).tap();
+        await (await chooser).setFiles(resolve(dist, 'demo/practice.pdf'));
+      }
+      const paper = page.locator('.paper[data-ready=true]');
+      await paper.or(page.getByText(/toHex is not a function/)).first().waitFor();
+      assert.ok(workerLoaded, 'Expected to intercept the PDF worker');
+      assert.ok(await paper.isVisible(), source + ' failed without native Uint8Array.toHex');
+      await page.getByRole('button', {name:'下一页', exact:true}).tap();
+      await page.locator('.sheet-index').filter({hasText:'02 / 05'}).waitFor();
+      await paper.waitFor();
+    } finally { await page.close(); }
+  }
+}
+
 async function verifySidebarWidths(browser, root) {
   const ctx = await browser.newContext({viewport:{width:1325,height:881}});
   try {
@@ -543,6 +574,7 @@ try {
   browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
   const root=origin+prefix;
   const cases = {
+    'mobile-pdf': () => verifyMobilePdf(browser,root),
     conflict: async () => (await import('./teacher-browser.mjs')).verifyApprovalConflict({browser,root,output}),
     teacher: async () => (await import('./teacher-browser.mjs')).verifyTeacherWorkflow({browser,root,output}),
     photo: async () => (await import('./photo-browser.mjs')).verifyPhotoImport({browser,root,output}),

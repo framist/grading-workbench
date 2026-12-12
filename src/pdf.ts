@@ -1,8 +1,9 @@
 import { displaySystemMessage, t } from './i18n.ts';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { DocumentView, Manifest, Page } from './types';
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
-import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+// Both contexts need PDF.js compatibility helpers on older mobile browsers.
+import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import worker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { PDFBool, PDFDocument, PDFName, PrintScaling, rgb, StandardFonts } from 'pdf-lib';
 import { displayAngle, displaySize, MAX_MB, MAX_PAGES, validatePrivacyMasks } from './model.ts';
 import { drawInk } from './ink.ts';

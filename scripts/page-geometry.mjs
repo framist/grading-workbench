@@ -37,7 +37,7 @@ const server = await createServer({server:{host:'127.0.0.1',port:0},logLevel:'er
         export {createRoot} from 'react-dom/client'; export {Paper} from '/src/Workspace.tsx';`;
     },
   }],
-  optimizeDeps:{include:['pdf-lib','pdfjs-dist','react','react-dom/client','react/jsx-runtime','lucide-react']}});
+  optimizeDeps:{include:['pdf-lib','pdfjs-dist/legacy/build/pdf.mjs','react','react-dom/client','react/jsx-runtime','lucide-react']}});
 let browser;
 try {
   await server.listen();

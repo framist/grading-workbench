@@ -22,7 +22,7 @@ const config: UserConfig = {
     rollupOptions: {
       output: {
         manualChunks: {
-          'pdf-reader': ['pdfjs-dist'],
+          'pdf-reader': ['pdfjs-dist/legacy/build/pdf.mjs'],
           'pdf-writer': ['pdf-lib'],
           'react-dom': ['react-dom/client'],
         },
