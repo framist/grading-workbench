@@ -1,7 +1,8 @@
-import { displaySystemMessage, t } from './i18n';
+import { displaySystemMessage, getLocale, t } from './i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, FileText, Plus, ScanLine, Sparkles, Trash2 } from 'lucide-react';
-import { checkSetup, suggestedRubric } from './assistance';
+import { checkSetup, rubricMaximum, scaleRubric, suggestedRubric } from './assistance';
+import { generalCriteria, mixedTemplate, MIXED_SAMPLE_HASH } from './mixedSample';
 import { displaySize } from './model';
 import { sampleScan } from './pdf';
 import { analyzeScan } from './scan';
@@ -81,12 +82,16 @@ function storedDraft(batch: Batch, hasFixture: boolean): TemplateDraft | null {
     setup.revision > 0 ||
     (!hasFixture && !initialPhoto && Boolean(setup.task.prompt || setup.task.title));
   if (!hasContent) return null;
+  // A first confirmation with scoring disabled saves no criteria. Offer the
+  // paper's own rubric again if the teacher later turns scoring on.
+  const preset = hasFixture && batch.kind === 'demo' && setup.scoringEnabled === false && !setup.rubric.length
+    ? mixedTemplate(batch.id) : undefined;
   return {
     title: setup.task.title,
     prompt: setup.task.prompt,
     reviewGuidance: setup.task.reviewGuidance,
-    maximum: setup.rubric.length ? batch.maxScore : null,
-    criteria: structuredClone(setup.rubric),
+    maximum: preset ? rubricMaximum(preset.rubric) : setup.rubric.length ? batch.maxScore : null,
+    criteria: structuredClone(preset?.rubric ?? setup.rubric),
     answerRegion: { ...FULL_PAGE },
     uncertainties: [],
   };
@@ -117,7 +122,7 @@ function TemplateEditor({
 }: TemplatePanelProps) {
   const [scoring, setScoring] = useState(batch.setup.scoringEnabled !== false);
   const [existing] = useState(() => storedDraft(batch, !!doc.fixture));
-  const [fixed] = useState(() => fixedTemplateDraft(batch.kind, !!doc.fixture));
+  const [fixed] = useState(() => fixedTemplateDraft(batch.kind, !!doc.fixture, batch.id));
   const [draft, setDraft] = useState<TemplateDraft>(
     () =>
       existing ??
@@ -151,6 +156,7 @@ function TemplateEditor({
   const requested = useRef<AbortController | null>(null);
   const sourceTouched = useRef(false);
   const review = useRef<HTMLElement>(null);
+  const promptField = useRef<HTMLTextAreaElement>(null);
   const resultBox = useRef<HTMLElement>(null);
   const page = batch.pages[sourceIndex];
   const plan = localTemplatePlan(batch, sourceIndex, scans[sourceIndex]);
@@ -322,7 +328,10 @@ function TemplateEditor({
     }
   }
 
-  const total = draft.criteria.reduce((sum, c) => sum + c.weight, 0);
+  const total = rubricMaximum(draft.criteria);
+  const mixed = batch.kind === 'demo' && mixedTemplate(batch.id);
+  const practiceMax = draft.maximum ?? 25;
+  const validPracticeMax = Number.isInteger(practiceMax) && practiceMax >= 1 && practiceMax <= 150;
   const statusTag = {
     teacher: t('已保存', 'Saved task'),
     fixed: t('样卷要求', 'Preset draft'),
@@ -367,6 +376,9 @@ function TemplateEditor({
       <p className="tpl-caption">
         {scoring && origin === 'fixed' && batch.kind === 'photo' && doc.fixture &&
           t('原卷未附评分细则。预设建议按练习用 25 分细则生成。', 'The papers include no rubric. The preset suggestions use a 25-point practice rubric.')}
+        {scoring && origin === 'fixed' && mixed && (batch.id === MIXED_SAMPLE_HASH
+          ? t('每页一道大题，按小问分别给分，合计为本页得分。', 'One problem per page. Each part is scored separately and counts toward the page total.')
+          : t('每页按本页题目批阅，五科共用一套评分标准。', 'Each page has its own question. All five subjects share one rubric.'))}
         {!scoring && t('导出时隐藏分数。', 'Scores are hidden in exports.')}
         {batch.setup.confirmed && scoring !== (batch.setup.scoringEnabled !== false) &&
           t(' 更改评分模式后，各页需重新确认。', ' Changing the scoring mode requires confirming each page again.')}
@@ -599,19 +611,33 @@ function TemplateEditor({
               {scoring && draft.maximumEvidence && origin === 'model' && (
                 <p className="tpl-caption">{t('满分依据 ·', 'Draft maximum score evidence ·')} {draft.maximumEvidence}</p>
               )}
-              <label>
-                {t('题目原文', 'Full prompt')}
+              <div>
+                <div className="tpl-section-head">
+                  <label htmlFor="task-prompt">{t('题目原文', 'Full prompt')}</label>
+                  {batch.kind === 'upload' && batch.pages.length > 1 && !draft.prompt.trim() && (
+                    <button type="button" className="tpl-link" onClick={() => {
+                      changeDraft({ prompt: t(
+                        '每页一题，题目和科目可以不同。依据本页印刷的题干、材料和图表批阅本页作答。题目无法辨认时请交给教师核对。',
+                        'Each page has one question. Questions and subjects may differ by page. Review the answer using only this page’s printed question, materials and diagrams. If the question cannot be identified, flag the page for teacher review.',
+                      ) });
+                      promptField.current?.focus();
+                    }}>
+                      {t('按每页题目批阅', 'Use each page’s question')}
+                    </button>
+                  )}
+                </div>
                 <textarea
-                  aria-label={t('题目原文', 'Full prompt')}
+                  ref={promptField}
+                  id="task-prompt"
                   rows={4}
                   maxLength={4000}
                   value={draft.prompt}
                   onChange={(e) => changeDraft({ prompt: e.target.value })}
                 />
-              </label>
+              </div>
               <label>
                 {t('批阅重点与例外', 'What to focus on')}
-                <textarea aria-label={t('批阅重点与例外', 'What to focus on')} rows={2} maxLength={1500}
+                <textarea aria-label={t('批阅重点与例外', 'What to focus on')} rows={mixed ? 5 : 2} maxLength={1500}
                   value={draft.reviewGuidance ?? ''}
                   placeholder={t('例如保留印刷原句，侧重论证与例证', 'For example, preserve printed starters and focus on arguments and supporting evidence')}
                   onChange={e => changeDraft({ reviewGuidance: e.target.value })} />
@@ -681,25 +707,16 @@ function TemplateEditor({
                     <Plus size={14} />
                     {t('添加分项', 'Add criterion')}
                   </button>
-                  {!draft.criteria.length && (
-                    <button
-                      className="tpl-link"
-                      type="button"
-                      disabled={
-                        draft.maximum !== null &&
-                        (!Number.isInteger(draft.maximum) || draft.maximum < 1 || draft.maximum > 150)
-                      }
-                      onClick={() => {
-                        const max = draft.maximum ?? 25;
-                        changeDraft({
-                          maximum: max,
-                          criteria: suggestedRubric(max, draft.title, draft.prompt),
-                        });
-                      }}
-                    >
-                      {draft.maximum === null ? t('使用练习用 25 分细则', 'Use the 25-point practice rubric') : t('按此满分起草通用细则', 'Draft a general rubric for this maximum')}
+                  {!draft.criteria.length && <>
+                    <button className="tpl-link" type="button" disabled={!validPracticeMax}
+                      onClick={() => changeDraft({ maximum: practiceMax, criteria: suggestedRubric(practiceMax, draft.title, draft.prompt) })}>
+                      {draft.maximum === null ? t('使用练习用 25 分细则', 'Use the 25-point practice rubric') : t('使用作文细则', 'Use writing rubric')}
                     </button>
-                  )}
+                    <button className="tpl-link" type="button" disabled={!validPracticeMax}
+                      onClick={() => changeDraft({ maximum: practiceMax, criteria: scaleRubric(generalCriteria(getLocale()), practiceMax) })}>
+                      {t('使用跨学科细则', 'Use cross-subject rubric')}
+                    </button>
+                  </>}
                 </div>
               </div>
             )}

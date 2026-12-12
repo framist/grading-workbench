@@ -38,7 +38,7 @@ npm ci --include=dev --no-audit --no-fund
 npm test
 npm run build
 cd dist
-test -s index.html && test -s demo/practice.pdf || exit 1
+test -s index.html && test -s demo/practice.pdf && test -s demo/mixed.pdf && test -s demo/mixed-results.json || exit 1
 shopt -s nullglob
 workers=(assets/pdf.worker*.mjs)
 [[ ${#workers[@]} == 1 ]] || { echo "Expected one PDF worker" >&2; exit 1; }

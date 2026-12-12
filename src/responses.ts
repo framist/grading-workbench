@@ -21,7 +21,7 @@ import { siteCreditError, siteRequestOptions, SiteCreditError } from './siteCred
 import type { AssistanceRequest, AssistanceResult, Task, Criterion } from './provider-contract';
 export { ReviewResponseError, type GradeProgress };
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
-export const PROMPT_VERSION = 'essay-review/whole-page-v12';
+export const PROMPT_VERSION = 'essay-review/whole-page-v13';
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningEffort = (typeof EFFORTS)[number];
 export const DEFAULT_EFFORT: ReasoningEffort = 'medium';

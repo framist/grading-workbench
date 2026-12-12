@@ -8,7 +8,9 @@ import {verifyRangeGestures} from './range-browser.mjs';
 import {verifyMotion} from './motion-browser.mjs';
 import {verifySiteSettings} from './settings-browser.mjs';
 import {verifyTemplateFlow,verifyFeedbackFlow} from './template-browser.mjs';
-import practice from '../public/demo/results.json' with { type: 'json' };
+import {changePage,newBatch} from '../src/model.ts';
+import practice from '../public/demo/mixed-results.json' with { type: 'json' };
+import garden from '../public/demo/results.json' with { type: 'json' };
 
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -122,7 +124,7 @@ async function verifyMobilePdf(browser, root) {
       } else {
         const chooser = page.waitForEvent('filechooser');
         await page.getByRole('button', {name:'导入作业', exact:true}).tap();
-        await (await chooser).setFiles(resolve(dist, 'demo/practice.pdf'));
+        await (await chooser).setFiles(resolve(dist, 'demo/mixed.pdf'));
       }
       const paper = page.locator('.paper[data-ready=true]');
       await paper.or(page.getByText(/toHex is not a function/)).first().waitFor();
@@ -131,6 +133,22 @@ async function verifyMobilePdf(browser, root) {
       await page.getByRole('button', {name:'下一页', exact:true}).tap();
       await page.locator('.sheet-index').filter({hasText:'02 / 05'}).waitFor();
       await paper.waitFor();
+      if (source === 'upload') {
+        const tap = name => page.getByRole('button',{name,exact:true}).tap();
+        await tap('我的作业');
+        await tap('设置');
+        await page.getByLabel('网站语言').selectOption('en');
+        await page.keyboard.press('Escape');
+        await tap('Task and grading instructions');
+        await tap('Use each page’s question');
+        assert.match(await page.getByLabel('Full prompt').inputValue(), /subjects may differ/);
+        await page.getByLabel('Maximum score',{exact:true}).fill('10');
+        await tap('Use cross-subject rubric');
+        assert.equal(await page.getByLabel('Criterion 1 name').inputValue(),'Requirements');
+        assert.equal(await page.getByLabel('Criterion 2 points').inputValue(),'4');
+        await page.screenshot({path:resolve(output,'mixed-task-en.png')});
+        assert.ok(await page.locator('.template-panel').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      }
     } finally { await page.close(); }
   }
 }
@@ -232,12 +250,15 @@ async function verifyAppearance(browser,root) {
     await inspectDesk(page,false);
     await verifyDeskContrast(page);
     await verifyTitleGlyphs(page);
-    await verifyScoreFit(page,'23.5');
+    await verifyScoreFit(page,'11.5');
     await page.getByRole('button',{name:'题目与批阅要求',exact:true}).click();
     await verifyTitleGlyphs(page);
-    await page.getByLabel('作业满分').fill('150');
+    const maximum = page.getByLabel('作业满分');
+    const previousMaximum = Number(await maximum.inputValue());
+    assert.equal(previousMaximum,12);
+    await maximum.fill('150');
     const criterion = page.getByLabel('维度 1 分值',{exact:true});
-    await criterion.fill(String(Number(await criterion.inputValue()) + 125));
+    await criterion.fill(String(Number(await criterion.inputValue()) + 150 - previousMaximum));
     await page.getByRole('button',{name:'确认批阅要求',exact:true}).click();
     await verifyScoreFit(page,'149.5');
     assert.equal(await page.getByRole('button',{name:'请 AI 先批',exact:true}).count(),1);
@@ -345,8 +366,9 @@ async function verifyDesk(browser, root) {
     assert.ok(corners.every(v=>v==='0px'), JSON.stringify(corners));
   };
   await square(page,'.paper, .toolbar, .tool, .page-card, .primary, .score-card, .status-pill');
-  const original=await page.request.get(root+'demo/practice.pdf');
+  const original=await page.request.get(root+'demo/mixed.pdf');
   assert.equal(original.status(),200);
+  assert.equal(createHash('sha256').update(await original.body()).digest('hex'),practice.sha256);
   assert.equal((await PDFDocument.load(await original.body())).getPageCount(),5);
   assert.equal(await page.getByRole('button',{name:'预设结果与原卷'}).count(),0);
   const archive=await browser.newPage();
@@ -366,20 +388,28 @@ async function verifyDesk(browser, root) {
   assert.equal(await score.inputValue(),'');
   const btn=(name)=>page.getByRole('button',{name,exact:true});
   await page.getByRole('button',{name:'题目与批阅要求',exact:true}).click();
-  if (await page.getByLabel('作业满分').inputValue() === '') await page.getByRole('button',{name:'使用练习用 25 分细则',exact:true}).click();
+  assert.equal(await page.getByLabel('作业满分').inputValue(),'12');
+  assert.equal(await page.locator('.tpl-criterion').count(),3);
+  for (const part of [1,2,3]) {
+    assert.equal(await page.getByLabel('维度 '+part+' 名称').inputValue(),'第（'+part+'）问');
+    assert.equal(await page.getByLabel('维度 '+part+' 分值').inputValue(),'4');
+  }
   await btn('确认批阅要求').click();
   assert.equal(await page.getByRole('button',{name:/验页与方向/}).count(),0);
   assert.equal(await btn('请 AI 先批').count(),1);
   for(let i=1;i<=5;i++){
     await select(i);await btn('载入样例建议').click();
-    await page.getByRole('checkbox',{name:'采用分数',exact:true}).check();await page.getByLabel(/在样卷的分数格/).check();
+    await page.getByRole('checkbox',{name:'采用分数',exact:true}).check();
+    await page.getByLabel(/在样卷的分数格|把分数标在建议位置/).check();
+    assert.equal(await page.locator('.transcript-box').inputValue(),practice.pages[i-1].transcript);
     const marks=page.locator('.annotation-option input');
     const expected=practice.pages[i-1].marks.length;
     assert.equal(await marks.count(),expected);
     for(let j=0;j<expected;j++)await marks.nth(j).check();
     await btn('采用所选建议').click();
+    assert.equal(await score.inputValue(),String(practice.pages[i-1].score));
   }
-  await select(1);assert.equal(await score.inputValue(),'19');
+  await select(1);assert.equal(await score.inputValue(),String(practice.pages[0].score));
   if(await btn('关闭提示').count())await btn('关闭提示').click();
   await page.screenshot({path:resolve(output,'desktop.png'),fullPage:true});
   await exporter.click();
@@ -391,21 +421,23 @@ async function verifyDesk(browser, root) {
 
   // Changing an existing mark and score must persist, and revision changes
   // after confirmation must revoke that page's confirmation.
-  await page.getByRole('button',{name:'编辑文字批注'}).click();
-  await page.getByLabel('卷面显示的文字').fill('Good ending! Revised.');
-  await score.fill('21');
+  const editComment=page.getByRole('button',{name:/^编辑(总评|文字)批注$/}).first();
+  const commentText=page.getByLabel(/^卷面(显示的文字|总评)$/);
+  await editComment.click();
+  await commentText.fill('请补充推理依据。');
+  await score.fill('9');
   await confirm();
   await page.getByRole('button',{name:'重新打开'}).waitFor();
-  await score.fill('22.5');
+  await score.fill('11.5');
   await saved();
   await approve.waitFor();
   assert.equal(await page.locator('.progress-row strong').innerText(),'0 / 5 页');
   await page.reload();
   await page.locator('.paper canvas').first().waitFor();
   await waitPaper();
-  assert.equal(await score.inputValue(),'22.5');
-  await page.getByRole('button',{name:'编辑文字批注'}).click();
-  assert.equal(await page.getByLabel('卷面显示的文字').inputValue(),'Good ending! Revised.');
+  assert.equal(await score.inputValue(),'11.5');
+  await editComment.click();
+  assert.equal(await commentText.inputValue(),'请补充推理依据。');
   await page.getByRole('button',{name:'顺时针旋转 90 度'}).click();
   await expectErrorNotification(page,'先移除');
   await page.getByRole('button',{name:'关闭提示'}).click();
@@ -531,6 +563,70 @@ async function verifyDesk(browser, root) {
   await mobile.screenshot({path:resolve(output,'mobile-review.png'),fullPage:true});
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);assert.deepEqual(outgoing,[]);
 }
+async function verifyArchivedPractice(browser, root) {
+  const page = await browser.newPage({viewport:{width:1440,height:960}});
+  const title = '旧版试批样卷 · 英语续写';
+  const button = name => page.getByRole('button',{name,exact:true});
+  const score = page.getByLabel('本页得分');
+  const checkArchive = async () => {
+    await activeBatch(page,title);
+    assert.equal(await page.locator('.sheet-index').innerText(),'02 / 05');
+    assert.equal(await score.inputValue(),'13.5');
+    await button('编辑文字批注').click();
+    assert.equal(await page.getByLabel('卷面显示的文字').inputValue(),'保留教师批注');
+  };
+  try {
+    // The original IndexedDB format used the PDF hash before samples had named slots.
+    const batch = newBatch(garden.sha256,'practice.pdf','demo',garden.pages.map(() =>
+      ({width:595.2756,height:841.8898,rotate:0,printSafe:true})));
+    const note = {id:'teacher',kind:'note',x:.2,y:.3,x2:.5,y2:.4,label:'保留教师批注',note:'',excerpt:''};
+    await page.route(root+'seed.html',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}));
+    await page.goto(root+'seed.html');
+    await page.evaluate(async batch => {
+      const blob = await (await fetch('demo/practice.pdf')).blob();
+      const db = await new Promise((resolve,reject) => {
+        const request = indexedDB.open('essay-grader-v1',1);
+        request.onupgradeneeded = () => ['batches','sources','settings'].forEach(name=>request.result.createObjectStore(name));
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const tx = db.transaction(['batches','sources','settings'],'readwrite');
+      tx.objectStore('batches').put(batch,batch.id);
+      tx.objectStore('sources').put(blob,batch.id);
+      tx.objectStore('settings').put(batch.id,'active');
+      tx.objectStore('settings').put(1,'page:'+batch.id);
+      await new Promise((resolve,reject) => {
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+      });
+      db.close();
+    },changePage(batch,1,{score:13.5,marks:[note]}));
+    await page.goto(root);
+    await checkArchive();
+    await button('题目与批阅要求').click();
+    assert.equal(await page.getByLabel('作业标题',{exact:true}).inputValue(),'A Place to Learn');
+    assert.equal(await page.getByLabel('作业满分').inputValue(),'25');
+    await button('确认批阅要求').click();
+    await button('上一页').click();
+    await button('载入样例建议').click();
+    assert.equal(await page.locator('.transcript-box').inputValue(),garden.pages[0].transcript);
+    await button('下一页').click();
+    await page.getByText('已保存到本机',{exact:true}).waitFor();
+    await page.goto(root+'sample/');
+    await activeBatch(page,'试批样卷');
+    assert.equal(await page.locator('.sheet-index').innerText(),'01 / 05');
+    assert.equal(await score.inputValue(),'');
+    await button('重置试批样卷').click();
+    await button('确认重置样卷').click();
+    await page.locator('.catalog-open').getByText(title,{exact:true}).click();
+    await checkArchive();
+    await page.reload();
+    await checkArchive();
+    await button('上一页').click();
+    assert.equal(await page.locator('.transcript-box').inputValue(),garden.pages[0].transcript);
+  } finally { await page.close(); }
+}
+
 async function verifyDirectoryDisclosure(browser, root) {
   for (const mobile of [false, true]) {
     const page = await browser.newPage({
@@ -645,6 +741,7 @@ try {
     blockers: () => verifyBlockerHints({browser,origin,root,output}),
     motion: () => verifyMotion({browser,origin,root}),
     desk: () => verifyDesk(browser,root),
+    'archived-practice': () => verifyArchivedPractice(browser,root),
     directory: () => verifyDirectoryDisclosure(browser,root),
     'real-samples': () => verifyFreePapers({browser,origin,root,output}),
     grading: () => verifyAssistant({browser,origin,root,output}),

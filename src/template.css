@@ -68,7 +68,8 @@
 .tpl-send .primary, .tpl-send .tpl-link { justify-self: start }
 .template-panel .tpl-check { display: flex; align-items: center; min-height: 44px; gap: 7px; font-weight: 500 }
 .tpl-check input { flex: none; margin: 0; accent-color: var(--template-blue) }
-.tpl-title-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(62px,.28fr); gap: 8px }
+.tpl-title-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(62px,.28fr); gap: 8px; align-items: end }
+.tpl-title-grid:lang(en) { grid-template-columns: minmax(0,1fr) minmax(8.5em,.28fr); }
 .tpl-review h4 { margin: 0 }
 .tpl-questions, .tpl-rubric { min-width: 0; }
 .tpl-rubric { gap: 10px; }

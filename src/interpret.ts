@@ -55,28 +55,59 @@ export function readLabelLocation(value: unknown, masks?: readonly Region[], ran
   return { labelLocation: null, labelLocationIssue: 'invalid' };
 }
 
-function uniqueOffset(text: string, literal: string): number {
-  const letter = /[\p{L}\p{N}]/u;
+// Han text needs no spaces around an exact quote. Keep neighboring words,
+// quantities and identifiers intact, including both sides of a decimal point.
+const wordPart = (char: string) => /[\p{L}\p{M}\p{N}]/u.test(char) && !/\p{Script=Han}/u.test(char);
+const splitsWord = (text: string, offset: number) =>
+  offset > 0 && offset < text.length && wordPart(text[offset - 1]) && wordPart(text[offset]);
+
+function splitsToken(text: string, offset: number) {
+  if (splitsWord(text, offset)) return true;
+  const dot = /[.．]/u.test(text[offset - 1]) ? offset - 1 : offset;
+  return dot > 0 && /\p{Nd}[.．]\p{Nd}/u.test(text.slice(dot - 1, dot + 2));
+}
+
+// In an equation, a coefficient or a subscripted variable may touch the next
+// factor. Only a like-for-like replacement can use this internal boundary.
+function startsProduct(context: string, offset: number, literal: string, replacement?: unknown) {
+  if (typeof replacement !== 'string' || !/[=＝+＋−×÷(（-]\s*$/u.test(context.slice(0, offset))) return false;
+  const rest = context.slice(offset + literal.length);
+  const number = /^\d+(?:[.．]\d+)?$/u;
+  const variable = /^[a-zA-Z]_[A-Z]$/u;
+  if (number.test(literal) && number.test(replacement))
+    return /^(?:[a-zA-Z][₀-₉]+)+(?![\p{L}\p{M}\p{N}_])/u.test(rest);
+  return variable.test(literal) && variable.test(replacement) && /^[a-z](?![\p{L}\p{M}\p{N}_])/u.test(rest);
+}
+
+function uniqueOffset(text: string, literal: string, replacement?: unknown): number {
   let found = -1;
   for (let i = text.indexOf(literal); i !== -1; i = text.indexOf(literal, i + 1)) {
-    if ((letter.test(literal[0]) && letter.test(text[i - 1] ?? '')) ||
-        (letter.test(literal[literal.length - 1]) && letter.test(text[i + literal.length] ?? ''))) continue;
+    if (splitsToken(text, i)) continue;
+    if (splitsToken(text, i + literal.length) && !startsProduct(text, i, literal, replacement)) continue;
     if (found !== -1) return -1;
     found = i;
   }
   return found;
 }
 
-function locateQuote(line: string, quote: string, context: unknown) {
+function locateQuote(line: string, quote: string, context: unknown, replacement?: unknown) {
   if (!str(context, 450) || !context.trim() || context.includes('[?]')) return -1;
   const start = uniqueOffset(line, context);
   if (start < 0) return -1;
-  const inContext = uniqueOffset(context, quote);
+  const inContext = uniqueOffset(context, quote, /[=＝]/u.test(line) ? replacement : undefined);
   if (inContext < 0) return -1;
   // A lone word is evidence only on a line with no other words to quote.
   if (!/[\p{L}\p{N}]/u.test(context.replace(quote, '')) &&
       /[\p{L}\p{N}]/u.test(line.replace(context, ''))) return -1;
   return start + inContext;
+}
+
+// A value can change without its unit changing. For a whole calculation,
+// allow variables and operators but no prose around the expression.
+const quantity = /^[+−-]?\p{Nd}+(?:[.．]\p{Nd}+)?\s+([\p{L}\p{N}·/%°]+)$/u;
+function isFormula(text: string) {
+  return /\p{Nd}/u.test(text) && /[\p{Sm}*/-]/u.test(text) &&
+    /^[\p{L}\p{N}\p{Sm}\s.()*/%°-]+$/u.test(text) && !/\p{L}{2}/u.test(text);
 }
 
 type PaperEdit = 'replace' | 'delete' | 'insert-before' | 'insert-after' | 'optional' | 'praise';
@@ -88,6 +119,9 @@ function validEdit(edit: unknown, quote: string, substitution: string): edit is 
     return /^[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*$/u.test(quote);
   }
   if (edit !== 'replace') return false;
+  const unit = quantity.exec(quote)?.[1];
+  if (unit && unit === quantity.exec(substitution)?.[1]) return true;
+  if (isFormula(quote) && isFormula(substitution)) return true;
   // An unchanged outer word needs its own measured anchor for an insertion/deletion.
   const original = quote.split(/\s+/), proposed = substitution.split(/\s+/);
   return original.length === 1 && proposed.length === 1 ||
@@ -97,10 +131,7 @@ function validEdit(edit: unknown, quote: string, substitution: string): edit is 
 function isAdjacentText(text: string, insertion: string, before: boolean) {
   const side = before ? text.trimEnd() : text.trimStart();
   const found = before ? side.endsWith(insertion) : side.startsWith(insertion);
-  if (!found) return false;
-  const adjacent = before ? side[side.length - insertion.length - 1] : side[insertion.length];
-  return !/[\p{L}\p{N}]/u.test(insertion[before ? 0 : insertion.length - 1]) ||
-    !/[\p{L}\p{N}]/u.test(adjacent ?? '');
+  return found && !splitsWord(side, before ? side.length - insertion.length : insertion.length);
 }
 
 export function markPosition(edit: PaperEdit, box: Region, gapX: unknown, quote: string):
@@ -125,7 +156,7 @@ function editDescription(edit: PaperEdit, quote: string, substitution: string) {
     case 'delete': return t(`删除「${quote}」`, `Delete “${quote}”`);
     case 'insert-before': return t(`在「${quote}」前补「${substitution}」`, `Insert “${substitution}” before “${quote}”`);
     case 'insert-after': return t(`在「${quote}」后补「${substitution}」`, `Insert “${substitution}” after “${quote}”`);
-    case 'praise': return t(`好词好句「${quote}」`, `Effective writing: “${quote}”`);
+    case 'praise': return t(`亮点「${quote}」`, `Strength: “${quote}”`);
     case 'optional': return t(`可选润色「${quote}」`, `Optional refinement: “${quote}”`) + (substitution ? ' → ' + substitution : '');
     case 'replace': return quote + ' → ' + substitution;
   }
@@ -141,7 +172,8 @@ function studentTranscript(transcript: string, prompt: string) {
   const student: string[] = [];
   let removedPrint = false;
   for (const line of transcript.split(/\r?\n/)) {
-    const parts = line.match(/[^.!?。！？]+(?:[.!?。！？]+|$)|[.!?。！？]+/gu) ?? [line];
+    // A decimal point is not a sentence stop, even if the prefix matches the prompt.
+    const parts = line.match(/(?:\p{Nd}\.(?=\p{Nd})|[^.!?。！？])+(?:[.!?。！？]+|$)|[.!?。！？]+/gu) ?? [line];
     const kept = parts.filter(part => {
       const literal = normalize(part);
       const isPrinted = literal.length >= 8 && printed.includes(literal) &&
@@ -166,7 +198,8 @@ function correctionLines(lines: {number: number; text: string}[], entries: unkno
     if (!object(entry) || entry.source !== 'student' || typeof entry.line !== 'number' ||
         !Number.isInteger(entry.line) || !str(entry.quote, 140) || !entry.quote.trim()) continue;
     const i = entry.line - 1;
-    if (lines[i] && lines[i] !== written[i] && locateQuote(lines[i].text, entry.quote, entry.context) >= 0)
+    if (lines[i] && lines[i] !== written[i] && locateQuote(lines[i].text, entry.quote, entry.context,
+      entry.edit === 'replace' ? entry.substitution : undefined) >= 0)
       return lines;
   }
   return written;
@@ -242,7 +275,7 @@ export function interpretReview(
     const shifted = line && line !== original[index];
     const offset = line && str(quote, 140) && quote.trim() && quote === quote.trim() &&
         (!shifted || (str(c.context, 450) && c.context.trim() && uniqueOffset(text, c.context) >= 0))
-      ? locateQuote(line.text, quote, c.context) : -1;
+      ? locateQuote(line.text, quote, c.context, edit === 'replace' ? substitution : undefined) : -1;
     if (c.source !== 'student' || !str(quote, 140) || !quote.trim() ||
         !line || offset < 0) {
       addNote(displaySystemMessage('有一处候选无法唯一对应学生原词，请在原页核对。'));

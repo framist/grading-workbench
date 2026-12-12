@@ -22,7 +22,7 @@ export async function verifyBlockerHints({ browser, origin, root, output }) {
       const score = page.getByLabel('本页得分');
       await activateByKeyboard(page, button('查看样卷的批阅要求'));
       await page.getByRole('dialog',{name:'题目与批阅要求'}).waitFor();
-      if (await page.getByLabel('作业满分').inputValue() === '') await button('使用练习用 25 分细则').click();
+      assert.equal(await page.getByLabel('作业满分').inputValue(), '12');
       await button('确认批阅要求').click();
 
       // A teacher's zero must remain separate from the offered score.
@@ -56,9 +56,9 @@ export async function verifyBlockerHints({ browser, origin, root, output }) {
       assert.match(await page.locator('#teacher-score-hint').innerText(), /填写本页得分/);
       assert.equal(await score.getAttribute('aria-invalid'), 'true');
       if (mobile) await page.screenshot({path:resolve(output,'review-missing-score-mobile.png')});
-      await score.fill('25.2');
+      await score.fill('12.2');
       await approve.click();
-      assert.match(await page.locator('#teacher-score-hint').innerText(), /0–25.*0\.5/);
+      assert.match(await page.locator('#teacher-score-hint').innerText(), /0–12.*0\.5/);
       assert.ok(await score.evaluate(el => el === document.activeElement));
       await score.fill('0');
       await approve.click();
@@ -66,13 +66,13 @@ export async function verifyBlockerHints({ browser, origin, root, output }) {
 
       await score.fill('30');
       await approve.waitFor();
-      assert.match(await page.locator('#teacher-score-hint').innerText(), /0–25/);
+      assert.match(await page.locator('#teacher-score-hint').innerText(), /0–12/);
       if (mobile) await switchScreen(page, '我的作业');
       await button('导出作业').click();
       assert.equal(await button('下载 PDF').isDisabled(), true);
       await activateByKeyboard(page,button('去复核第 1 页'));
       await page.waitForFunction(() => document.activeElement?.id === 'teacher-score');
-      await score.fill('20.5');
+      await score.fill('10.5');
       await approve.click();
       await button('重新打开').waitFor();
 

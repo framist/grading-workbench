@@ -218,7 +218,7 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
             proofLayout, correctionFontRange,
             reviewRounds,
             instructions: instructionsForLanguage(reviewInstructions(batch.setup.scoringEnabled !== false, proofLayout, correctionFontRange), language),
-            questionType: '英语作文',
+            questionType: requestSetup.task.title,
             setup: structuredClone(requestSetup),
             inputScope: 'whole-page',
             maskCount: batch.pages[basis.sourceIndex].privacyMasks?.length ?? 0,

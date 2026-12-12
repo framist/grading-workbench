@@ -3,7 +3,8 @@ import type { AssistanceProvider, AssistanceResult } from './provider-contract';
 import type { Fixture } from './types';
 import { ReviewPool, type QueueEvent } from './reviewPool.ts';
 export type { QueueEvent } from './reviewPool.ts';
-import { CRITERIA, DEMO_TASK, validateResult } from './assistance.ts';
+import { CRITERIA, practiceTemplate, rubricMaximum, validateResult } from './assistance.ts';
+import { mixedTemplate } from './mixedSample.ts';
 import { REAL_SAMPLE_HASH, REAL_TASK } from './realSample.ts';
 import { touchesPrivacyMask } from './model.ts';
 import { PAPER_WIDTH, scoreBounds } from './scorePlacement.ts';
@@ -37,15 +38,17 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
         );
         return validateResult(result, req);
       }
+      const mixed = mixedTemplate(req.basis.batchId);
       const f = fixturesByPage[req.basis.sourceIndex];
-      if (!f || f.sourceIndex !== req.basis.sourceIndex || typeof f.transcript !== 'string' || !!f.ai !== real)
+      if (!f || f.sourceIndex !== req.basis.sourceIndex || typeof f.transcript !== 'string' ||
+          !!f.ai !== real || !!f.question !== !!mixed || (mixed && f.points?.length !== mixed.rubric.length))
         throw new Error(t('样卷与示例建议不匹配，你仍可自己批阅。', 'The example suggestions don’t match this page. You can still grade it yourself.'));
       if (req.basis.angle !== 0) {
         result.priority = 'review';
         result.notes.push(t('样卷已经旋转，请转回原方向再载入建议，以免批注错位。', 'Rotate the example back before loading suggestions so the annotations line up.'));
         return validateResult(result, req);
       }
-      const task = real ? REAL_TASK : DEMO_TASK;
+      const { task, rubric } = real ? { task: REAL_TASK, rubric: CRITERIA } : practiceTemplate(req.basis.batchId);
       const sameTask = normalize(req.setup.task.title) === normalize(task.title) &&
         normalize(req.setup.task.prompt) === normalize(task.prompt);
       if (!sameTask) {
@@ -62,10 +65,14 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
       };
       if (!real) result.notes.push(t('内容来自合成预置证据。', 'The content comes from preset synthetic sample evidence.'));
       const guidance = req.setup.task.reviewGuidance?.trim();
-      if ((real || guidance) && guidance !== task.reviewGuidance) {
+      if ((real || mixed || guidance) && guidance !== task.reviewGuidance) {
         result.priority = 'review';
         result.notes.push(t('批阅要求已更改，请按新要求核对原卷。', 'The review requirements have changed. Check the source against the current requirements.'));
         return validateResult(result, req);
+      }
+      if (f.question) {
+        result.taskMatch = 'match';
+        result.taskEvidence = f.question;
       }
       if (f.ai) {
         result.model = f.ai.model;
@@ -85,14 +92,14 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
       if (f.scoreSpot && !touchesPrivacyMask(scoreBounds(f.scoreSpot, f.score, paperHeight), req.privacyMasks))
         result.scoreSpot = { ...f.scoreSpot };
       const sameRubric =
-        req.maxScore === 25 &&
-        req.setup.rubric.length === CRITERIA.length &&
+        req.maxScore === rubricMaximum(rubric) &&
+        req.setup.rubric.length === rubric.length &&
         req.setup.rubric.every(
           (r, i) =>
-            r.id === CRITERIA[i].id &&
-            r.weight === CRITERIA[i].weight &&
-            r.label === CRITERIA[i].label &&
-            r.guidance === CRITERIA[i].guidance,
+            r.id === rubric[i].id &&
+            r.weight === rubric[i].weight &&
+            r.label === rubric[i].label &&
+            r.guidance === rubric[i].guidance,
         );
       if (sameRubric) {
         result.grade = {
@@ -104,7 +111,7 @@ export function offlineProvider(fixturesByPage: Fixture[] = []): AssistanceProvi
             reason: f.reasons?.[i] ?? t('请人工复核。', 'Review manually.'),
           })),
         };
-        if (f.score <= 18 && result.priority === 'normal') result.priority = 'review';
+        if (f.score / req.maxScore <= 0.72 && result.priority === 'normal') result.priority = 'review';
       } else {
         result.priority = 'review';
         result.scoreSpot = null;

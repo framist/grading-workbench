@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { checkToolStrip, switchScreen } from './desk-layout.mjs';
-import practice from '../public/demo/results.json' with { type: 'json' };
+import practice from '../public/demo/mixed-results.json' with { type: 'json' };
 
 async function checkFit(page, width) {
   const overflow = await page.evaluate(() => {
@@ -28,10 +28,10 @@ async function verifyLongSuggestionList(browser, root) {
   const page = await browser.newPage({ viewport: { width: 1316, height: 889 }, reducedMotion: 'reduce' });
   const button = name => page.getByRole('button', { name, exact: true });
   try {
-    await page.route('**/demo/results.json', async route => {
+    await page.route('**/demo/mixed-results.json', async route => {
       const response = await route.fetch();
       const sample = await response.json();
-      const marks = sample.pages[0].marks;
+      const marks = sample.pages[0].marks.filter(mark => mark.kind !== 'comment');
       // Keep the last suggestion near the bottom of the paper as the sample grows.
       const length = Math.ceil(21 / marks.length) * marks.length;
       sample.pages[0].marks = Array.from({ length }, (_, i) => ({
@@ -155,7 +155,7 @@ export async function verifyTeacherWorkflow({ browser, root, output }) {
         await button('下一页').click();
         await current(2);
         await button('我自己批').click();
-        await score.fill('17');
+        await score.fill('7');
         await button('仅确认本页').click();
         await saved();
         await current(2);
@@ -172,8 +172,11 @@ export async function verifyTeacherWorkflow({ browser, root, output }) {
       assert.equal(await page.locator('.page-heading').evaluate(el => getComputedStyle(el).borderBottomStyle), 'solid');
       assert.equal(await page.locator('.page-card').first().evaluate(el => getComputedStyle(el).borderBottomStyle), 'dashed');
       await checkSampleMarkIcons(page.locator('.locate-mark'));
-      assert.equal(await first.locator('strong').innerText(), 'teach → taught');
-      await first.getByRole('button', {name:/下划线.*teach → taught/}).locator('.mark-icon').click();
+      const original = practice.pages[0].marks[0];
+      assert.equal(original.kind, 'underline');
+      const caption = original.excerpt + ' → ' + original.label;
+      assert.equal(await first.locator('strong').innerText(), caption);
+      await first.getByRole('button', {name:/^下划线/}).filter({hasText:caption}).locator('.mark-icon').click();
       await page.locator('.proposal-location').waitFor();
       await page.waitForFunction(() => {
         const location = document.querySelector('.proposal-location').getBoundingClientRect();
@@ -195,8 +198,9 @@ export async function verifyTeacherWorkflow({ browser, root, output }) {
       await mark.waitFor();
       await checkSampleMarkIcons(page.locator('.mark-title'));
       const correction = mark.locator('textarea').first();
-      await correction.fill('taught!');
-      await score.fill('20.5');
+      const edited = original.label + '（复核）';
+      await correction.fill(edited);
+      await score.fill('10.5');
       await capture('marking');
       await button('确认并批下一页').click();
       const next = width === 1366 ? 3 : 2;
@@ -209,8 +213,8 @@ export async function verifyTeacherWorkflow({ browser, root, output }) {
       if (next === 3) await button('上一页').click();
       await current(1);
       if (mobile) await switchScreen(page,'批阅');
-      assert.equal(await score.inputValue(),'20.5');
-      assert.ok((await page.locator('.mark-stack').innerText()).includes('taught!'));
+      assert.equal(await score.inputValue(),'10.5');
+      assert.ok((await page.locator('.mark-stack').innerText()).includes(edited));
       await button('重新打开').waitFor();
       if (mobile || width === 1366) {
         await button('下一待批页').click();
@@ -218,7 +222,7 @@ export async function verifyTeacherWorkflow({ browser, root, output }) {
           await current(n);
           if (mobile) await switchScreen(page,'批阅');
           await button('我自己批').click();
-          await score.fill('18');
+          await score.fill('8');
           await button(n === 5 ? '确认本页' : '确认并批下一页').click();
         }
         await saved();
@@ -247,26 +251,26 @@ export async function verifyApprovalConflict({ browser, root, output }) {
     await button(older, '查看样卷的批阅要求').click();
     await button(older, '确认批阅要求').click();
     await button(older, '我自己批').click();
-    await older.locator('#teacher-score').fill('17');
+    await older.locator('#teacher-score').fill('7');
     await saved(older);
     const newer = await context.newPage();
     await newer.goto(root);
-    await newer.locator('#teacher-score').fill('19');
+    await newer.locator('#teacher-score').fill('9');
     await saved(newer);
     await button(older, '确认并批下一页').click();
     await older.locator('.local-indicator[data-state=conflict]').waitFor();
     await older.locator('#approval-hint').filter({hasText:'作业未保存'}).waitFor();
     assert.equal(await older.locator('.sheet-index').innerText(), '01 / 05');
     assert.equal(await older.locator('progress').getAttribute('value'), '0');
-    assert.equal(await older.locator('#teacher-score').inputValue(), '17');
+    assert.equal(await older.locator('#teacher-score').inputValue(), '7');
     assert.equal(await button(older, '确认并批下一页').isDisabled(), true);
     assert.equal(await button(older, '返回欢迎页').isDisabled(), true);
     await older.goBack();
     await older.waitForURL(root + 'sample/');
-    assert.equal(await older.locator('#teacher-score').inputValue(), '17');
+    assert.equal(await older.locator('#teacher-score').inputValue(), '7');
     await older.screenshot({path:resolve(output,'approval-conflict.png')});
     await older.reload();
-    assert.equal(await older.locator('#teacher-score').inputValue(),'19');
+    assert.equal(await older.locator('#teacher-score').inputValue(),'9');
     assert.equal(await older.locator('progress').getAttribute('value'),'0');
   } finally { await context.close(); }
 }

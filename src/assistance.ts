@@ -23,6 +23,7 @@ import type { SourceBatch } from './model.ts';
 type ValidationRequest = Pick<AssistanceRequest, 'basis' | 'kind' | 'setup' | 'maxScore' | 'privacyMasks'>;
 import { validScoreSpot } from './scorePlacement.ts';
 import { REAL_SAMPLE_HASH } from './realSample.ts';
+import { mixedTemplate } from './mixedSample.ts';
 import { approved, changePage, displayAngle, displaySize, FULL_PAGE, markOk, scoreOk, touchesPrivacyMask } from './model.ts';
 
 export const DEMO_TASK = {
@@ -93,12 +94,21 @@ const sameGeo = (a: PageGeometry, b: PageGeometry) =>
   a.rotate === b.rotate &&
   a.printSafe === b.printSafe;
 const blankPageAid = () => ({ job: null, decision: null, transcript: '', criterionScores: null });
-const BASE_TOTAL = 25;
+
+// The earliest synthetic papers used the garden story.
+export function practiceTemplate(batchId?: string) {
+  return mixedTemplate(batchId) ?? { task: DEMO_TASK, rubric: CRITERIA };
+}
+
+export function rubricMaximum(criteria: Criterion[]) {
+  return criteria.reduce((sum, item) => sum + item.weight, 0);
+}
 
 /** Scale exact default rubric weights to any supported integer total without drift. */
-export function suggestedRubric(max: number, title = '', prompt = '') {
+export function scaleRubric(criteria: Criterion[], max: number) {
   need(Number.isInteger(max) && max >= 1 && max <= 150, '满分须为 1–150 的整数。');
-  const exact = CRITERIA.map((x) => (max * x.weight) / BASE_TOTAL),
+  const total = rubricMaximum(criteria);
+  const exact = criteria.map((x) => (max * x.weight) / total),
     weights = exact.map(Math.floor);
   let rest = max - weights.reduce((a, b) => a + b, 0);
   const order = weights
@@ -108,12 +118,15 @@ export function suggestedRubric(max: number, title = '', prompt = '') {
     if (rest-- <= 0) break;
     weights[i]++;
   }
+  return criteria.map((x, i) => ({ ...x, weight: weights[i] }));
+}
+
+export function suggestedRubric(max: number, title = '', prompt = '') {
   const words = (title + ' ' + prompt).toLowerCase(),
     report = /report|survey|data|图表|调查/.test(words);
   const opinion = /opinion|agree|argument|whether|观点|议论/.test(words);
-  return CRITERIA.map((x, i) => ({
+  return scaleRubric(CRITERIA, max).map((x, i) => ({
     ...x,
-    weight: weights[i],
     guidance:
       i !== 0
         ? x.guidance
@@ -129,26 +142,23 @@ export function suggestedRubric(max: number, title = '', prompt = '') {
 
 export function suggestSetup({
   kind,
+  batchId,
   maxScore,
   title = '',
   prompt = '',
 }: {
   kind: Kind;
+  batchId?: string;
   maxScore: number;
   title?: string;
   prompt?: string;
 }): SetupInput & { region: Region } {
-  const demoTask = kind === 'demo' && !trimmed(title) && !trimmed(prompt);
-  const task = demoTask
-    ? snap(DEMO_TASK)
-    : {
-        title: trimmed(title) || '本次英语作文',
-        prompt: trimmed(prompt) || '请录入本次考试的完整英文题干、字数要求与需要覆盖的要点。',
-      };
+  const preset = kind === 'demo' && !trimmed(title) && !trimmed(prompt) ? practiceTemplate(batchId) : null;
+  const task = preset ? snap(preset.task) : { title: trimmed(title), prompt: trimmed(prompt) };
   return {
     task,
-    rubric: demoTask
-      ? suggestedRubric(maxScore, 'story')
+    rubric: preset
+      ? scaleRubric(preset.rubric, maxScore)
       : suggestedRubric(maxScore, task.title, task.prompt),
     region: { ...FULL_PAGE },
   };
@@ -160,8 +170,7 @@ export function withAssist(batch: SourceBatch | Batch): Batch {
   return {
     ...batch,
     setup: {
-      ...suggestSetup({ kind: batch.kind, maxScore: batch.maxScore }),
-      ...(batch.kind === 'demo' ? {} : { task: { title: '', prompt: '' } }),
+      ...suggestSetup({ kind: batch.kind, batchId: batch.id, maxScore: batch.maxScore }),
       revision: 0,
       confirmed: false,
       legacy: true,
@@ -170,7 +179,10 @@ export function withAssist(batch: SourceBatch | Batch): Batch {
   };
 }
 export function assistedNew(batch: SourceBatch): Batch {
-  const b = withAssist(batch);
+  // Only a fresh built-in paper takes its maximum from the printed rubric.
+  // A restored batch or a teacher upload may have a different grading scale.
+  const preset = batch.kind === 'demo' && mixedTemplate(batch.id);
+  const b = withAssist(preset ? { ...batch, maxScore: rubricMaximum(preset.rubric) } : batch);
   return { ...b, setup: { ...b.setup, legacy: false } };
 }
 export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { draft = false } = {}) {
@@ -209,7 +221,7 @@ export function checkSetup<T extends SetupInput>(value: T, maxScore: number, { d
         validText(c.guidance, 350),
       displaySystemMessage('评分维度的名称、分值或说明无效。'),
     );
-  need(value.rubric.reduce((a, c) => a + c.weight, 0) === maxScore, displaySystemMessage('分项满分之和必须等于作业满分。'));
+  need(rubricMaximum(value.rubric) === maxScore, displaySystemMessage('分项满分之和必须等于作业满分。'));
   return value;
 }
 export function reviseSetup(b: Batch, value: SetupInput, maxScore = b.maxScore): Batch {
@@ -498,6 +510,7 @@ const rubricById = (s: SetupInput): Record<string, Criterion> =>
 export function validateResult(result: AssistanceResult, request: ValidationRequest) {
   const remote = ['openai-sol-v1', 'openai-responses-v2'].includes(result?.provider);
   const realSample = request.kind === 'photo' && request.basis.batchId === REAL_SAMPLE_HASH;
+  const mixedSample = request.kind === 'demo' && mixedTemplate(request.basis.batchId);
   const modelReview = remote || realSample;
   need(
     result?.version === 1 &&
@@ -506,7 +519,7 @@ export function validateResult(result: AssistanceResult, request: ValidationRequ
     displaySystemMessage('助手结果与任务、来源页或修订版本不符。'),
   );
   if (result.taskMatch !== undefined) {
-    need(modelReview && ['match', 'mismatch', 'uncertain'].includes(result.taskMatch)
+    need((modelReview || mixedSample) && ['match', 'mismatch', 'uncertain'].includes(result.taskMatch)
       && validText(result.taskEvidence, 250), displaySystemMessage('任务匹配信息无效。'));
     if (result.taskMatch !== 'match') {
       need(result.grade === null && result.scoreSpot === null && result.transcript === null

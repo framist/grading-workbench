@@ -103,7 +103,7 @@ export function BoardLogo() {
       </span>
       <span>{t("批阅台", "Grading workbench")}</span>
       <b>／</b>
-      <span className="logoline">{t("英语作文", "English essays")}</span>
+      <span className="logoline">{t("原卷批注", "Paper review")}</span>
     </div>
   );
 }

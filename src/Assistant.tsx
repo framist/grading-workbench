@@ -220,7 +220,7 @@ function PageSuggestions({
         </div>
       )}
       {result?.taskMatch && result.taskMatch !== "match" && <p className="modal-warn" role="status">
-        {t("请核对这页是否答了同一道题，再决定如何批阅。", "Check that this page answers the same prompt before grading.")}
+        {t("请核对这页题目是否符合本次批阅要求。", "Check that this question fits the confirmed task.")}
       </p>}
       {notes && notes.length > 0 && (
         <ul className="proposal-notes">

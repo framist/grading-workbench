@@ -157,6 +157,7 @@ export interface TemplateRun {
 }
 export interface Fixture {
   sourceIndex: number;
+  question?: string;
   reference: string;
   time: string;
   marks: Mark[];

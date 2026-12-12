@@ -22,7 +22,7 @@ export function instructionsForLanguage(instructions: string, language: Locale =
 function updatePage() {
   if (typeof document === 'undefined' || !document.documentElement) return;
   document.documentElement.lang = t('zh-CN', 'en');
-  document.title = t('批阅台 · 英语作文', 'Writing Review Workbench');
+  document.title = t('批阅台 · 原卷批注', 'Grading Workbench');
 }
 updatePage();
 

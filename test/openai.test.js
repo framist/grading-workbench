@@ -540,6 +540,34 @@ test('only the confirmed batch brief and rubric reach the network; local paper m
   });
 });
 
+test('mixed-subject reviews require teacher scope and keep original notation in either feedback language', async () => {
+  const task = {title:'分科练习', prompt:'每页可为不同科目的独立题，按本页印刷题干批阅。'};
+  const rubric = [{id:'reasoning', label:'解题过程', weight:25, guidance:'核对算式和单位。'}];
+  const transcript = '总路程是3×5=12米。';
+  const correction = {...input.corrections[0], quote:'12', substitution:'15', context:'3×5=12米', reason:'核对乘法。'};
+  for (const language of ['zh','en']) for (const scoringEnabled of [true, false]) {
+    const request = {...req, setup:{...req.setup, task, rubric, scoringEnabled}};
+    const result = await gradePage('unit-only', request, 'data:image/jpeg;base64,QQ==', {
+      language,
+      fetcher: async (_, init) => {
+        const body = JSON.parse(init.body);
+        assert.match(body.instructions, /Only if the confirmed task explicitly allows different questions or subjects/);
+        assert.match(body.instructions, /If the question varies by page and cannot be identified, return uncertain/);
+        assert.match(body.instructions, /For a story continuation/);
+        assert.doesNotMatch(body.instructions, /as an English teacher/);
+        assert.deepEqual(JSON.parse(body.input[0].content[0].text),
+          scoringEnabled ? {task, rubric, maximum:25} : {task});
+        return response({...input, taskEvidence:'按题干“每秒3米，持续5秒”求路程。', transcript,
+          corrections:[correction], breakdown:[{id:'reasoning', points:20, reason:'列式正确，乘积有误。'}]});
+      },
+    });
+    assert.equal(result.transcript.text, transcript);
+    assert.equal(result.ink[0].mark.excerpt, '12');
+    assert.equal(result.ink[0].mark.label, '15');
+    assert.equal(result.grade?.score, scoringEnabled ? 20 : undefined);
+  }
+});
+
 test('unrelated and unverified tasks retain evidence and receipt but cannot generate adoptable work', () => {
   const usage = { input:3, output:2 };
   for (const scoringEnabled of [true, false]) {
@@ -653,7 +681,7 @@ test('the scored and unscored provider requests produce the same grounded inline
     assert.deepEqual(marks.map(m=>m.kind),['caret','strike','underline','refine','praise']);
     assert.deepEqual(marks.map(m=>m.label),['to','','arrives','clear','']);
     assert.equal(marks[4].excerpt, 'A hush fell over the room');
-    assert.match(marks[4].note,/好词好句/);
+    assert.match(marks[4].note,/亮点/);
     assert.deepEqual([marks[0].x,marks[0].x2,marks[0].y,marks[0].y2],[.209,.209,.1+.02,.1+.02]);
     assert.deepEqual(marks[0].sourceBox,{x:.14,x2:.2,y:.1,y2:.1+.02});
     assert.equal(marks[1].y,(.2+.2+.02)/2);
@@ -703,6 +731,95 @@ test('repeated words can be located by exact local context; contradictory or unc
   assert.equal(run(c,{...c,edit:'optional',substitution:'a'}).ink[0].mark.kind,'strike');
   assert.equal(run({...c,edit:'optional',substitution:'a'},{...c,edit:'optional',substitution:'one'},c).ink[0].mark.kind,'strike');
   assert.equal(run({...c,source:'printed'}).ink.length,0);
+});
+
+test('a Chinese or mathematical quote still needs a unique, verbatim context and a complete token', () => {
+  const marks = (transcript, quote, context, substitution) => interpretReview(req, {
+    ...input, transcript, corrections:[{...input.corrections[0],quote,context,substitution}],
+  }).ink.map(entry => entry.mark);
+
+  const repeated = '先说水位上升，后说水位下降。';
+  const [second] = marks(repeated,'水位','说水位下降','流量');
+  assert.equal(second.id, 'ai-1-word-' + repeated.lastIndexOf('水位') + '-2');
+  assert.equal(second.excerpt, '水位');
+  assert.deepEqual(marks(repeated,'水位','说水位','流量'),[]);
+  assert.deepEqual(marks(repeated,'水位',repeated,'流量'),[]);
+  assert.deepEqual(marks(repeated,'水位','水位','流量'),[]);
+  assert.deepEqual(marks(repeated,'水位','水位降低','流量'),[]);
+
+  assert.equal(marks('所以共需15米绳子。','15','需15米','12')[0].label,'12');
+  assert.equal(marks('算出v=3.5m/s可知','3.5m/s','v=3.5m/s','7m/s')[0].excerpt,'3.5m/s');
+  for (const [text,quote,context] of [
+    ['所以共需15米绳子。','5','需15米'],
+    ['所以共需15米绳子。','5','5米'],
+    ['得到3.5米','3','得到3.5米'],
+    ['得到3.5米','5','5米'],
+    ['原式是2x+1','x','是2x+1'],
+    ['原文是bringing','bring','是bringing'],
+    ['原文是bringing it','ing','ing it'],
+  ]) assert.deepEqual(marks(text,quote,context,'1'),[],context);
+});
+
+test('a complete factor can be corrected inside an implicit product with explicit subscript notation', () => {
+  const edits = (transcript, quote, context, substitution) => interpretReview(req, {
+    ...input, transcript, corrections:[{...input.corrections[0],quote,context,substitution}],
+  }).ink.map(({mark}) => [mark.excerpt, mark.label]);
+  const math = '(x₁ − x₂)² = (x₁ + x₂)² − 2x₁x₂';
+  assert.deepEqual(edits(math,'2','− 2x₁x₂','4'), [['2','4']]);
+  assert.deepEqual(edits('x = v_Bt = 5 × 0.6','v_B','x = v_Bt','v_C'), [['v_B','v_C']]);
+  for (const [line,quote,substitution] of [
+    ['x = 12x₁x₂','2','4'], ['x = 2.5x₁x₂','2','4'], ['x = 2.5x₁x₂','5','4'],
+    ['x = 2x₁x₂ + 2x₁x₂','2','4'], ['x = 2x₁x₂','2','two'], ['x = 2kg','2','4'],
+    ['x = 2x₁value','2','4'], ['x = v_Btime','v_B','v_C'], ['x = v_Bt','v_B','speed'],
+    ['The label − 2x₁x₂','2','4'],
+  ]) assert.deepEqual(edits(line,quote,line,substitution),[],line);
+});
+
+test('whole formulas and quantities can retain their outer tokens without allowing disguised English insertions', () => {
+  const marks = (quote, substitution) => interpretReview(req, {
+    ...input, transcript:quote, corrections:[{...input.corrections[0],quote,context:quote,substitution}],
+  }).ink.map(entry => entry.mark);
+  for (const [quote,substitution] of [
+    ['0 < x < 40','22 ≤ x < 40'],
+    ['x = 20','x = 22'],
+    ['20 米','22 米'],
+    ['800 平方米','792 平方米'],
+    ['12 m','6 m'],
+    ['2.75 m/s','2.25 m/s'],
+    ['3 × 4 = 12 m','3 × 4 / 2 = 6 m'],
+  ]) assert.deepEqual(marks(quote,substitution).map(mark => [mark.excerpt,mark.label]),[[quote,substitution]]);
+  for (const [quote,substitution] of [
+    ['walk','to walk'],
+    ['the the guide','the guide'],
+    ['2 books','2 more books'],
+    ['run 3-4 miles','run 3-4 more miles'],
+    ['x = 20','x = 20 is correct'],
+    ['12 m','12 m'],
+  ]) assert.deepEqual(marks(quote,substitution),[],quote);
+});
+
+test('the printed prompt filter must not cut a student calculation at a decimal point', () => {
+  const prompt = '实验测得水的质量为3.5千克。';
+  const review = transcript => interpretReview({...req,setup:{...req.setup,task:{...req.setup.task,prompt}}},
+    {...input,transcript,corrections:[{...input.corrections[0],quote:'3.8',context:'为3.8千克',substitution:'3.5'}]});
+  const answer = '实验测得水的质量为3.8千克。';
+  const result = review(answer);
+  assert.equal(result.transcript.text,answer);
+  assert.equal(result.ink[0].mark.excerpt,'3.8');
+  assert.equal(result.grade.score,25);
+  const copied = review(prompt + answer);
+  assert.equal(copied.transcript.text,answer);
+  assert.equal(copied.grade,null);
+});
+
+test('an insertion beside a Han character must not repeat neighboring text, even at a line break', () => {
+  const marks = transcript => interpretReview(req, {
+    ...input, transcript, corrections:[{...input.corrections[0],edit:'insert-after',quote:'取',
+      context:'可取',gapX:.405,substitution:'整'}],
+  }).ink;
+  assert.equal(marks('因此可取到十位。')[0].mark.kind,'caret');
+  assert.deepEqual(marks('因此可取整到十位。'),[]);
+  assert.deepEqual(marks('因此可取\n整到十位。'),[]);
 });
 
 test('a dense page retains each evidenced occurrence, beyond the former 12 and 40 item limits', () => {

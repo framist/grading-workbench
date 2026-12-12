@@ -99,7 +99,7 @@ export function Directory({ current, batches, busy, onOpen, onImport, onManage }
                           {fixed ? (
                             <>
                               <small className="catalog-detail">{item.detail}</small>
-                              <small className="catalog-short-detail">{item.key === EARLY ? t('2 页 · 免费试批', '2 pages · Free') : t('5 页 · 免费体验', '5 pages · Free')}</small>
+                              <small className="catalog-short-detail">{item.key === EARLY ? t('2 页 · 免费试批', '2 pages · Free') : t('5 页 · 高中五科', '5 pages · 5 subjects')}</small>
                             </>
                           ) : <small>{item.detail}</small>}
                         </span>

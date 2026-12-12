@@ -330,6 +330,16 @@ test('page comments keep their own model-selected rectangle in both review modes
   }
 });
 
+test('Chinese comments keep punctuation attached to the corresponding phrase', () => {
+  const rows = [];
+  drawPageComment({
+    measureText: s => ({width: Array.from(s).length*7}),
+    beginPath() {}, rect() {}, clip() {}, scale() {}, fillText: s => rows.push(s),
+  }, '抓住“却又”，看动作。', 23, 120);
+  assert.equal(rows.join(''), '抓住“却又”，看动作。');
+  assert.ok(rows.every(row => !/^[”，。]|“$/u.test(row)));
+});
+
 test('long page comments wrap in the selected box without dropping their ending', () => {
   const text = '段落开头清楚，结尾可以回应开头。\n' + 'Strengthen the final detail. '.repeat(6) + 'VeryLongUnbrokenWordForWrapping. 完';
   for (const [width,height] of [[95,40],[240,120]]) {

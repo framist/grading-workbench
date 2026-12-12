@@ -9,7 +9,7 @@ import { PDFDocument, PDFName } from 'pdf-lib';
 import { inflateSync } from 'node:zlib';
 import { assistedNew, basisFor, reviseSetup, setJob, suggestSetup } from '../src/assistance.ts';
 import { newBatch } from '../src/model.ts';
-import { practiceWords } from './label-pixels.mjs';
+import mixed from '../public/demo/mixed-results.json' with {type:'json'};
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 async function close(page) {
@@ -167,17 +167,15 @@ export async function verifyAssistant({ browser, origin, root, output }) {
     quote:'choose', substitution:'to', edit:'insert-after', context:'choose keep working', gapX:0.536,
     left:0.466, top:0.531, right:0.524, bottom:0.547,
   };
-  const practiceQuote = {
-    transcript:'The work there teach me something I had', quote:'teach', substitution:'taught',
-    edit:'replace', context:'there teach me', gapX:null,
-    left:0.362, top:0.471, right:0.455, bottom:0.488,
-  };
-  const selectedPractice = {
-    1:{transcript:'dry. Everyone bring a bottle to water them. I kept', quote:'bring',
-      substitution:'brought', edit:'replace', context:'Everyone bring a bottle', gapX:null, ...practiceWords.bring},
-    4:{transcript:'off the labels. My job was to made signs that', quote:'made',
-      substitution:'make', edit:'replace', context:'to made signs', gapX:null, left:0.606, top:0.448, right:0.689, bottom:0.464},
-  };
+  function sampleCorrection(index) {
+    const sample = mixed.pages[index];
+    const {excerpt, label, sourceBox} = sample.marks.find(mark => mark.kind === 'underline');
+    const transcript = sample.transcript.split('\n').find(line => line.includes(excerpt));
+    return { transcript, quote:excerpt, substitution:label, edit:'replace', context:transcript, gapX:null,
+      left:sourceBox.x, top:sourceBox.y, right:sourceBox.x2, bottom:sourceBox.y2 };
+  }
+  const practiceQuote = sampleCorrection(0);
+  const selectedPractice = {1:sampleCorrection(1), 4:sampleCorrection(4)};
   let photoReview = false;
   let returnStatus = 200,
     hold = false,
@@ -450,14 +448,14 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await apply.click();
   assert.equal(await apply.count(), 0, 'A decided run cannot apply twice');
   const firstPage = (await inspectLocal(page)).batches.find(b => b.kind === 'demo').pages[0];
-  assert.equal(firstPage.score, 25);
+  assert.equal(firstPage.score, 12);
   assert.equal(firstPage.aid.transcript, '');
   assert.equal(firstPage.marks.length, 0);
   assert.equal(firstPage.approvedRevision, null);
   await close(page);
-  await page.getByLabel('本页得分').fill('13.5');
+  await page.getByLabel('本页得分').fill('8.5');
   await expectSaved(page);
-  assert.equal((await inspectLocal(page)).batches.find(b => b.kind === 'demo').pages[0].score, 13.5);
+  assert.equal((await inspectLocal(page)).batches.find(b => b.kind === 'demo').pages[0].score, 8.5);
   await button(page, '设置').click();
   await page.locator('.advanced-settings > summary').click();
   await id.fill('mock-vision-b');
@@ -469,10 +467,12 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   assert.equal(await suggestedMarks.first().isChecked(), true);
   await close(page);
   assert.equal(requests[1].model, 'mock-vision-b');
-  assert.equal(await page.getByLabel('本页得分').inputValue(), '13.5');
+  assert.equal(await page.getByLabel('本页得分').inputValue(), '8.5');
   await expectSaved(page);
   let local = await inspectLocal(page);
   const synthetic = local.batches.find((b) => b.kind === 'demo');
+  assert.equal(synthetic.maxScore,12);
+  assert.deepEqual(synthetic.setup.rubric.map(c=>c.id),['part1','part2','part3']);
   assert.deepEqual(
     synthetic.runs.map((r) => r.model),
     ['mock-vision-a', 'mock-vision-b'],
@@ -643,7 +643,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   photoReview = false;
   await slot(page, '试批样卷').click();
   await selected(page, '试批样卷');
-  assert.equal(await page.getByLabel('本页得分').inputValue(), '13.5');
+  assert.equal(await page.getByLabel('本页得分').inputValue(), '8.5');
   const cancelledRuns = (await inspectLocal(page)).batches.find(b => b.kind === 'demo').runs.slice(-2);
   assert.equal(cancelledRuns.length, 2);
   for (const run of cancelledRuns) {
@@ -655,12 +655,20 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await page.locator('input[type=file]').setInputFiles({
     name: 'private-upload.pdf',
     mimeType: 'application/pdf',
-    buffer: await readFile('public/demo/practice.pdf'),
+    buffer: await readFile('public/demo/mixed.pdf'),
   });
   await selected(page, 'private-upload');
   await checkDirectory(page);
   assert.equal(await page.getByLabel('本页得分').inputValue(), '');
-  await makeSetup(page);
+  await button(page, '题目与批阅要求').click();
+  await page.getByLabel('作业标题', {exact:true}).fill('Practice');
+  await button(page,'按每页题目批阅').click();
+  assert.match(await page.getByLabel('题目原文').inputValue(),/科目可以不同/);
+  await button(page,'使用跨学科细则').click();
+  assert.equal(await page.getByLabel('作业满分').inputValue(),'25');
+  assert.equal(await page.getByLabel('维度 1 名称').inputValue(),'审题与条件');
+  await button(page, '确认批阅要求').click();
+  assert.equal(await button(page,'载入样例建议').count(),0);
   await send();
   await finished();
   await close(page);
@@ -715,7 +723,7 @@ export async function verifyAssistant({ browser, origin, root, output }) {
   await selected(page, '试批样卷');
   await button(page, '重置试批样卷').click();
   await button(page, '取消').click();
-  assert.equal(await page.getByLabel('本页得分').inputValue(), '13.5');
+  assert.equal(await page.getByLabel('本页得分').inputValue(), '8.5');
   await button(page, '重置试批样卷').click();
   await button(page, '确认重置样卷').click();
   await page.waitForFunction(() => document.querySelector('#teacher-score')?.value === '');
@@ -799,14 +807,15 @@ export async function verifyMigration({ browser, root, activeDemo = false }) {
       },
     ],
   });
-  const practice = await readFile('public/demo/practice.pdf');
+  const practice = await readFile('public/demo/mixed.pdf');
   let demo = newBatch(
     createHash('sha256').update(practice).digest('hex'),
     '原有合成工作副本.pdf',
     'demo',
     Array.from({ length: 5 }, () => ({ width: 595.2756, height: 841.8898, rotate: 0, printSafe: true })),
+    12,
   );
-  demo = reviseSetup(assistedNew(demo), suggestSetup({ kind: 'demo', maxScore: 25 }));
+  demo = reviseSetup(assistedNew(demo), suggestSetup({ kind: 'demo', batchId: demo.id, maxScore: demo.maxScore }));
   demo.pages[1].score = 9;
   const basis = basisFor(demo, 0, 'v1-model-round');
   const historical = {

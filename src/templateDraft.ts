@@ -1,5 +1,5 @@
 import { t } from './i18n.ts';
-import { CRITERIA, DEMO_TASK } from './assistance.ts';
+import { CRITERIA, practiceTemplate, rubricMaximum } from './assistance.ts';
 import { REAL_TASK } from './realSample.ts';
 import { displaySize, FULL_PAGE } from './model.ts';
 import type { Criterion, Region, ScanReport } from './provider-contract';
@@ -26,16 +26,18 @@ export interface TemplateDraft {
 
 type Sample = { index: number; scan: ScanReport };
 
-export function fixedTemplateDraft(kind: Kind, hasFixture = false): TemplateDraft | null {
-  if (kind === 'demo' || (kind === 'photo' && hasFixture))
+export function fixedTemplateDraft(kind: Kind, hasFixture = false, batchId?: string): TemplateDraft | null {
+  if (kind === 'demo' || (kind === 'photo' && hasFixture)) {
+    const { task, rubric } = kind === 'photo' ? { task: REAL_TASK, rubric: CRITERIA } : practiceTemplate(batchId);
     return {
-      ...(kind === 'photo' ? REAL_TASK : DEMO_TASK),
-      maximum: 25,
+      ...task,
+      maximum: rubricMaximum(rubric),
       maximumEvidence: kind === 'photo' ? '实卷体验用练习细则' : '合成演示固定评分模板',
-      criteria: structuredClone(CRITERIA),
+      criteria: structuredClone(rubric),
       answerRegion: { ...FULL_PAGE },
       uncertainties: [],
     };
+  }
   if (kind === 'photo')
     return {
       title: '父亲与女儿 · 读后续写',

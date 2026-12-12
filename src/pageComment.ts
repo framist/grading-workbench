@@ -5,7 +5,9 @@ function wrapComment(text: string, width: number, measure: (text: string) => num
   const lines: string[] = [];
   for (const paragraph of text.split(/\r?\n/)) {
     let line = '';
-    for (const token of paragraph.match(/\s+|[\p{Script=Latin}\p{Number}'’-]+|[^\s]/gu) ?? []) {
+    // Keep opening quotes with the following character and closing punctuation
+    // with the preceding character when a Chinese comment wraps.
+    for (const token of paragraph.match(/\s+|[“‘「《（]*(?:[\p{Script=Latin}\p{Number}'’-]+|\S)[，。！？、：；”’」》）]*/gu) ?? []) {
       if (line && measure(line + token) > width) {
         lines.push(line.trimEnd());
         line = '';

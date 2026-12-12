@@ -232,6 +232,24 @@ test('whole-page preview is the exact image sent; only teacher materials are ser
   assert.ok(TEMPLATE_PROMPT_VERSION);
 });
 
+test('a mixed batch can keep the teacher’s original scope when drafting from text alone', async () => {
+  const prompt = '每页一题，科目可不同。按本页印刷题干核对作答。';
+  const source = {crop:null, materials:prompt + '\n每页满分25分', answerRegion:null};
+  for (const scoringEnabled of [true, false]) {
+    const {draft} = await draftTemplate('unit-only', {...source, scoringEnabled}, {
+      fetcher: async (_, init) => {
+        const body = JSON.parse(init.body);
+        assert.match(body.instructions, /one fixed question unless the teacher’s materials explicitly allow/);
+        if (scoringEnabled) assert.match(body.instructions, /shared per-page maximum/);
+        return reply({...good, prompt, reviewGuidance:'按本页题目核对理由与结论。'});
+      },
+    });
+    assert.equal(draft.prompt, prompt);
+    assert.equal(draft.maximum, scoringEnabled ? 25 : null);
+    assert.equal(draft.criteria.length, scoringEnabled ? 1 : 0);
+  }
+});
+
 test('material-only requests contain no image and reject invented source text or score evidence', async () => {
   const textOnly = { crop: null, answerRegion: null, materials };
   const data = { ...good };

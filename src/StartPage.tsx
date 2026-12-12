@@ -72,7 +72,7 @@ function StartCard({batches, resume, onOpen, onPDF, onScan}: StartProps) {
     <div className="start-content">
       <div className="welcome-copy">
         <h1 tabIndex={-1}>{t('今天要批哪份', 'What are we ')}<span>{t('作业','grading')}</span>{t('？',' today?')}</h1>
-        <p>{t('导入英语作文，在原卷上批注。可以自己批，也可以请 AI 先批。', 'Mark English writing directly on the page, on your own or with AI suggestions.')}</p>
+        <p>{t('导入作业，在原卷上批注。可以自己批，也可以请 AI 先批。', 'Mark assignments directly on the page, on your own or with AI suggestions.')}</p>
       </div>
       {resume && title && <button className="start-resume subtle" onClick={() => onOpen(resume.key)}>
         <Bookmark size={18}/><strong>{t('继续批阅', 'Resume')}</strong>
@@ -93,7 +93,7 @@ function StartCard({batches, resume, onOpen, onPDF, onScan}: StartProps) {
           </button>
           <button className="start-example" onClick={() => onOpen(SYNTHETIC)}>
             <BookOpen size={17}/><span>{t('试批样卷', 'Sample assignment')}
-              <small>{t('5 页合成卷 · 免费', '5 pages · Free')}</small></span><ArrowRight size={15}/>
+              <small>{t('高中五科 · 每科 1 页 · 免费', 'High school · 5 subjects · Free')}</small></span><ArrowRight size={15}/>
           </button>
         </div>
       </div>

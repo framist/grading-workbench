@@ -189,8 +189,7 @@ async function openConnectedDemo(page,root,settings) {
   await page.goto(root); await page.locator(".start-example").click();
   await activeBatch(page,'试批样卷');
   await button(page,'题目与批阅要求').click();
-  if (await page.getByLabel('作业满分').inputValue() === '')
-    await button(page,'使用练习用 25 分细则').click();
+  assert.equal(await page.getByLabel('作业满分').inputValue(),'12');
   await button(page,'确认批阅要求').click();
   await button(page,'设置').click();
   await page.locator('.advanced-settings > summary').click();
@@ -474,7 +473,7 @@ export async function verifyBatchAdoption({browser, origin, root, setStreamRoute
     await button(page,'下一页').click();
     await bulk(3).waitFor();
     await showTranscript(page);
-    await field('要采用的分数').fill('17.5');
+    await field('要采用的分数').fill('7.5');
     await field('采用这段作答文字').uncheck();
     await button(page,'下页').click();
     const edited = 'The teacher checked this transcription against page three.';
@@ -483,7 +482,7 @@ export async function verifyBatchAdoption({browser, origin, root, setStreamRoute
     await field('采用分数').uncheck();
     await button(page,'上页').click();
     await showTranscript(page);
-    assert.equal(await field('要采用的分数').inputValue(),'17.5');
+    assert.equal(await field('要采用的分数').inputValue(),'7.5');
     assert.equal(await field('采用这段作答文字').isChecked(),false);
     await bulk(3).click();
     await bulk(3).waitFor({state:'detached'});
@@ -492,14 +491,14 @@ export async function verifyBatchAdoption({browser, origin, root, setStreamRoute
 
     await page.reload();
     await activeBatch(page,'试批样卷');
-    assert.equal(await field('本页得分').inputValue(),'17.5');
+    assert.equal(await field('本页得分').inputValue(),'7.5');
     const {pages,runs} = await readDemo(page);
     assert.deepEqual(runs.map(r=>r.decision.status),['rejected','adopted','adopted','adopted']);
     assert.equal(runs[0].decision.reason,'本页由教师另行评阅。');
     assert.deepEqual(runs.map(r=>r.result.transcript.text),images.map((_,i)=>original(i)));
     for (const [i,run] of runs.entries()) assert.deepEqual(pages[i].aid.decision,run.decision);
     assert.deepEqual(pages.map(p=>p.aid.transcript),['','',edited,original(3),'']);
-    assert.deepEqual(pages.map(p=>p.score),[null,17.5,null,context.maximum,null]);
+    assert.deepEqual(pages.map(p=>p.score),[null,7.5,null,context.maximum,null]);
     assert.ok(pages.every(p=>p.approvedRevision===null));
     assert.equal(pages[4].aid.decision,null);
     await showSuggestions(page);
