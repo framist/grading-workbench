@@ -13,17 +13,17 @@
 
 .tutorial-choices button { min-height: 40px; }
 
-.tutorial-panel video {
+.tutorial-video {
   display: block;
-  width: min(100%, calc(60dvh * 16 / 9));
+  width: 100%;
+  min-width: 0;
   aspect-ratio: 16 / 9;
-  background: #101613;
+  background: var(--panel);
 }
 
-.tutorial-panel[data-device='mobile'] video {
-  width: min(100%, calc(56dvh * 9 / 16));
-  aspect-ratio: 9 / 16;
-}
+.tutorial-video[data-device='mobile'] { aspect-ratio: 9 / 16; }
+.tutorial-panel .tutorial-video { max-width: calc(60dvh * 16 / 9); }
+.tutorial-panel .tutorial-video[data-device='mobile'] { max-width: calc(56dvh * 9 / 16); }
 
 .tutorial-error {
   display: flex;

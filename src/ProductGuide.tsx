@@ -1,9 +1,9 @@
-import { useId, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes } from 'react';
-import { ArrowRight, ArrowUp, ChevronDown, CirclePlay, Files, PenLine, Printer, ScanLine } from 'lucide-react';
+import { type AnchorHTMLAttributes } from 'react';
+import { ArrowRight, ArrowUp, ChevronDown, Files, Monitor, PenLine, Printer, ScanLine, Smartphone } from 'lucide-react';
 import { t } from './i18n';
 import { PaperShowcase } from './PaperShowcase';
 import type { WelcomeSection } from './siteNavigation';
-import { hasTutorialVideos, TutorialPanel } from './TutorialPanel';
+import { hasTutorialVideos, TutorialVideo } from './TutorialPanel';
 import './product-guide.css';
 
 type GuideLink = (to: WelcomeSection | 'try') => AnchorHTMLAttributes<HTMLAnchorElement>;
@@ -65,26 +65,20 @@ function Steps() {
   </ol>;
 }
 
-function GuideVideo() {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const container = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const panel = container.current;
-    if (!open || !panel) return;
-    panel.scrollIntoView({ block: 'nearest' });
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) panel.querySelector('video')?.pause();
-    });
-    observer.observe(panel);
-    return () => observer.disconnect();
-  }, [open]);
-  return <div ref={container} className="guide-video">
-    <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-      <CirclePlay size={20}/>{t('新手视频', 'Video guide')}<ChevronDown size={16}/>
-    </button>
-    <div id={id} hidden={!open}>{open && <TutorialPanel/>}</div>
-  </div>;
+function GuideVideos() {
+  return <section className="guide-videos" aria-labelledby="videos-heading">
+    <h2 id="videos-heading">{t('手机和电脑都能批阅', 'Grade on your phone or computer')}</h2>
+    <div className="guide-players">
+      <figure>
+        <figcaption><Monitor size={20}/>{t('电脑导入 PDF', 'Import a PDF on a computer')}</figcaption>
+        <TutorialVideo device="desktop"/>
+      </figure>
+      <figure>
+        <figcaption><Smartphone size={20}/>{t('手机拍照批阅', 'Scan by phone')}</figcaption>
+        <TutorialVideo device="mobile"/>
+      </figure>
+    </div>
+  </section>;
 }
 
 export function ProductGuide({ link }: { link: GuideLink }) {
@@ -103,19 +97,19 @@ export function ProductGuide({ link }: { link: GuideLink }) {
       </a>
     </section>
 
-    <section id="guide" className="start-guide" aria-labelledby="guide-heading">
-      <div className="guide-sheet">
+    <div id="guide" className="start-guide">
+      <section className="guide-sheet" aria-labelledby="guide-heading">
         <h2 id="guide-heading" tabIndex={-1}>{t('第一次使用批阅台', 'Your first assignment')}</h2>
         <Steps/>
-        {hasTutorialVideos && <GuideVideo/>}
         <div className="guide-practice">
           <a className="primary guide-try" {...link('try')}>
             {t('免费试批手写作文', 'Try the handwritten essays')}<ArrowRight size={18}/>
           </a>
           <p>{t('无需登录。载入预设建议不发图、不计费。', 'No sign-in or payment needed. No pages are sent to AI.')}</p>
         </div>
-      </div>
+      </section>
+      {hasTutorialVideos && <GuideVideos/>}
       <a className="start-top" {...link('welcome')}><ArrowUp size={16}/>{t('回到顶部', 'Back to top')}</a>
-    </section>
+    </div>
   </>;
 }

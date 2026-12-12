@@ -50,21 +50,28 @@
   background: linear-gradient(transparent 65%, var(--sun) 65% 86%, transparent 86%);
   transform: rotate(-4deg);
 }
-.guide-video { border-bottom: var(--section-rule); }
-.guide-video > button {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px;
-  color: var(--accent); background: none; border: 0; font-weight: 600;
+.guide-videos { max-width: 1060px; margin: var(--section-space) auto 0; }
+.guide-videos h2 { text-align: center; }
+.guide-players {
+  display: grid; gap: clamp(20px, 3vw, 36px); margin-top: 28px;
+  /* Match the height of the 16:9 and 9:16 frames. */
+  grid-template-columns: 256fr 81fr;
 }
-.guide-video > button:hover { background: var(--accent-soft); }
-.guide-video > button svg:last-child { margin-left: auto; }
-.guide-video > button[aria-expanded=true] svg:last-child { rotate: 180deg; }
-.guide-video .tutorial-panel { padding-bottom: 18px; }
+.guide-players figure { min-width: 0; margin: 0; }
+.guide-players figcaption {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-weight: 600; color: var(--accent); margin-bottom: 12px;
+}
+.guide-players video { box-shadow: 0 0 0 1px var(--line), var(--paper-contact); }
 .guide-practice { margin-top: 26px; display: flex; align-items: center; gap: 12px 20px; }
 .guide-practice p { font-size: 14px; }
 .guide-practice .guide-try { min-height: 46px; padding-inline: 18px; text-decoration: none; flex-shrink: 0; font-size: 16px; }
 .start-top { margin: 24px auto 0; }
 
 @media (max-width: 880px) {
+  .guide-players { display: flex; flex-direction: column-reverse; gap: 28px; }
+  .guide-players video { margin: auto; }
+  .guide-players video[data-device='mobile'] { max-width: min(360px, 40svh); }
   .intro-spread { grid-template-columns: minmax(0, 1fr); max-width: 570px; }
   .guide-steps li, .guide-steps li:lang(en) { grid-template-columns: 28px 1fr; }
   .guide-steps p { grid-column: 2; }

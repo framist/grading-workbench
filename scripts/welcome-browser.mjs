@@ -117,15 +117,15 @@ async function checkEntryPoints(browser, root, mobile, output) {
   page.setDefaultTimeout(10000);
   const covers = [], samples = [], failures = [];
   const origin = new URL(root).origin;
-  const cover = 'https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/' +
-    (mobile ? 'mobile-cover.png' : 'desktop-cover.png');
+  const tutorials = 'https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/';
+  const expectedCovers = ['desktop', 'mobile'].map(device => tutorials + device + '-cover.png?v=3');
   page.on('pageerror', error => failures.push(error.message));
   page.on('response', response => {
     if (response.status() >= 400 && response.url() !== origin + '/api/session') failures.push(response.url());
   });
   await page.route('**/*', route => {
     const request = route.request(), url = request.url();
-    if (url === cover && request.resourceType() === 'image') {
+    if (expectedCovers.includes(url) && request.resourceType() === 'image') {
       covers.push(url);
       return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' });
     }
@@ -139,6 +139,7 @@ async function checkEntryPoints(browser, root, mobile, output) {
     await page.goto(root);
     await page.locator('.start-hero').waitFor();
     assert.equal(await page.locator('.start-list').count(), 0);
+    assert.deepEqual(covers, [], 'The first screen should not fetch the video posters');
     await page.reload();
     if (mobile) await page.locator('.start-more').tap();
     else await page.locator('.start-more').click();
@@ -158,18 +159,22 @@ async function checkEntryPoints(browser, root, mobile, output) {
     await activateByKeyboard(page, help(page));
     await atSection(page, root, 'guide');
     assert.equal(await page.getByRole('dialog').count(), 0);
-    assert.equal(await page.locator('#guide h2').evaluate(el => el === document.activeElement), true);
-    const video = page.locator('#guide video');
-    const toggle = button(page.locator('#guide'), '新手视频');
-    assert.equal(await video.count(), 0);
-    assert.deepEqual(covers, []);
-    const loaded = page.waitForResponse(cover);
-    await toggle.press('Enter');
-    assert.ok((await loaded).ok());
-    assert.equal(await video.getAttribute('preload'), 'none');
-    assert.equal(await video.evaluate(el => el.paused), true);
-    await toggle.press('Space');
-    await video.waitFor({state: 'detached'});
+    assert.equal(await page.locator('#guide-heading').evaluate(el => el === document.activeElement), true);
+    const gallery = page.getByRole('region', {name: '手机和电脑都能批阅'});
+    assert.equal(await gallery.locator('video').count(), 2);
+    assert.equal(await page.locator('.guide-sheet video, .guide-videos .assist-hint').count(), 0);
+    for (const device of ['mobile', 'desktop']) {
+      const video = gallery.locator(`video[data-device="${device}"]`);
+      await video.scrollIntoViewIfNeeded();
+      await gallery.locator(`video[data-device="${device}"][poster]`).waitFor();
+      assert.equal(await video.getAttribute('src'), tutorials + device + '.mp4?v=3');
+      assert.equal(await video.getAttribute('poster'), tutorials + device + '-cover.png?v=3');
+      assert.equal(await video.getAttribute('preload'), 'none');
+      assert.equal(await video.evaluate(el => el.paused && el.controls), true);
+    }
+    const [wide, tall] = await gallery.locator('video').evaluateAll(videos => videos.map(v => v.getBoundingClientRect().toJSON()));
+    if (mobile) assert.ok(tall.bottom < wide.top, 'On phones, show the portrait video first');
+    else assert.ok(wide.right < tall.left && Math.abs(wide.height - tall.height) < 1, 'Align both players on desktops');
     assert.deepEqual(samples, [], 'Product information must not open or fetch an assignment');
     if (mobile) await page.locator('.guide-try').tap();
     else await page.locator('.guide-try').click();
@@ -220,7 +225,7 @@ async function checkEntryPoints(browser, root, mobile, output) {
       await checkSavedAssignments(page, root);
       await checkLayout(page, output);
     }
-    assert.deepEqual(covers, [cover]);
+    assert.deepEqual(new Set(covers), new Set(expectedCovers));
     assert.deepEqual(failures, []);
   } finally { await page.close(); }
 }

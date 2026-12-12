@@ -1,4 +1,5 @@
 import { showTranscript, showSuggestions, showEditor } from './desk-layout.mjs';
+import { verifyCardImport } from './card-import-browser.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -135,6 +136,8 @@ try {
   apiAddress = 'http://' + ready.slice('Listening on '.length);
 
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  await verifyCardImport({ browser, origin, binary, db, temp });
+  assert.equal(received.length, 0);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' });
   await ctx.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -165,6 +168,7 @@ try {
   assert.equal(await field(page, 'Api Key').count(), 0);
   await field(page, '卡密').fill(code);
   await button(page, '登录').click();
+  await page.locator('.credit-receipt').getByText('$1.00', { exact: true }).waitFor();
   await field(page, '教师资料').fill(materials);
   const { masked } = await inspectTemplateMask(page);
   const draftPixels = digest(masked);

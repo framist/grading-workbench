@@ -47,6 +47,20 @@ fn localhost(url: &Url) -> bool {
     }
 }
 
+fn validate_origin(origin: &Url) -> Result<()> {
+    ensure!(
+        (origin.scheme() == "https" || origin.scheme() == "http" && localhost(origin))
+            && origin.host().is_some()
+            && origin.path() == "/"
+            && origin.username().is_empty()
+            && origin.password().is_none()
+            && origin.query().is_none()
+            && origin.fragment().is_none(),
+        "use an HTTPS origin or an HTTP loopback origin for local development"
+    );
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let Args { db, command } = Args::parse();
@@ -64,16 +78,7 @@ async fn main() -> Result<()> {
                 listen.ip().is_loopback(),
                 "the API must listen on a loopback address"
             );
-            ensure!(
-                (origin.scheme() == "https" && origin.host().is_some()
-                    || origin.scheme() == "http" && localhost(&origin))
-                    && origin.path() == "/"
-                    && origin.username().is_empty()
-                    && origin.password().is_none()
-                    && origin.query().is_none()
-                    && origin.fragment().is_none(),
-                "use an HTTPS origin or an HTTP loopback origin for local development"
-            );
+            validate_origin(&origin)?;
             let upstream = match mock_upstream {
                 Some(url) => {
                     ensure!(

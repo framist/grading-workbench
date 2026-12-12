@@ -53,7 +53,7 @@ export function SiteSettings({ config, credit, correctionFontRange, onFontRangeC
               {hasTutorialVideos && <button type="button" className="project-action project-tutorial-toggle"
                 aria-expanded={tutorialOpen} aria-controls={tutorialId} onClick={() => setTutorialOpen(open => !open)}>
                 <CirclePlay size={15} aria-hidden="true" />
-                <span>{t('新手视频', 'Video guide')}</span>
+                <span>{t('操作演示', 'Video guide')}</span>
                 <ChevronDown size={13} className="project-tutorial-chevron" aria-hidden="true" />
               </button>}
               <a className="project-action project-source" href="https://github.com/framist/grading-workbench" target="_blank" rel="noopener noreferrer">

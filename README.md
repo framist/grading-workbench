@@ -8,14 +8,14 @@
 
 [![欢迎页，可导入 PDF、拍照或免费试批手写作文](docs/images/workbench-start.webp)](docs/images/workbench-start.webp)
 
-## 新手视频
+## 手机和电脑都能批阅
 
 两支短片用脱敏实卷演示批阅流程。AI 批阅结果为模拟示例，视频配有音乐和笔触音效，无人声旁白。
 
-- [手机版 · 45 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/mobile.mp4) · 用手机拍下作业，核对卷面批注。
-- [电脑版 · 1 分 20 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/desktop.mp4) · 看红笔如何与原卷分离、叠合，再了解如何核对和导出。
+- [手机版 · 45 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/mobile.mp4?v=3) · 拍下作业，核对纸张四角和光照校正效果，写下卷面总评和私人备注。
+- [电脑版 · 1 分 20 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/desktop.mp4?v=3) · 导入 PDF，对照原句核对建议和评分，调整红笔位置后导出。
 
-在上手步骤下方点「新手视频」即可展开播放器。工作台里可以从「设置 → 帮助与关于」打开同一套视频。手机上先点底部「作业」进入设置。
+在[上手指南](https://grading.framist.top/guide/)的四个步骤下方可以看到两支演示。工作台里也可以从「设置 → 帮助与关于 → 操作演示」打开。手机上先点底部「作业」进入设置。
 
 ## 第一次试批
 
@@ -71,7 +71,8 @@
 
 「常用设置」里还可切换中文或 English，调整同时批阅的页数、改词排版、字号和复核轮数。「AI 与费用」里可选择费用来源，展开「高级设置」可调整模型、推理强度和服务速度。题干、学生原文和已有模型意见保留原文。
 
-- **站点额度。** 在接有批阅服务的站点，第一次用 AI 时可输入管理员发放的卡密。设置显示美元可用余额和正在处理的预留金额。起草、初评和每轮复核分别预留并按回执结算。无法核实用量时退回预留，该笔可能产生的费用由站点承担。教师也可切换到 Api Key，由自己的 OpenAI 项目计费。手工批阅、离线演示和导出均可直接使用。
+- **站点额度。** 可直接打开管理员发来的卡密链接，或用手机相机扫发卡二维码打开网页。也可以在「设置 → AI 与费用 → 站点额度」输入卡密、粘贴链接、点「扫码」或选择二维码图片。图片只在本机识别，识别成功后自动登录。已有卡密会话或正在用个人 Api Key 时，打开链接会先询问是否切换。导入成功后显示美元可用余额和全屏礼花，系统开启「减少动态效果」时只显示余额提示。刷新页面恢复会话，不会重复庆祝。
+- **费用结算。** 设置显示可用余额和正在处理的预留金额。起草、初评和每轮复核分别预留并按回执结算。无法核实用量时退回预留，该笔可能产生的费用由站点承担。教师也可切换到 Api Key，由自己的 OpenAI 项目计费。手工批阅、离线演示和导出均可直接使用。
 - **整页批注复核。** 「AI 批注复核轮数」默认 1，可选 0–3。在线批阅生成批注后，每轮把当前批注画回整页，再盖上本页的隐私遮挡并发给模型。模型可对齐符号、调整 AI 排版的改词位置或字号、移除重复建议。无修改时提前结束；设为 0 或本页没有批注时跳过复核。每次复核单独计费，可在模型批阅记录中查看回执。复核中途出错时保留最近一次有效建议供教师决定。
 - **模型。** 默认使用 GPT-6.2 Sol（`gpt-6.2-sol`），也可填写自己的 OpenAI 模型 ID。「测试连接」只查询模型是否可见。Sol 提供五档推理强度 `low`、`medium`、`high`、`xhigh`、`max`，以及标准（Standard）、快速（Fast）、超快（Ultrafast）三档服务速度。默认是 `medium` 和标准。模板起草和在线批阅共用这些设置，服务层可用性取决于项目权限。
 - **队列。** 默认一次处理 1 页，最多同时 8 页，可在运行中调整。调低并行数后，已发送的页继续完成。输入计数以 API 提供的数据为准。展开「用量明细」看到的输出量与速率按已到达的可见文本估算，最终以回执为准。
@@ -99,11 +100,11 @@ npm run dev
 
 本地开发时可直接打开 `/welcome/`、`/intro/`、`/guide/`、`/try/` 和 `/sample/`。根地址 `/` 保持自动恢复。各入口共用 React 应用，构建时生成对应目录的 `index.html`，可部署在域名根目录或 GitHub Pages 项目目录。更新手写样卷或批注排版后，运行 `node scripts/render-paper-showcase.mjs` 重新生成介绍区的原稿和透明红笔素材，核对图注和改词落点。
 
-「新手视频」默认使用 OSS 上的成片和封面。点开「新手视频」后，播放器按屏幕宽度选中对应版本并加载封面，点播放才加载视频。构建时可用 `VITE_GRADING_TUTORIAL_BASE_URL` 指定另一个公开 HTTPS 目录，只需提供 `mobile.mp4` 和 `desktop.mp4`。自定义目录不使用默认封面和时长说明。
+操作演示默认使用 OSS 上的成片和封面。播放器进入视口时加载封面，点播放才加载视频。播放另一支或滚出视口时自动暂停。设置里的播放器按屏幕宽度预选版本。构建时可用 `VITE_GRADING_TUTORIAL_BASE_URL` 指定另一个公开 HTTPS 目录，只需提供 `mobile.mp4` 和 `desktop.mp4`。自定义目录不使用默认封面。
 
 ### 站点额度服务
 
-使用 Rust 1.92 或以上版本及对应平台的 C 编译器。服务只监听环回地址，默认使用 `.grading-data/credits.sqlite3`。管理员可以从同一可执行文件发卡、查看余额和流水、停用卡密。发卡命令的第二列是只显示一次的卡密。
+使用 Rust 1.92 或以上版本及对应平台的 C 编译器。服务只监听环回地址，默认使用 `.grading-data/credits.sqlite3`。管理员通过同一可执行文件发卡、命名、调额、查账和停卡。发卡命令的第二列是只显示一次的卡密。
 
 ```sh
 cargo build --locked --manifest-path server/Cargo.toml
@@ -136,6 +137,44 @@ sudo -u grading-workbench -- /opt/grading-workbench/current/grading-server \
 ```
 
 用同样的命令前缀运行 `cards show 卡号` 查询余额，`cards history 卡号` 查询流水，或 `cards disable 卡号` 停用卡密。
+
+#### 具名发卡与二维码
+
+以下命令为一位教师发放 10 美元，输出卡号、卡密和登录链接，在指定的私有目录中生成以卡号命名的 PNG。可单独使用 `--link` 或 `--qr-dir`。省略这两项时仍输出原来的两列。批量签发时 `--name` 为整批共用的管理名称，之后可按卡号逐一改名。
+
+```sh
+sudo -u grading-workbench -- /opt/grading-workbench/current/grading-server \
+  --db /var/lib/grading-workbench/credits.sqlite3 cards issue \
+  --name "张老师" --usd 10 --link --qr-dir /var/lib/grading-workbench/private-qr
+```
+
+**链接和二维码与卡密具有相同权限。** 只私发给持卡人，不要上传到公共目录或第三方制码网站。卡名和调额原因只供管理员使用，请勿在其中写入卡密。数据库仅保存卡密哈希。二维码写入失败时先保留终端已输出的卡密并核对列表，重复发卡会额外创建额度。
+
+发卡链接默认使用 `https://grading.framist.top/#card=GW-…`，已有卡密也可填入这一格式。本地测试发卡加 `--origin http://127.0.0.1:5173`。页面读取后立即从地址栏移除卡密，通过同源 `POST /api/session` 登录。兼容网页 GET 参数 `/?card=GW-…`，但首次请求可能被代理或服务器日志记录。分发时请用默认的 `#card=` 格式，卡密不会随页面 GET 请求发出。静态 GitHub Pages 不提供站点额度服务。
+
+已有原始卡密时，可用 `cards share` 为原卡生成链接和二维码。它从标准输入读取一张有效卡密，不创建新卡或会话，也不会覆盖同名 PNG。以下示例在 Bash 里隐藏输入，避免卡密出现在命令行参数或历史记录中。
+
+```bash
+read -rs -p '请输入原卡密并回车 ' code
+printf '%s\n' "$code" | sudo -u grading-workbench -- /opt/grading-workbench/current/grading-server \
+  --db /var/lib/grading-workbench/credits.sqlite3 cards share \
+  --qr-dir /var/lib/grading-workbench/reissued-qr
+unset code
+```
+
+#### 管理已有卡密
+
+下表省略相同的可执行文件和 `--db` 前缀。请使用卡号操作，名称可以重复。
+
+| 命令 | 用途 |
+| --- | --- |
+| `cards list` | 列出卡号、名称、总额度、已消费、预留、可用余额和状态。加 `--json` 可读取结构化结果 |
+| `cards rename 卡号 "张老师 · 高三"` | 新增或修改管理名称 |
+| `cards topup 卡号 --usd 5 --reason "续费"` | 在现有总额度上追加 5 美元，每次执行都会追加 |
+| `cards set-limit 卡号 --usd 20 --reason "学期预算"` | 将累计总额度设为 20 美元，保留已有消费和预留 |
+| `cards adjustments 卡号` | 按最新在前列出调额时间、类型、前后总额度和原因，与模型消费流水分开 |
+
+旧库首次打开时自动增加管理表，原卡密和会话继续有效。可用余额等于总额度减去已消费和预留。总额度必须为正且不超过 100 万美元，不得低于已消费与预留之和。已停用的卡不能调额。省略 `--reason` 时记录操作类型。JSON 金额为十亿分之一美元，时间为 Unix 秒。
 
 <details>
 <summary>构建、浏览器回归与 PDF 几何验证</summary>

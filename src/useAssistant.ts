@@ -428,6 +428,7 @@ export function useAssistant(desk: Desk, { proofLayout, reviewRounds, correction
     }) };
   }
   return { config, model, serviceSpeed, source, credit: credit.actions, connected, connectionVersion,
+    imported: credit.imported, setImported: credit.setImported,
     preferencesReady: preferencesReady && (credit.actions.status !== 'checking' || source === 'personal'),
     configure, stop, progress, parallelism, setParallelism,
     queue: visibleQueue, dismissQueue, run, templates };

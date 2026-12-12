@@ -10,12 +10,13 @@ interface CreditState {
 
 export interface CreditActions extends CreditState {
   refresh(): Promise<void>;
-  signIn(code: string): Promise<void>;
+  signIn(code: string, savePreferences?: () => Promise<void>): Promise<void>;
   signOut(): Promise<void>;
 }
 
 export function useSiteCredits() {
   const [state, setState] = useState<CreditState>({ status: 'checking', balance: null });
+  const [imported, setImported] = useState<CreditBalance | null>(null);
   const current = useRef(state);
   const live = useRef(false);
   const version = useRef(0);
@@ -80,13 +81,17 @@ export function useSiteCredits() {
     };
   }, []);
 
-  async function changeSession(change: () => Promise<CreditBalance | null>) {
+  async function changeSession(change: () => Promise<CreditBalance | null>, savePreferences?: () => Promise<void>) {
     if (changing.current) throw new SiteCreditError('request_busy');
     changing.current = true;
     version.current++;
     try {
       const balance = await change();
-      if (live.current) update({ status: 'available', balance });
+      if (live.current) {
+        update({ status: 'available', balance });
+        await savePreferences?.();
+        setImported(balance);
+      }
     } finally {
       changing.current = false;
     }
@@ -95,7 +100,7 @@ export function useSiteCredits() {
   const actions: CreditActions = {
     ...state,
     refresh,
-    signIn: code => changeSession(() => signInWithCode(code)),
+    signIn: (code, savePreferences) => changeSession(() => signInWithCode(code), savePreferences),
     signOut: () => changeSession(async () => {
       await signOutOfCredits();
       return null;
@@ -117,5 +122,5 @@ export function useSiteCredits() {
     };
   }
 
-  return { actions, assertCanSend, trackRequest };
+  return { actions, assertCanSend, trackRequest, imported, setImported };
 }

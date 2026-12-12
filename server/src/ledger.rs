@@ -32,10 +32,54 @@ pub struct IssuedCard {
 pub struct CardDetails {
     #[serde(flatten)]
     pub status: CardStatus,
+    pub name: Option<String>,
     pub face_nano_usd: i64,
     pub spent_nano_usd: i64,
     pub created_at: i64,
     pub disabled_at: Option<i64>,
+}
+
+pub enum LimitChange {
+    TopUp(i64),
+    Set(i64),
+}
+
+#[derive(Debug, Serialize)]
+pub struct Adjustment {
+    pub created_at: i64,
+    pub kind: String,
+    pub before_nano_usd: i64,
+    pub after_nano_usd: i64,
+    pub reason: String,
+}
+
+// Keep administrator labels out of the public session response.
+const CARD_DETAILS: &str = "SELECT id, face - spent - reserved, reserved, face, spent,
+    created_at, disabled_at, name FROM cards LEFT JOIN card_names ON card_names.card_id = cards.id";
+
+fn card_details(row: &rusqlite::Row<'_>) -> rusqlite::Result<CardDetails> {
+    Ok(CardDetails {
+        status: CardStatus {
+            card_id: row.get(0)?,
+            available_nano_usd: row.get(1)?,
+            reserved_nano_usd: row.get(2)?,
+        },
+        face_nano_usd: row.get(3)?,
+        spent_nano_usd: row.get(4)?,
+        created_at: row.get(5)?,
+        disabled_at: row.get(6)?,
+        name: row.get(7)?,
+    })
+}
+
+fn label(text: &str) -> Result<&str> {
+    ensure!(
+        !text.trim().is_empty()
+            && !text.chars().any(char::is_control)
+            && text.chars().count() <= 128,
+        "expected 1 to 128 printable characters"
+    );
+    Ok(text.trim())
 }
 
 #[derive(Debug, Serialize)]
@@ -109,6 +153,20 @@ impl Db {
                  disabled_at INTEGER,
                  CHECK(spent + reserved <= face)
              );
+             CREATE TABLE IF NOT EXISTS card_names (
+                 card_id TEXT PRIMARY KEY NOT NULL REFERENCES cards(id),
+                 name TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS card_adjustments (
+                 id INTEGER PRIMARY KEY,
+                 card_id TEXT NOT NULL REFERENCES cards(id),
+                 created_at INTEGER NOT NULL,
+                 kind TEXT NOT NULL CHECK(kind IN ('topup','set-limit')),
+                 old_face INTEGER NOT NULL,
+                 new_face INTEGER NOT NULL,
+                 reason TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS adjustments_history ON card_adjustments(card_id, id DESC);
              CREATE TABLE IF NOT EXISTS sessions (
                  token_hash BLOB PRIMARY KEY NOT NULL,
                  card_id TEXT NOT NULL REFERENCES cards(id),
@@ -158,7 +216,8 @@ impl Db {
         Ok(())
     }
 
-    pub fn issue(&self, count: u16, amount: i64) -> Result<Vec<IssuedCard>> {
+    pub fn issue(&self, count: u16, amount: i64, name: Option<&str>) -> Result<Vec<IssuedCard>> {
+        let name = name.map(label).transpose()?;
         ensure!((1..=1000).contains(&count), "invalid number of cards");
         ensure!(
             (1..=MAX_FACE_NANO_USD).contains(&amount),
@@ -175,6 +234,12 @@ impl Db {
                 "INSERT INTO cards(id, code_hash, face, created_at) VALUES (?1, ?2, ?3, ?4)",
                 params![id, &digest(&code)[..], amount, at],
             )?;
+            if let Some(name) = name {
+                tx.execute(
+                    "INSERT INTO card_names(card_id, name) VALUES (?1, ?2)",
+                    params![id, name],
+                )?;
+            }
             issued.push(IssuedCard { id, code });
         }
         tx.commit()?;
@@ -182,27 +247,112 @@ impl Db {
     }
 
     pub fn show(&self, id: &str) -> Result<Option<CardDetails>> {
-        let conn = self.lock()?;
-        Ok(conn
+        Ok(self
+            .lock()?
+            .query_row(&format!("{CARD_DETAILS} WHERE id = ?1"), [id], card_details)
+            .optional()?)
+    }
+
+    pub fn active_card_id(&self, code: &str) -> Result<Option<String>> {
+        Ok(self
+            .lock()?
             .query_row(
-                "SELECT id, face - spent - reserved, reserved, face, spent, created_at, disabled_at
-                 FROM cards WHERE id = ?1",
-                [id],
-                |row| {
-                    Ok(CardDetails {
-                        status: CardStatus {
-                            card_id: row.get(0)?,
-                            available_nano_usd: row.get(1)?,
-                            reserved_nano_usd: row.get(2)?,
-                        },
-                        face_nano_usd: row.get(3)?,
-                        spent_nano_usd: row.get(4)?,
-                        created_at: row.get(5)?,
-                        disabled_at: row.get(6)?,
-                    })
-                },
+                "SELECT id FROM cards WHERE code_hash = ?1 AND disabled_at IS NULL",
+                [&digest(code)[..]],
+                |row| row.get(0),
             )
             .optional()?)
+    }
+
+    pub fn list(&self) -> Result<Vec<CardDetails>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "{CARD_DETAILS} ORDER BY created_at DESC, cards.rowid DESC"
+        ))?;
+        Ok(stmt
+            .query_map([], card_details)?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn rename(&self, id: &str, name: &str) -> Result<()> {
+        let changed = self.lock()?.execute(
+            "INSERT INTO card_names(card_id, name) SELECT id, ?2 FROM cards WHERE id = ?1
+             ON CONFLICT(card_id) DO UPDATE SET name = excluded.name",
+            params![id, label(name)?],
+        )?;
+        ensure!(changed == 1, "card not found");
+        Ok(())
+    }
+
+    pub fn adjust(&self, id: &str, change: LimitChange, reason: &str) -> Result<Adjustment> {
+        let reason = label(reason)?;
+        let mut conn = self.lock()?;
+        // Acquire the write lock before reading the balance. A concurrent reservation,
+        // settlement or top-up must see the whole adjustment, including its audit entry.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let card = tx
+            .query_row(&format!("{CARD_DETAILS} WHERE id = ?1"), [id], card_details)
+            .optional()?
+            .context("card not found")?;
+        ensure!(card.disabled_at.is_none(), "card disabled");
+        let before = card.face_nano_usd;
+        let (kind, after) = match change {
+            LimitChange::TopUp(delta) => {
+                ensure!(delta > 0, "top-up must be positive");
+                (
+                    "topup",
+                    before.checked_add(delta).context("card limit exceeded")?,
+                )
+            }
+            LimitChange::Set(amount) => ("set-limit", amount),
+        };
+        ensure!(
+            (1..=MAX_FACE_NANO_USD).contains(&after),
+            "invalid card limit"
+        );
+        ensure!(
+            after >= card.spent_nano_usd + card.status.reserved_nano_usd,
+            "limit cannot be below spent plus reserved funds"
+        );
+        ensure!(after != before, "card limit unchanged");
+        let at = now()?;
+        tx.execute(
+            "UPDATE cards SET face = ?1 WHERE id = ?2",
+            params![after, id],
+        )?;
+        tx.execute(
+            "INSERT INTO card_adjustments(card_id, created_at, kind, old_face, new_face, reason)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, at, kind, before, after, reason],
+        )?;
+        tx.commit()?;
+        Ok(Adjustment {
+            created_at: at,
+            kind: kind.into(),
+            before_nano_usd: before,
+            after_nano_usd: after,
+            reason: reason.into(),
+        })
+    }
+
+    pub fn adjustments(&self, id: &str) -> Result<Vec<Adjustment>> {
+        self.show(id)?.context("card not found")?;
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT created_at, kind, old_face, new_face, reason
+             FROM card_adjustments WHERE card_id = ?1 ORDER BY id DESC",
+        )?;
+        Ok(stmt
+            .query_map([id], |row| {
+                Ok(Adjustment {
+                    created_at: row.get(0)?,
+                    kind: row.get(1)?,
+                    before_nano_usd: row.get(2)?,
+                    after_nano_usd: row.get(3)?,
+                    reason: row.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn history(&self, id: &str, limit: u16) -> Result<Vec<RequestEntry>> {
@@ -416,11 +566,126 @@ mod tests {
     use super::*;
 
     #[test]
+    fn existing_cards_gain_private_names_and_audited_limits() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("credits.sqlite3");
+        let original = Db::open(&path).unwrap();
+        let card = original.issue(1, 100, None).unwrap().pop().unwrap();
+        let (session, _) = original.login(&card.code).unwrap().unwrap();
+        // Reopen a schema without the two new tables, with an active session.
+        original
+            .lock()
+            .unwrap()
+            .execute_batch("DROP TABLE card_names; DROP TABLE card_adjustments;")
+            .unwrap();
+        let admin = Db::open(&path).unwrap();
+        assert!(admin.show(&card.id).unwrap().unwrap().name.is_none());
+        admin.rename(&card.id, "张老师").unwrap();
+        admin.rename(&card.id, " 李老师 ").unwrap();
+        assert!(admin.rename("missing", "teacher").is_err());
+        assert!(admin.rename(&card.id, "bad\nname").is_err());
+        assert!(admin.issue(1, 100, Some(" ")).is_err());
+        let cards = admin.list().unwrap();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].name.as_deref(), Some("李老师"));
+        assert!(!serde_json::to_string(&cards).unwrap().contains(&card.code));
+        for id in ["a", "b"] {
+            assert_eq!(
+                original.claim(&session, &card.id, id).unwrap(),
+                Decision::Accepted
+            );
+            assert_eq!(
+                original.reserve(&session, &card.id, id, 40).unwrap(),
+                Decision::Accepted
+            );
+        }
+        original.finish(&card.id, "a", Some(25), None).unwrap();
+        admin
+            .adjust(&card.id, LimitChange::TopUp(10), "renewal")
+            .unwrap();
+        let balance = original.session(&session).unwrap().unwrap();
+        assert_eq!(balance.available_nano_usd, 45);
+        assert!(!serde_json::to_string(&balance).unwrap().contains("李老师"));
+        for change in [
+            LimitChange::Set(64),
+            LimitChange::Set(110),
+            LimitChange::TopUp(-1),
+            LimitChange::TopUp(MAX_FACE_NANO_USD),
+            LimitChange::TopUp(i64::MAX),
+        ] {
+            assert!(admin.adjust(&card.id, change, "invalid").is_err());
+        }
+        admin
+            .adjust(&card.id, LimitChange::Set(65), "correction")
+            .unwrap();
+        assert_eq!(
+            original
+                .session(&session)
+                .unwrap()
+                .unwrap()
+                .available_nano_usd,
+            0
+        );
+        original.finish(&card.id, "b", Some(10), None).unwrap();
+        assert_eq!(
+            original
+                .session(&session)
+                .unwrap()
+                .unwrap()
+                .available_nano_usd,
+            30
+        );
+        assert_eq!(admin.history(&card.id, 50).unwrap().len(), 2);
+        admin.disable(&card.id).unwrap();
+        assert!(
+            admin
+                .adjust(&card.id, LimitChange::TopUp(1), "disabled")
+                .is_err()
+        );
+        let records = admin.adjustments(&card.id).unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].before_nano_usd, 110);
+        assert_eq!(records[0].after_nano_usd, 65);
+        assert_eq!(records[1].before_nano_usd, 100);
+        assert_eq!(records[1].reason, "renewal");
+    }
+
+    #[test]
+    fn concurrent_topups_accumulate_and_audit_failure_rolls_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("credits.sqlite3");
+        let db = Db::open(&path).unwrap();
+        let card = db.issue(1, 100, Some("Physics")).unwrap().pop().unwrap();
+        thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    Db::open(&path)
+                        .unwrap()
+                        .adjust(&card.id, LimitChange::TopUp(10), "test")
+                        .unwrap();
+                });
+            }
+        });
+        assert_eq!(db.adjustments(&card.id).unwrap().len(), 4);
+        db.lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER reject_log BEFORE INSERT ON card_adjustments
+            BEGIN SELECT RAISE(ABORT, 'test'); END;",
+            )
+            .unwrap();
+        assert!(db.adjust(&card.id, LimitChange::TopUp(1), "test").is_err());
+        let details = db.show(&card.id).unwrap().unwrap();
+        assert_eq!(details.face_nano_usd, 140);
+        assert_eq!(details.name.as_deref(), Some("Physics"));
+    }
+
+    #[test]
     fn reservations_compete_for_one_balance_and_finish_once() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("grading.sqlite");
         let db = Db::open(&path).unwrap();
-        let mut cards = db.issue(1, 100).unwrap();
+        let mut cards = db.issue(1, 100, None).unwrap();
         let card = cards.pop().unwrap();
         let (first, _) = db.login(&card.code).unwrap().unwrap();
         let (second, _) = db.login(&card.code).unwrap().unwrap();
@@ -462,7 +727,7 @@ mod tests {
     #[test]
     fn pending_token_counts_share_the_cards_parallelism_limit() {
         let db = Db::open(":memory:").unwrap();
-        let card = db.issue(1, 100).unwrap().pop().unwrap();
+        let card = db.issue(1, 100, None).unwrap().pop().unwrap();
         let (first, _) = db.login(&card.code).unwrap().unwrap();
         let (second, _) = db.login(&card.code).unwrap().unwrap();
         for id in 0..MAX_ACTIVE {
@@ -487,7 +752,7 @@ mod tests {
     #[test]
     fn disable_revokes_sessions_but_settles_an_existing_reservation() {
         let db = Db::open(":memory:").unwrap();
-        let card = db.issue(1, 100).unwrap().pop().unwrap();
+        let card = db.issue(1, 100, None).unwrap().pop().unwrap();
         let (session, _) = db.login(&card.code).unwrap().unwrap();
         assert_eq!(
             db.claim(&session, &card.id, "a").unwrap(),
@@ -524,7 +789,7 @@ mod tests {
     #[test]
     fn recovery_releases_pending_work_but_keeps_deduplication_and_charges() {
         let db = Db::open(":memory:").unwrap();
-        let card = db.issue(1, 100).unwrap().pop().unwrap();
+        let card = db.issue(1, 100, None).unwrap().pop().unwrap();
         let (session, _) = db.login(&card.code).unwrap().unwrap();
         for id in ["a", "b", "c"] {
             assert_eq!(

@@ -1,0 +1,43 @@
+.card-code .reason-label { margin-bottom: 4px; }
+.card-code-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.card-code-entry input {
+  min-width: 0; border: 1px solid var(--control-edge); background: var(--field); color: var(--deep);
+  padding: 7px 9px; font-size: 16px;
+}
+.card-code-entry input::placeholder { font-size: 14px; }
+.card-code-tools { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
+.card-code-tools button { color: var(--accent); padding-inline: 0; min-height: 36px; }
+.card-code-tools small { font-size: 12px; color: var(--muted); }
+.card-code [role="alert"] { color: var(--rose); font-size: 14px; }
+.card-camera { background: #182929; color: white; margin-top: 8px; padding: 10px; text-align: center; }
+.card-camera video { display: block; width: 100%; height: min(35dvh, 280px); object-fit: contain; }
+.card-camera p { font-size: 13px; margin-top: 8px; }
+
+.credit-celebration {
+  position: fixed; inset: 0; z-index: 1000; width: 100%; height: 100%; max-width: none; max-height: none;
+  background: transparent; border: 0; padding: 0; margin: 0; overflow: hidden; pointer-events: none;
+  color: var(--deep);
+}
+.credit-celebration canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.credit-receipt {
+  position: relative; display: grid; justify-items: center; gap: 6px; width: fit-content;
+  max-width: calc(100% - 32px); margin: max(13dvh, env(safe-area-inset-top)) auto 0;
+  padding: 21px clamp(20px, 6vw, 46px); background: var(--sheet);
+  border: var(--section-rule); border-top: 4px solid var(--accent);
+  box-shadow: 0 12px 52px #152f3029, 0 2px 6px #152f3017;
+}
+.credit-receipt span { display: flex; align-items: center; gap: 7px; color: var(--accent); font-weight: 650; }
+.credit-receipt strong {
+  font: 700 clamp(26px, 6vw, 36px)/1.2 Georgia, var(--serif);
+  font-variant-numeric: lining-nums tabular-nums; overflow-wrap: anywhere; min-width: 0;
+}
+.credit-receipt small { font-size: 14px; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .credit-receipt { animation: credit-arrival 3.5s ease-out both; }
+  @keyframes credit-arrival {
+    0% { opacity: 0; transform: translateY(-20px) scale(.94); }
+    10%, 84% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: translateY(-8px); }
+  }
+}
+@media print { .credit-celebration { display: none; } }

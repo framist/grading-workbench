@@ -7,7 +7,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
   page.setDefaultTimeout(9000);
   const external = [];
   const tutorials = 'https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/';
-  const covers = ['desktop','mobile'].map(device => tutorials + device + '-cover.png');
+  const covers = ['desktop','mobile'].map(device => tutorials + device + '-cover.png?v=3');
   const requestedCovers = [];
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -26,7 +26,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     const help = page.locator('.settings-help');
     await page.goto(root);
     await button('设置').click();
-    await help.getByRole('button',{name:'新手视频',exact:true}).waitFor();
+    await help.getByRole('button',{name:'操作演示',exact:true}).waitFor();
     assert.equal(await help.evaluate(el => el.open),true);
     await help.locator('summary').click();
     assert.equal(await help.evaluate(el => el.open),false);
@@ -58,16 +58,19 @@ export async function verifySiteSettings({browser,origin,root,output}) {
 
     const dialog = page.getByRole('dialog',{name:'设置'});
     const tutorial = help.locator('.project-tutorial');
-    const guide = dialog.getByRole('button',{name:'新手视频',exact:true});
+    const guide = dialog.getByRole('button',{name:'操作演示',exact:true});
     assert.equal(await guide.getAttribute('aria-expanded'),'false');
     assert.equal(await guide.getAttribute('aria-controls'),await tutorial.getAttribute('id'));
     assert.equal(await tutorial.locator('video').count(),0);
     assert.deepEqual(requestedCovers,[]);
     const checkVideo = async device => {
       const video = tutorial.locator('video');
-      assert.equal(await video.getAttribute('src'),tutorials + device + '.mp4');
-      assert.equal(await video.getAttribute('poster'),tutorials + device + '-cover.png');
+      await video.scrollIntoViewIfNeeded();
+      await tutorial.locator('video[poster]').waitFor();
+      assert.equal(await video.getAttribute('src'),tutorials + device + '.mp4?v=3');
+      assert.equal(await video.getAttribute('poster'),tutorials + device + '-cover.png?v=3');
       assert.equal(await video.getAttribute('preload'),'none');
+      assert.equal(await tutorial.locator('.assist-hint').count(),0);
     };
     const desktopCover = page.waitForResponse(covers[0]);
     await guide.press('Enter');

@@ -15,6 +15,8 @@ import { messageOf, type Batch, type DocumentView } from './types';
 import { formatUSD } from './billing.ts';
 import { SiteCreditError, type CreditBalance } from './siteCredits.ts';
 import type { CreditActions } from './useSiteCredits.ts';
+import { CardCodeField } from './CardCodeField';
+import { readCardInput } from './cardLinks';
 
 export interface ApiConfig {
   source: 'personal' | 'managed';
@@ -120,13 +122,17 @@ function ConnectionForm({config, credit, onSave, onClear, allowPreferencesOnly =
     : !key.trim() && !saveWithoutKey ? t('请先填写 Api Key，再启用连接。', 'Enter your project API key to enable the connection.')
     : !model.trim() ? t('请填写 OpenAI 模型 ID 后启用。', 'Enter an OpenAI model ID to continue.') : '';
 
-  async function submit() {
+  async function submit(input = code) {
     if (managed) {
-      if (!credit.balance && code.trim()) {
-        await credit.signIn(code.trim());
-        setCode('');
-      }
-      await onSave({ ...config, source: 'managed', reasoningEffort: effort, serviceSpeed: speed });
+      const savePreferences = () => onSave({ ...config, source: 'managed', reasoningEffort: effort, serviceSpeed: speed });
+      if (!credit.balance && input.trim()) {
+        const credential = readCardInput(input, location.origin);
+        if (!credential) throw new SiteCreditError('invalid_card');
+        await credit.signIn(credential, async () => {
+          setCode('');
+          await savePreferences();
+        });
+      } else await savePreferences();
     } else {
       await onSave({
         source: credit.status === 'available' || key.trim() ? 'personal' : config.source,
@@ -178,11 +184,9 @@ function ConnectionForm({config, credit, onSave, onClear, allowPreferencesOnly =
         </button>
       </div>}
       {managed ? <>
-        {credit.balance ? <CreditBalanceLabel balance={credit.balance} /> : <label className="reason-label">
-          {t('卡密', 'Access code')}
-          <input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={128}
-            value={code} onChange={event => { invalidate(); setCode(event.currentTarget.value); }} />
-        </label>}
+        {credit.balance ? <CreditBalanceLabel balance={credit.balance} /> :
+          <CardCodeField value={code} onChange={value => { invalidate(); setCode(value); }}
+            onScan={value => void save(() => submit(value))} />}
         <p className="assist-hint">{t("由站点代为发送，按实际用量从卡密余额中扣费。","The site sends your requests and bills actual usage to your credits.")}</p>
       </> : <>
       <label className="reason-label">

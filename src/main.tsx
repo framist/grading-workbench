@@ -25,6 +25,7 @@ import { DeskFrame } from './DeskFrame';
 import { initializeDeskTheme } from './deskThemes';
 import { DeskLibrary } from './DeskLibrary';
 import { Notifications } from './Notifications';
+import { CardLink, CreditCelebration } from './CreditImport';
 import { SiteSettings } from './SiteSettings';
 import { readCorrectionFontRange, saveCorrectionFontRange } from './correctionFont';
 import { readProofLayout, writeProofLayout } from './proofLayout';
@@ -68,6 +69,7 @@ import './immersive-mobile.css';
 import './queue.css';
 import './motion.css';
 import './start.css';
+import './credits.css';
 
 const PhotoImport = lazy(() => import('./PhotoImport').then(module => ({ default: module.PhotoImport })));
 type Dialog =
@@ -745,6 +747,9 @@ function App() {
       </Modal>}
       <Notifications notice={desk.notice} busy={busy} modal={modal}
         dismiss={id => desk.setNotice(current => current?.id === id ? null : current)} />
+      <CardLink config={ai.preferencesReady ? ai.config.current : undefined}
+        credit={ai.credit} blocked={!!modal || !!ai.progress || confirming}
+        configure={ai.configure} notify={notify} />
       {modal === 'manage' && session && batch && (
         <Modal
           name={builtIn ? t('重置样卷', 'Reset sample') : t('删除本机作业', 'Delete local assignment')}
@@ -924,6 +929,7 @@ function App() {
         </Modal>
       )}
 
+      {ai.imported && <CreditCelebration balance={ai.imported} onFinish={ai.setImported} />}
     </>
   );
 }

@@ -148,6 +148,17 @@ try {
   const [card, code] = invoke('cards', 'issue', '--usd', '0.10').trim().split('\t');
   assert.ok(card && code, 'The issue command must yield a card ID and card code');
   assert.equal(JSON.parse(invoke('cards', 'show', card)).face_nano_usd, face);
+  invoke('cards', 'rename', card, '数学组');
+  invoke('cards', 'topup', card, '--usd', '1.25', '--reason', 'term two');
+  assert.match(invoke('cards', 'list'), /数学组\s+\$1\.35/);
+  const [listed] = JSON.parse(invoke('cards', 'list', '--json'));
+  assert.equal(listed.card_id, card);
+  assert.equal(listed.name, '数学组');
+  assert.ok(!JSON.stringify(listed).includes(code));
+  invoke('cards', 'set-limit', card, '--usd', '0.10');
+  const adjustments = JSON.parse(invoke('cards', 'adjustments', card));
+  assert.deepEqual(adjustments.map(item => item.after_nano_usd), [face, face + 1_250_000_000]);
+  assert.equal(adjustments[1].reason, 'term two');
   child = spawn(binary, [
     '--db', database, 'serve', '--listen', '127.0.0.1:0', '--origin', browserOrigin,
     '--mock-upstream', `http://127.0.0.1:${mock.address().port}`,
