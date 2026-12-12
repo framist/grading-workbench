@@ -1,6 +1,6 @@
 import { t } from './i18n.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { builtin, EARLY, freshBatch, prepare, readAsset, digest } from './catalog';
+import { builtin, freshBatch, prepare, readAsset, digest } from './catalog';
 import {
   type BatchSummary,
   deleteLocal,
@@ -23,7 +23,7 @@ export interface Session {
   doc: DocumentView;
   batch: Batch;
 }
-export function useDesk() {
+export function useDesk(initial: 'restore' | 'welcome' | { sample: string }) {
   const [session, setSession] = useState<Session | null>(null),
     live = useRef<Session | null>(null);
   const [batches, setBatches] = useState<BatchSummary[]>([]),
@@ -153,20 +153,15 @@ export function useDesk() {
     alive.current = true;
     void operation(t('正在打开上次的作业…', 'Restoring assignment…'), async () => {
       setBatches(await listBatches());
-      const url = new URL(location.href),
-        linked = url.searchParams.get('batch') === 'early';
-      const active = linked ? EARLY : await getSetting<string>('active');
-      if (active) await open(active);
-      else {
-        const key = await getSetting<string>('resume');
-        if (key) {
-          const page = await getSetting<number>('page:' + key);
-          setResume({ key, page: (page ?? 0) + 1 });
-        }
-      }
-      if (linked) {
-        url.searchParams.delete('batch');
-        history.replaceState(null, '', url);
+      if (typeof initial === 'object') return open(initial.sample);
+      const active = await getSetting<string>('active');
+      if (initial === 'restore' && active) return open(active);
+      // A direct link to the guide can be opened alongside a working tab.
+      // Offer its last page without changing the active assignment in storage.
+      const key = active ?? await getSetting<string>('resume');
+      if (key) {
+        const page = await getSetting<number>('page:' + key);
+        setResume({ key, page: (page ?? 0) + 1 });
       }
     });
     return () => {

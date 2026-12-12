@@ -4,6 +4,7 @@ import { assistedNew, checkStoredAssist, withAssist } from './assistance.ts';
 import { newBatch, validateBinding } from './model.ts';
 import { inspectPDF } from './pdf.ts';
 import { REAL_SAMPLE_HASH } from './realSample.ts';
+import { assetUrl } from './sitePaths.ts';
 import type { Batch, DocumentView, Fixture } from './types';
 
 // A different original needs its own working copy, including the saved page and ink.
@@ -52,7 +53,7 @@ export function archivedSample(key: string) {
   };
 }
 export async function readAsset(file: string) {
-  const response = await fetch(import.meta.env.BASE_URL + 'demo/' + file, { credentials: 'same-origin', cache: 'no-cache' });
+  const response = await fetch(assetUrl('demo/' + file), { credentials: 'same-origin', cache: 'no-cache' });
   if (!response.ok) throw new Error(t('内置材料载入失败，请重试。', 'The built-in material could not be loaded. Try again.'));
   return response;
 }

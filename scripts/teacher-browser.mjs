@@ -261,6 +261,9 @@ export async function verifyApprovalConflict({ browser, root, output }) {
     assert.equal(await older.locator('#teacher-score').inputValue(), '17');
     assert.equal(await button(older, '确认并批下一页').isDisabled(), true);
     assert.equal(await button(older, '返回欢迎页').isDisabled(), true);
+    await older.goBack();
+    await older.waitForURL(root + 'sample/');
+    assert.equal(await older.locator('#teacher-score').inputValue(), '17');
     await older.screenshot({path:resolve(output,'approval-conflict.png')});
     await older.reload();
     assert.equal(await older.locator('#teacher-score').inputValue(),'19');

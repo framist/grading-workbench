@@ -23,22 +23,33 @@ const dist=resolve(process.env.QA_DIST || 'dist');
 const output=process.env.QA_DIR || resolve(tmpdir(),'essay-browser-qa');
 await mkdir(output,{recursive:true});
 const type={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript',
-  '.json':'application/json','.pdf':'application/pdf','.jpg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp','.wasm':'application/wasm'};
+  '.json':'application/json','.pdf':'application/pdf','.jpg':'image/jpeg','.png':'image/png','.svg':'image/svg+xml','.webp':'image/webp','.wasm':'application/wasm'};
 const prefix='/grading-workbench/';
 let streamRoute;
-const server=createServer(async(req,res)=>{
-  try{
-    const path=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
-    if (streamRoute && path === '/test/stream-responses') return streamRoute(req,res);
-    if(!path.startsWith(prefix))throw new Error();
-    const file=resolve(dist,path.slice(prefix.length)||'index.html');
-    if(!file.startsWith(dist+sep))throw new Error();
-    res.setHeader('Content-Type',type[extname(file)]||'application/octet-stream');
-    res.end(await readFile(file));
-  }catch{res.writeHead(404);res.end();}
-});
-await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const origin='http://127.0.0.1:'+server.address().port;
+// Keep the two roots on separate origins so a missing Pages prefix cannot silently work.
+async function staticSite(base) {
+  const server = createServer(async (req, res) => {
+    try {
+      const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+      if (streamRoute && path === '/test/stream-responses') return streamRoute(req,res);
+      if (!path.startsWith(base)) throw new Error();
+      const file = resolve(dist, path.slice(base.length), path.endsWith('/') ? 'index.html' : '');
+      if (!file.startsWith(dist + sep)) throw new Error();
+      res.setHeader('Content-Type', type[extname(file)] || 'application/octet-stream');
+      res.end(await readFile(file));
+    } catch { res.writeHead(404); res.end(); }
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  return {
+    origin: 'http://127.0.0.1:' + server.address().port,
+    close() {
+      server.closeAllConnections();
+      return new Promise(r => server.close(r));
+    },
+  };
+}
+const site = await staticSite(prefix);
+const { origin } = site;
 async function verifyTitleGlyphs(page) {
   const cdp = await page.context().newCDPSession(page);
   try {
@@ -286,7 +297,7 @@ async function verifyAppearance(browser,root) {
       });
     },icon),'The tab icon needs visible detail at 16 and 32 pixels');
     await page.goto(legacy);
-    await page.waitForURL(new URL('?batch=early',root).href);
+    await page.waitForURL(new URL('try/',root).href);
     await activeBatch(page,'手写作文');
     await verifyTitleGlyphs(page);
     await page.setViewportSize({width:1440,height:960});
@@ -588,7 +599,18 @@ async function verifyDirectoryDisclosure(browser, root) {
     await resume.waitFor();
     await page.reload();
     await resume.waitFor();
-    assert.equal(await page.locator('.start-list button').count(), 1);
+    const uploads = page.locator('.start-list');
+    const summary = uploads.locator('summary');
+    const item = uploads.locator('button');
+    assert.match(await summary.innerText(), /我的作业.*1/s);
+    assert.equal(await item.count(), 1);
+    assert.equal(await item.isVisible(), false);
+    if (mobile) await summary.tap();
+    else await summary.press('Enter');
+    assert.equal(await item.isVisible(), true);
+    assert.match(await item.innerText(), /示例上传/);
+    await summary.press('Space');
+    assert.equal(await item.isVisible(), false);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     if (mobile) await resume.tap();
     else await activateByKeyboard(page, resume);
@@ -604,6 +626,13 @@ try {
   browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
   const root=origin+prefix;
   const cases = {
+    welcome: async () => {
+      const { verifyWelcome } = await import('./welcome-browser.mjs');
+      const standalone = await staticSite('/');
+      try {
+        await verifyWelcome({browser, root, standalone:standalone.origin + '/', output});
+      } finally { await standalone.close(); }
+    },
     'mobile-pdf': () => verifyMobilePdf(browser,root),
     conflict: async () => (await import('./teacher-browser.mjs')).verifyApprovalConflict({browser,root,output}),
     teacher: async () => (await import('./teacher-browser.mjs')).verifyTeacherWorkflow({browser,root,output}),
@@ -641,7 +670,8 @@ try {
     await cases[name]();
   }
   if (!names.length) {
-    const files=['welcome-1440.png','suggestions-1440.png','marking-320.png','export-390.png','ink-desktop.png','ink-settings-focus.png','ink-phone-review.png','home-desktop.png','home-320.png','home-390.png','batch-directory-390.png','assistant-390.png',
+    const files=['welcome-full-zh-1440.png','welcome-full-en-390.png',
+      'welcome-1440.png','suggestions-1440.png','marking-320.png','export-390.png','ink-desktop.png','ink-settings-focus.png','ink-phone-review.png','home-desktop.png','home-320.png','home-390.png','batch-directory-390.png','assistant-390.png',
       'site-settings-en-320.png','correction-location-pixels.json','approved-whole-page-390.png','whole-page-adopted-mark.png','teacher-review-390.png','layout-geometry.json',
       'annotated.pdf','red.pdf','calibration.pdf','mixed.pdf','mixed-red.pdf','mock-audit.json','template-mock-audit.json',
       'queue-stream-desktop.png','queue-stream-mobile.png','queue-paper-mobile.png','queue-wire-check.json'];
@@ -650,12 +680,11 @@ try {
     ])));
     await writeFile(resolve(output,'browser-receipt.json'),JSON.stringify({
       completedAt:new Date().toISOString(), chromium:browser.version(), route:prefix, passed:Object.keys(cases),
-      network:'local Pages-subpath server, intercepted model metadata and Responses, external DNS blocked', artifacts,
+      network:'local root and Pages-subpath servers, intercepted tutorial covers, model metadata and Responses, external DNS blocked', artifacts,
     },null,2));
   }
   console.log('Chromium E2E passed. Artifacts: '+output);
 } finally {
   await browser?.close();
-  server.closeAllConnections();
-  await new Promise(r=>server.close(r));
+  await site.close();
 }

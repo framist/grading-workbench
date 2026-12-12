@@ -1,7 +1,11 @@
-import { ArrowRight, BookOpen, Bookmark, Camera, CircleHelp, FileUp, FolderOpen, House, Laptop, Settings2 } from 'lucide-react';
+import { ArrowRight, BookOpen, Bookmark, Camera, ChevronDown, ChevronRight, CircleHelp, FileUp, FolderOpen, House, Laptop, Settings2 } from 'lucide-react';
+import { useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { ProductGuide } from './ProductGuide';
 import { EARLY, SYNTHETIC, archivedSample, builtin, builtinDisplay } from './catalog';
 import { t } from './i18n';
 import { sourceTitle } from './model.ts';
+import type { WelcomeSection } from './siteNavigation';
+import { assetUrl, sitePath } from './sitePaths';
 import type { BatchSummary } from './store';
 
 interface StartProps {
@@ -11,10 +15,11 @@ interface StartProps {
   onPDF(): void;
   onScan(): void;
   onSettings(): void;
+  onNavigate(section: WelcomeSection): void;
 }
 
 export function Brand({onHome, disabled}: {onHome?: () => void; disabled?: boolean}) {
-  const logo = <img width="35" height="35" src={import.meta.env.BASE_URL + 'favicon.svg'} alt="" />;
+  const logo = <img width="35" height="35" src={assetUrl('favicon.svg')} alt="" />;
   const name = t('批阅台', 'Grading Workbench');
   if (!onHome) return <div className="desk-brand">{logo}{name}</div>;
   const label = t('返回欢迎页', 'Back to welcome page');
@@ -59,19 +64,14 @@ function assignmentTitle(item: BatchSummary) {
   return archivedSample(item.key)?.title ?? item.title ?? sourceTitle(item.fileName);
 }
 
-export function StartPage({batches, resume, onOpen, onPDF, onScan, onSettings}: StartProps) {
+function StartCard({batches, resume, onOpen, onPDF, onScan}: StartProps) {
   const sample = resume && builtin(resume.key);
   const local = resume && batches.find(item => item.key === resume.key);
   const title = sample ? builtinDisplay(sample).title : local && assignmentTitle(local);
-  return <main className="start-page">
-    <header>
-      <Brand />
-      <button className="subtle" onClick={onSettings}><CircleHelp size={18}/>{t('新手帮助','Help')}</button>
-      <button className="subtle" onClick={onSettings}><Settings2 size={18}/>{t('设置','Settings')}</button>
-    </header>
+  return (
     <div className="start-content">
       <div className="welcome-copy">
-        <h1>{t('今天要批哪份', 'What are we ')}<span>{t('作业','grading')}</span>{t('？',' today?')}</h1>
+        <h1 tabIndex={-1}>{t('今天要批哪份', 'What are we ')}<span>{t('作业','grading')}</span>{t('？',' today?')}</h1>
         <p>{t('导入英语作文，在原卷上批注。可以自己批，也可以请 AI 先批。', 'Mark English writing directly on the page, on your own or with AI suggestions.')}</p>
       </div>
       {resume && title && <button className="start-resume subtle" onClick={() => onOpen(resume.key)}>
@@ -98,13 +98,57 @@ export function StartPage({batches, resume, onOpen, onPDF, onScan, onSettings}: 
         </div>
       </div>
       <p className="local-explainer"><Laptop size={17}/>{t('作业和进度保存在此浏览器。只有你发起 AI 起草或批阅时才会发送材料。','Work stays in this browser. Materials are sent only when you request AI drafting or grading.')}</p>
-      {!!batches.length && <section className="start-list">
-        <h2>{t('我的作业','My assignments')}</h2>
+      {!!batches.length && <details className="start-list">
+        <summary><FolderOpen size={18}/>{t('我的作业','My assignments')} ({batches.length})<ChevronRight size={16}/></summary>
         {batches.map(item => <button className="subtle" key={item.key} onClick={() => onOpen(item.key)}>
-          <FolderOpen size={18}/>{assignmentTitle(item)}
+          <span>{assignmentTitle(item)}</span>
           <small>{item.count} {t('页',item.count === 1 ? 'page' : 'pages')}</small><ArrowRight size={16}/>
         </button>)}
-      </section>}
+      </details>}
     </div>
+  );
+}
+
+export function StartPage(props: StartProps) {
+  const hero = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = hero.current!;
+    // Account for wrapped text, saved assignments and browser zoom. Moving the
+    // link above the card does not change the overall height of the hero.
+    function fitHint() {
+      if (!element.querySelector('.start-list[open]'))
+        element.toggleAttribute('data-compact', element.offsetHeight > window.innerHeight);
+    }
+    fitHint();
+    const observer = new ResizeObserver(fitHint);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  function link(to: WelcomeSection | 'try') {
+    return {
+      href: sitePath(to),
+      onClick(event: MouseEvent<HTMLAnchorElement>) {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (to === 'try') props.onOpen(EARLY);
+        else props.onNavigate(to);
+      },
+    };
+  }
+
+  return <main className="start-page">
+    <div className="start-hero" id="welcome" ref={hero}>
+      <header>
+        <Brand />
+        <a className="subtle" {...link('guide')}><CircleHelp size={18}/>{t('新手帮助','Help')}</a>
+        <button className="subtle" onClick={props.onSettings}><Settings2 size={18}/>{t('设置','Settings')}</button>
+      </header>
+      <StartCard {...props}/>
+      <a className="start-more" {...link('intro')}>
+        {t('向下了解批阅台', 'Explore the workbench')}<ChevronDown size={17} aria-hidden="true"/>
+      </a>
+    </div>
+    <ProductGuide link={link}/>
   </main>;
 }

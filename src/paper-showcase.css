@@ -1,0 +1,58 @@
+.paper-showcase {
+  container-type: inline-size;
+  width: min(100%, 570px);
+  min-width: 0;
+  margin: 0 auto;
+  background: var(--sheet);
+  border: var(--section-rule);
+  box-shadow: var(--paper-contact);
+}
+.paper-showcase [role="group"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.paper-showcase button {
+  min-height: 44px;
+  padding: 6px 3px;
+  color: var(--muted);
+  background: var(--panel);
+  font-size: 14px;
+  border: 0;
+  border-top: 3px solid transparent;
+  border-bottom: var(--section-rule);
+}
+.paper-showcase button + button { border-left: var(--section-rule); }
+.paper-showcase button:focus-visible { outline-offset: -4px; }
+.paper-showcase button:hover { background: var(--accent-soft); }
+.paper-showcase [aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--paper);
+  border-top-color: currentColor;
+  border-bottom-color: transparent;
+  font-weight: 650;
+}
+.showcase-paper {
+  display: grid;
+  padding-block: clamp(8px, 1.6vw, 20px);
+  background: var(--paper);
+}
+.showcase-paper img { grid-area: 1 / 1; width: 100%; height: auto; min-width: 0; }
+/* Zoom both layers together on narrow screens to keep the corrections legible. */
+@container (max-width: 400px) {
+  .showcase-paper img { aspect-ratio: 740 / 576; object-fit: cover; object-position: right; }
+}
+.paper-showcase[data-view="original"] .showcase-ink,
+.paper-showcase[data-view="ink"] .showcase-original { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .showcase-paper img { transition: opacity 160ms ease; }
+}
+.paper-showcase figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding: 10px clamp(10px, 1.5vw, 18px);
+  border-top: var(--row-rule);
+  color: var(--muted);
+  font-size: 13px;
+}
+.paper-showcase figcaption [lang="en"] { margin-left: 4px; color: var(--deep); font: 18px/1.3 Kalam, cursive; }
+.paper-showcase figcaption b { color: var(--rose); font-weight: inherit; }

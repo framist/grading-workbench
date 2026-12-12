@@ -3,6 +3,7 @@ import { createCornerEditor, extractDocument, scanDocument, type CornerEditor, t
 import { version as scanModelVersion } from 'scanic-ml/package.json';
 import { snapshot } from './photoPages';
 import { t } from './i18n';
+import { assetUrl } from './sitePaths';
 
 export function ScanCrop({ image, initialCorners, onCrop, onRetake }: {
   image: HTMLCanvasElement; initialCorners?: CornerPoints;
@@ -22,7 +23,7 @@ export function ScanCrop({ image, initialCorners, onCrop, onRetake }: {
       let corners = initialCorners;
       if (!corners) {
         try {
-          const assetBaseUrl = new URL(`assets/scanic-ml/${scanModelVersion}/`, document.baseURI).href;
+          const assetBaseUrl = assetUrl(`assets/scanic-ml/${scanModelVersion}/`);
           const result = await scanDocument(image, {
             mode: 'detect', detector: 'ml', ml: { assetBaseUrl },
           });

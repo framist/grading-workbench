@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv, type UserConfig } from 'vite';
+import { siteEntries } from './src/sitePaths.ts';
 
 const publishedTutorials = 'https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/';
 
@@ -61,6 +62,19 @@ export default defineConfig(({ mode }) => {
           attrs: { 'http-equiv': 'Content-Security-Policy', content: [...csp, ...mediaPolicy].join('; ') },
           injectTo: 'head-prepend',
         }];
+      },
+    }, {
+      name: 'static-site-entries',
+      apply: 'build',
+      enforce: 'post',
+      generateBundle(_, bundle) {
+        const page = bundle['index.html'];
+        if (page?.type !== 'asset' || typeof page.source !== 'string') this.error('Missing built index.html');
+        // Reuse the final HTML, including the CSP and hashed preload links.
+        const source = page.source.replace(/\b(src|href)="\.\//g, '$1="../');
+        for (const route of siteEntries) {
+          this.emitFile({ type: 'asset', fileName: `${route}/index.html`, source });
+        }
       },
     }],
     server: { proxy },

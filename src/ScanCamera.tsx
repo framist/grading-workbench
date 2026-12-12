@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { scanDocument, type CornerPoints } from 'scanic';
 import { t } from './i18n';
 import { snapshot } from './photoPages';
+import { assetUrl } from './sitePaths';
 
 // This 1920 × 2560 close-up has no visible paper edges. Start with the whole
 // sheet instead of letting the detector outline only the handwritten answer.
@@ -77,7 +78,7 @@ export function ScanCamera({ onImage }: { onImage: (image: HTMLCanvasElement, co
 
   async function pick(source: File | string, initialCorners?: CornerPoints) {
     const sample = typeof source === 'string';
-    const url = sample ? import.meta.env.BASE_URL + 'demo/' + source : URL.createObjectURL(source);
+    const url = sample ? assetUrl('demo/' + source) : URL.createObjectURL(source);
     setMessage('');
     setLoadingFile(true);
     try {

@@ -3,6 +3,7 @@ import { ArrowUpRight, ChevronDown, CirclePlay, GitFork } from 'lucide-react';
 import { version } from '../package.json';
 import { ConnectionPanel, type ApiConfig } from './ApiPanels';
 import { setLocale, t, useLocale } from './i18n';
+import { assetUrl } from './sitePaths';
 import { MAX_REVIEW_PARALLELISM } from './reviewQueue';
 import { MAX_REVIEW_ROUNDS } from './reviewRounds';
 import { MAX_CORRECTION_PT, MIN_CORRECTION_PT, type CorrectionFontRange } from './correctionFont';
@@ -43,7 +44,7 @@ export function SiteSettings({ config, credit, correctionFontRange, onFontRangeC
           <summary>{t('帮助与关于', 'Help and about')}</summary>
           <p>{t('先导入作业，确认题目和批阅要求。选好批阅方式后，逐页核对并确认，最后导出。','Import pages and confirm the assignment instructions. Choose how to grade, check each page, then export.')}</p>
           <section className="settings-project" aria-label={t('关于批阅台', 'About Grading Workbench')}>
-            <img className="project-mark" src={import.meta.env.BASE_URL + 'favicon.svg'} alt="" width="42" height="42" />
+            <img className="project-mark" src={assetUrl('favicon.svg')} alt="" width="42" height="42" />
             <div className="project-imprint">
               <strong>{t('批阅台', 'Grading Workbench')}</strong>
               <span>v{version} · {t('开发者', 'Made by')} <a href="https://github.com/framist" target="_blank" rel="noopener noreferrer">framist</a></span>

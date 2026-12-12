@@ -14,7 +14,7 @@ export async function verifySiteSettings({browser,origin,root,output}) {
     if (url.origin === origin || ['data:','blob:'].includes(url.protocol)) return route.continue();
     if (covers.includes(url.href) && route.request().resourceType() === 'image') {
       requestedCovers.push(url.href);
-      return route.fulfill({path:resolve('dist/favicon.svg'),contentType:'image/svg+xml'});
+      return route.fulfill({path:resolve(process.env.QA_DIST || 'dist', 'favicon.svg'),contentType:'image/svg+xml'});
     }
     external.push(url.origin);
     return route.abort();
@@ -25,8 +25,8 @@ export async function verifySiteSettings({browser,origin,root,output}) {
   try {
     const help = page.locator('.settings-help');
     await page.goto(root);
-    await button('新手帮助').click();
-    await button('新手视频').waitFor();
+    await button('设置').click();
+    await help.getByRole('button',{name:'新手视频',exact:true}).waitFor();
     assert.equal(await help.evaluate(el => el.open),true);
     await help.locator('summary').click();
     assert.equal(await help.evaluate(el => el.open),false);

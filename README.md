@@ -2,7 +2,11 @@
 
 在英语作文原卷上标出要改的词。AI 给出转写、改词和可选评分，教师决定哪些落在纸上。复核后可带走两份 PDF，一份是带批注的扫描件，一份是能套印回原纸的透明红笔层。
 
-[打开批阅台](https://grading.framist.top/)
+[打开批阅台](https://grading.framist.top/) · [产品介绍](https://grading.framist.top/intro/) · [上手指南](https://grading.framist.top/guide/)
+
+从[欢迎页](https://grading.framist.top/welcome/)向下滚动，可以在同一段手写作文上切换「原卷」「带批注」和「仅红笔」，看看哪些内容会印回学生的作业纸。点右上角「新手帮助」可直接查看四步上手指南。
+
+[![欢迎页，可导入 PDF、拍照或免费试批手写作文](docs/images/workbench-start.webp)](docs/images/workbench-start.webp)
 
 ## 新手视频
 
@@ -11,15 +15,13 @@
 - [手机版 · 45 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/mobile.mp4) · 用手机拍下作业，核对卷面批注。
 - [电脑版 · 1 分 20 秒](https://framist-bucket-openread.oss-cn-shanghai.aliyuncs.com/grading-workbench/tutorials/real-paper-v2/desktop.mp4) · 看红笔如何与原卷分离、叠合，再了解如何核对和导出。
 
-在欢迎页点「新手帮助」，或打开「设置」，就能在默认展开的「帮助与关于」里看到「新手视频」。手机上从底部「作业」进入设置。
-
-[![欢迎页，可导入 PDF、拍照或免费试批手写作文](docs/images/workbench-start.webp)](docs/images/workbench-start.webp)
+在上手步骤下方点「新手视频」即可展开播放器。工作台里可以从「设置 → 帮助与关于」打开同一套视频。手机上先点底部「作业」进入设置。
 
 ## 第一次试批
 
-在欢迎页点「免费试批」查看两页手写作文，下方的「试批样卷」提供五页合成卷。核对题目和评分标准后，点「确认批阅要求」和「载入样例建议」。两种体验都无需登录或付费，载入时不会把卷面发给模型。
+在欢迎页点「免费试批」查看[两页手写作文](https://grading.framist.top/try/)，下方的「试批样卷」提供[五页合成卷](https://grading.framist.top/sample/)。核对题目和评分标准后，点「确认批阅要求」和「载入样例建议」。两种体验都无需登录或付费，载入时不会把卷面发给模型。
 
-在工作台左上角点「批阅台」下的「欢迎页」即可返回。手机上先点底部「作业」。回到欢迎页后点「继续批阅」，就能接着批上次那一页。
+在工作台左上角点「批阅台」下的「欢迎页」即可返回。手机上先点底部「作业」。回到欢迎页后点「继续批阅」，就能接着批上次那一页。要选择其他本机作业，展开欢迎页下方的「我的作业」。
 
 手写作文的建议由 OpenAI 提前生成，已对照原稿校准批注位置。原卷没有附评分细则，示例采用练习用的 25 分制。你可以查看转写和分项理由，选择采用、修改或退回建议。
 
@@ -94,6 +96,8 @@
 npm ci
 npm run dev
 ```
+
+本地开发时可直接打开 `/welcome/`、`/intro/`、`/guide/`、`/try/` 和 `/sample/`。根地址 `/` 保持自动恢复。各入口共用 React 应用，构建时生成对应目录的 `index.html`，可部署在域名根目录或 GitHub Pages 项目目录。更新手写样卷或批注排版后，运行 `node scripts/render-paper-showcase.mjs` 重新生成介绍区的原稿和透明红笔素材，核对图注和改词落点。
 
 「新手视频」默认使用 OSS 上的成片和封面。点开「新手视频」后，播放器按屏幕宽度选中对应版本并加载封面，点播放才加载视频。构建时可用 `VITE_GRADING_TUTORIAL_BASE_URL` 指定另一个公开 HTTPS 目录，只需提供 `mobile.mp4` 和 `desktop.mp4`。自定义目录不使用默认封面和时长说明。
 

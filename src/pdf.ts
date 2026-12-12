@@ -10,9 +10,9 @@ import { drawInk } from './ink.ts';
 import { ensureInkFont, hasChineseInk } from './inkFontLoader.ts';
 import { needsInkLayout } from './inkLayout.ts';
 import { getInkSurface } from './inkSurface.ts';
+import { assetUrl } from './sitePaths.ts';
 
 GlobalWorkerOptions.workerSrc = worker;
-const absolute = (p: string) => new URL(import.meta.env.BASE_URL + p, window.location.href).href;
 const eq = (a: number, b: number) => Math.abs(a - b) < 0.015;
 const normalized = (n: number) => Math.round(n * 10000) / 10000;
 
@@ -30,10 +30,10 @@ export async function inspectPDF(blob: Blob): Promise<DocumentView> {
     data: new Uint8Array(bytes.slice(0)),
     isEvalSupported: false,
     enableXfa: false,
-    cMapUrl: absolute('pdfjs/cmaps/'),
+    cMapUrl: assetUrl('pdfjs/cmaps/'),
     cMapPacked: true,
-    standardFontDataUrl: absolute('pdfjs/standard_fonts/'),
-    wasmUrl: absolute('pdfjs/wasm/'),
+    standardFontDataUrl: assetUrl('pdfjs/standard_fonts/'),
+    wasmUrl: assetUrl('pdfjs/wasm/'),
     disableFontFace: false,
     useSystemFonts: true,
     maxImageSize: 60_000_000,

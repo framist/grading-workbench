@@ -24,7 +24,7 @@ const temp = await mkdtemp(resolve(tmpdir(), 'grading-managed-browser-'));
 const db = resolve(temp, 'credits.sqlite3');
 const mime = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
-  '.css': 'text/css', '.json': 'application/json', '.pdf': 'application/pdf', '.jpg': 'image/jpeg',
+  '.css': 'text/css', '.json': 'application/json', '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.png': 'image/png',
   '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2', '.wasm': 'application/wasm',
 };
 const received = [];
@@ -93,7 +93,7 @@ const frontend = createServer(async (req, res) => {
     return req.pipe(forward);
   }
   try {
-    const file = resolve(dist, '.' + pathname, pathname === '/' ? 'index.html' : '');
+    const file = resolve(dist, '.' + pathname, pathname.endsWith('/') ? 'index.html' : '');
     assert.ok(file.startsWith(dist + sep) && (await stat(file)).isFile());
     res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream' });
     createReadStream(file).pipe(res);

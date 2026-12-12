@@ -1,9 +1,13 @@
 @font-face { font-family: Kalam; src: url('./fonts/kalam-latin.woff2') format('woff2'); font-display: swap; }
-.start-page { min-height: 100dvh; padding: 0 clamp(18px, 5vw, 80px) 42px; }
-.start-page header { padding: 19px 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; }
+.start-page { --start-inset: clamp(18px, 5vw, 80px); }
+.start-hero {
+  --welcome-gap: clamp(40px, 9vh, 120px);
+  min-height: 100dvh; padding-inline: var(--start-inset); display: flex; flex-direction: column;
+}
+.start-hero header { padding: 19px 0; border-bottom: var(--section-rule); display: flex; align-items: center; gap: 12px; order: -2; }
 .start-page .desk-brand { flex: 1; }
-.start-page header button { border: none; color: var(--muted); background: none; font-weight: 500; }
-.start-content { max-width: 920px; margin: clamp(40px, 9vh, 120px) auto 0;
+.start-hero header .subtle { border: none; color: var(--muted); background: none; font-weight: 500; text-decoration: none; line-height: 1.3; }
+.start-content { width: min(100%, 920px); margin: var(--welcome-gap) auto 0;
   padding: clamp(30px, 4vw, 60px); background: var(--sheet); border: 1px solid var(--line);
   box-shadow: var(--paper-contact); }
 .welcome-copy h1 { font: 700 clamp(32px, 4.4vw, 52px)/1.35 var(--serif); }
@@ -46,16 +50,48 @@
 .start-options .start-real:hover { background: var(--warn-soft); }
 .local-explainer { font-size: 14px; color: var(--muted); display: flex; gap: 9px; }
 .local-explainer svg { flex: none; margin-top: 2px; }
-.start-list { margin-top: 28px; }
-.start-list button { overflow-wrap: anywhere; width: 100%; justify-content: flex-start; background: white; margin-top: 8px; gap: 12px; }
+.start-list { margin-top: 16px; border-top: var(--row-rule); }
+.start-list summary {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; list-style: none;
+  color: var(--accent); font-size: 14px; font-weight: 600;
+}
+.start-list summary::-webkit-details-marker { display: none; }
+.start-list summary svg:last-child { margin-left: auto; }
+.start-list[open] summary svg:last-child { rotate: 90deg; }
+.start-list button { width: 100%; justify-content: flex-start; text-align: left; background: var(--field); margin-top: 6px; gap: 12px; }
+.start-list button span { min-width: 0; overflow-wrap: anywhere; }
 .start-list small { margin-left: auto; white-space: nowrap; }
+.start-more, .guide-next, .start-top {
+  display: flex; align-items: center; justify-content: center; min-height: 44px;
+  gap: 7px; font-size: 14px; width: fit-content; color: var(--accent); text-decoration: none;
+}
+.start-more { margin: auto; padding: 12px 8px; color: var(--muted); }
+.start-hero[data-compact] .start-more { order: -1; }
+.start-hero[data-compact] .start-content { margin-block: 0 var(--welcome-gap); }
+.start-more:is(:hover, :focus-visible), .guide-next:is(:hover, :focus-visible), .start-top:is(:hover, :focus-visible) {
+  text-decoration: underline; text-underline-offset: 4px; color: var(--accent-hover);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .start-more svg, .guide-next svg, .start-list summary svg { transition: transform .18s, rotate .18s; }
+  .start-more:hover svg, .guide-next:hover svg { transform: translateY(3px); }
+}
+@media (min-width: 721px) {
+  .start-hero:has(.start-resume, .start-list) { --welcome-gap: clamp(22px, 5vh, 64px); }
+  .start-hero:has(.start-resume, .start-list) .start-content { padding-block: clamp(24px, 3.5vh, 56px); }
+}
+@media (min-width: 721px) and (max-width: 880px) {
+  .start-options button { padding-inline: 12px; gap: 12px; }
+  .start-options strong { font-size: 18px; gap: 6px; }
+  .start-real small { text-wrap: balance; }
+}
 @media (max-width: 720px) {
-  .start-content { margin-top: 5dvh; padding: 0; border: none; background: transparent; box-shadow: none; }
+  .start-hero { --welcome-gap: 5dvh; }
+  .start-content { padding: 0; border: none; background: transparent; box-shadow: none; }
   .start-page header { gap: 0; padding-block: 14px; }
   .start-page .desk-brand { font-size: 20px; min-width: 0; }
   .start-page .desk-brand:lang(en) { font: 700 15px/1.25 var(--ui-font); letter-spacing: 0; }
   .start-page .desk-brand:lang(en) img { width: 28px; height: 28px; }
-  .start-page header button { flex: none; white-space: nowrap; padding: 4px; gap: 4px; font-size: 13px; }
+  .start-hero header .subtle { min-height: 44px; flex: none; white-space: nowrap; padding: 4px; gap: 4px; font-size: 13px; }
   .welcome-copy h1 { font-size: clamp(26px,7.6vw,36px); }
   .welcome-copy p { font-size: 14px; }
   .start-options { display: flex; flex-direction: column; margin-block: 25px 18px; background: var(--sheet); }

@@ -226,6 +226,10 @@ export async function verifyStreamQueue({browser, root, origin, output, setStrea
     await button(page, '返回欢迎页').click();
     await page.locator('.toast').filter({hasText:'正在批阅，请等待完成'}).waitFor();
     await button(page, '关闭提示').click();
+    await page.goBack();
+    await page.waitForURL(root + 'sample/');
+    await page.locator('.toast').filter({hasText:'正在批阅，请等待完成'}).waitFor();
+    await button(page, '关闭提示').click();
     assert.deepEqual(mock.calls,[0]);
     assert.equal(await queue(page).count(), 1);
     await revealUsage(page);

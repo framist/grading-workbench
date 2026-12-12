@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { PaperTooltip, PaperTooltipProvider } from './PaperTooltip';
 import { StartPage } from './StartPage';
+import { gradingInProgress, initialDesk, useSiteNavigation } from './siteNavigation';
+import { assetUrl } from './sitePaths';
 import { nextPending, pageWorkflow } from './pageWorkflow.ts';
 import { DeskFrame } from './DeskFrame';
 import { initializeDeskTheme } from './deskThemes';
@@ -85,7 +87,8 @@ function App() {
   const [correctionFontRange, setCorrectionFontRange] = useState(readCorrectionFontRange);
   const [proofLayout, setProofLayout] = useState(readProofLayout);
   const [reviewRounds, setReviewRounds] = useState(readReviewRounds);
-  const desk = useDesk(),
+  const [initialView] = useState(initialDesk);
+  const desk = useDesk(initialView),
     ai = useAssistant(desk, { proofLayout, reviewRounds, correctionFontRange });
   const { session, busy, pending, index, notify, commit } = desk,
     batch = session?.batch,
@@ -114,6 +117,7 @@ function App() {
   const [reviewMode, setReviewMode] = useState<'auto' | 'suggestions' | 'edit'>('auto');
   const [expanded, setExpanded] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const navigate = useSiteNavigation(desk, { grading: !!ai.progress, dialogOpen: !!modal, confirming });
   const [decisionFooter, setDecisionFooter] = useState<HTMLDivElement | null>(null);
   const unavailable = desk.blocked ? t('作业未保存。请先记下本页修改，再刷新核对。', 'Changes could not be saved. Note your edits before refreshing.') : busy ? displaySystemMessage(busy) : busy;
   const interact = !unavailable && !confirming;
@@ -420,7 +424,7 @@ function App() {
   }
   return (
     <>
-      {!session && !busy && <StartPage batches={desk.batches} resume={desk.resume} onOpen={desk.select}
+      {!session && !busy && <StartPage batches={desk.batches} resume={desk.resume} onOpen={desk.select} onNavigate={navigate}
         onPDF={() => file.current?.click()} onScan={() => setModal('scan')}
         onSettings={() => setModal('site-settings')} />}
       {session && <DeskFrame busy={!!busy} screen={screen} resizable>
@@ -430,7 +434,7 @@ function App() {
           busy={!!busy || confirming}
           onHome={() => {
             if (ai.progress) {
-              notify(t('正在批阅，请等待完成或先停止批阅，再返回欢迎页。', 'Wait for grading to finish or stop grading before returning to the welcome page.'));
+              notify(gradingInProgress());
               return;
             }
             desk.goHome();
@@ -610,7 +614,10 @@ function App() {
                 }}
                 onReady={setPageReady}
                 onProof={setPaperProof}
-                onError={(m) => notify(m, true)}
+                onError={(m) => {
+                  // Disposing a page during navigation can cancel a render before React unmounts it.
+                  if (desk.live.current?.doc === doc) notify(m, true);
+                }}
                 disabled={!interact || showSuggestions}
               />
               <button type="button" className="paper-next primary" aria-label={ai.queue?.active ? t("查看批阅进度", "View progress") : undefined} disabled={!interact} onClick={phoneAction}>
@@ -920,5 +927,8 @@ function App() {
     </>
   );
 }
+// A relative icon URL would follow the document into each welcome section.
+const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+if (icon) icon.href = assetUrl('favicon.svg');
 initializeDeskTheme();
 createRoot(document.getElementById('root')!).render(<App />);
